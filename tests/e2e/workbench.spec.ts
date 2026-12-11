@@ -529,7 +529,7 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
   await compose.fill(question)
   await page.getByRole('button', { name: '上下文分析' }).click()
   const context = page.getByRole('dialog', { name: '上下文分析' })
-  await expect(context.getByRole('meter')).toHaveAttribute('max', '400000')
+  await expect(context.getByRole('meter', { name: '本次输入预算占用' })).toHaveAttribute('max', '96000')
   await expect(context.locator('dl > div').filter({ hasText: '对话历史' }).locator('dd')).toHaveText(
     '2 Token',
   )
@@ -582,6 +582,9 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
   expect(runtime.sessions.get(task.taskId)?.runs).toHaveLength(1)
   expect(runtime.sessions.get(task.taskId)?.workspaceId).toBe(workspaceId)
   const workUrl = page.url()
+  await page.getByRole('button', { name: '上下文分析' }).click()
+  await expect(context.getByText('模型可按需查回本任务及交接时的 Chat 原文。')).toBeVisible()
+  await page.keyboard.press('Escape')
   await compose.fill(createSvg)
   await compose.press('Enter')
   await expect(page.getByText('SVG 标识已保存。')).toBeVisible()
@@ -834,10 +837,11 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
     if (fail) return route.fulfill({ status: 503 })
     return route.fulfill({
       json: {
-        contextWindow: 1_050_000,
+        contextWindow: prompt === '未知窗口' ? null : 1_050_000,
         tokens: { instructions: 31, toolDefinitions: 142, history: 0, toolHistory: 0, draft: prompt ? 7 : 0 },
         budget: {
           inputLimit: 96_000,
+          historyLookup: 'session',
           estimatedInput: prompt ? 180 : 173,
           retainedTurns: 2,
           summarizedTurns: 1,
@@ -853,6 +857,9 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   const dialog = page.getByRole('dialog', { name: '上下文分析' })
   await trigger.click()
   await expect(dialog.getByRole('meter')).toHaveAttribute('value', '173')
+  await expect(dialog.getByRole('meter')).toHaveAttribute('max', '96000')
+  await expect(dialog.getByRole('meter')).toHaveAttribute('aria-valuetext', '占输入预算 0.2%')
+  await expect(trigger.getByText('已裁剪')).toBeVisible()
   await expect(dialog).toBeInViewport({ ratio: 1 })
   await page.keyboard.press('Escape')
   fail = true
@@ -866,8 +873,14 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   await expect(dialog.getByTitle('96,000 Token').getByText('96K Token', { exact: true })).toBeVisible()
   await expect(dialog.getByTitle('1,050,000 Token').getByText('1.05M Token', { exact: true })).toBeVisible()
   await expect(dialog.getByText('省略 3 轮')).toBeVisible()
+  await expect(dialog.getByText('模型可按需查回本会话的文字原文。')).toBeVisible()
   await dialog.getByRole('button', { name: '查看保留的对话摘录' }).click()
   await expect(dialog.getByText('保留的任务约束')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('textbox', { name: '任务内容' }).fill('未知窗口')
+  await trigger.click()
+  await expect(dialog.getByText('当前模型的上下文窗口未知')).toBeVisible()
+  await expect(dialog.getByRole('meter')).toHaveAttribute('max', '96000')
 })
 
 test.concurrent('设置中的 MCP 连接实时限制运行模式，并测试和显示工具列表', async ({

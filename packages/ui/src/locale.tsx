@@ -275,6 +275,21 @@ const copy = {
   contextError: ['暂时无法分析上下文。', 'Could not estimate context.'],
   contextAnalysis: ['上下文分析', 'Context analysis'],
   contextInputBudget: ['输入预算', 'Input budget'],
+  contextBudgetUsage: ['占输入预算 {percent}', '{percent} of input budget'],
+  contextBudgetMeter: ['本次输入预算占用', 'Usage of this request’s input budget'],
+  contextShortened: ['已裁剪', 'Shortened'],
+  contextLookupSession: [
+    '模型可按需查回本会话的文字原文。',
+    'The model can look up original text in this conversation.',
+  ],
+  contextLookupSource: [
+    '生成任务说明时可查回交接时的 Chat 原文。',
+    'The brief can draw on original text from the Chat as it stood at handoff.',
+  ],
+  contextLookupWithSource: [
+    '模型可按需查回本任务及交接时的 Chat 原文。',
+    'The model can look up original text in this task and its Chat as it stood at handoff.',
+  ],
   contextBudgetExceeded: ['超出输入预算', 'Above input budget'],
   contextRequestChange: ['请求 {request} · 上下文调整', 'Request {request} · Context adjusted'],
   contextHandoffChange: ['生成交接说明 · 上下文调整', 'Work handoff · Context adjusted'],

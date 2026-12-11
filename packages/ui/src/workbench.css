@@ -2402,6 +2402,9 @@
     .ha-context-trigger > span {
       display: none;
     }
+    .ha-context-trigger > .ha-context-shortened {
+      display: inline;
+    }
 
     .ha-model-search-toggle,
     .ha-connection-toggle {
