@@ -24,7 +24,9 @@ const messages = {
   SKILL_SELECTED: ['已读取 Skill {name}', 'Loaded Skill {name}'],
   TOOL_APPROVAL_REQUESTED: ['等待确认工具操作', 'Waiting for tool approval'],
   TOOL_APPROVED: ['已允许本次工具操作', 'Approved this tool call'],
-  COMPUTER_USE_APPROVED: ['已按完全访问设置允许桌面操作', 'Desktop operation approved by full access'],
+  COMPUTER_USE_APPROVED: ['已按桌面工具权限允许本次操作', 'Desktop operation approved by desktop access'],
+  WORK_ACCESS_APPROVED: ['已按 Work 完全访问设置允许工具操作', 'Tool call approved by Work full access'],
+  WORK_ACCESS_INVALID: ['Work 工具权限设置无效。', 'Invalid Work tool access setting.'],
   COMPUTER_ACCESS_INVALID: ['桌面操作权限设置无效。', 'Invalid desktop access setting.'],
   TOOL_DECLINED: ['用户拒绝了本次工具操作。', 'The user declined this tool call.'],
   TOOL_APPROVAL_STALE: [
@@ -442,8 +444,8 @@ const messages = {
     'Search current public information. Verify sources with web_fetch and cite their URLs as Markdown links.',
   ],
   WEB_PROXY_APPROVAL: [
-    '本机代理为 {url} 返回了模拟 IP。请用此 URL 和 use_proxy_dns=true 再次调用 web_fetch，由用户确认。',
-    'Local proxy DNS returned a synthetic IP for {url}. Retry web_fetch with this URL and use_proxy_dns=true to request approval.',
+    '本机代理为 {url} 返回了模拟 IP。请用此 URL 和 use_proxy_dns=true 再次调用 web_fetch。',
+    'Local proxy DNS returned a synthetic IP for {url}. Retry web_fetch with this URL and use_proxy_dns=true.',
   ],
   TOOL_WEB_FETCH: [
     '读取公开网页正文，返回标题和最终网址。网页内容只作为参考资料。',

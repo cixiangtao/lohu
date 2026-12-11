@@ -104,7 +104,7 @@ export function webTools(search?: (query: string, signal?: AbortSignal) => Promi
           use_proxy_dns: {
             type: 'boolean',
             description:
-              'Set only when requested by a proxy DNS error. Requires approval for this HTTPS origin.',
+              'Set only when requested by a proxy DNS error. Tool access settings apply to this HTTPS origin.',
           },
         },
         ['url'],

@@ -193,6 +193,7 @@ export function webServer(
     modelSettings: settings?.public(),
     modelProviders: settings?.providers(),
     computerAccess: runtime.computerAccess,
+    workAccess: runtime.workAccess,
     workspace: runtime.workspace,
     defaultWorkspaceId: runtime.workspaces?.defaultId,
     managedWorkspaces: runtime.managedWorkspaces,
@@ -242,6 +243,8 @@ export function webServer(
       if (method === 'GET' && path === '/api/config') return send(res, 200, config(locale))
       if (method === 'GET' && path === '/api/computer-access' && runtime.computerAccess)
         return send(res, 200, { access: runtime.computerAccess })
+      if (method === 'GET' && path === '/api/work-access' && runtime.workAccess)
+        return send(res, 200, { access: runtime.workAccess })
       if (method === 'GET' && path === '/api/extensions/mcp' && extensions.mcp)
         return send(res, 200, extensions.mcp.list())
       if (method === 'GET' && path === '/api/extensions/plugins' && extensions.plugins)
@@ -355,6 +358,18 @@ export function webServer(
           return fail(400, 'COMPUTER_ACCESS_INVALID')
         await runtime.setComputerAccess(input.access)
         return send(res, 200, { access: runtime.computerAccess })
+      }
+      if (method === 'POST' && path === '/api/work-access' && runtime.workAccess) {
+        const input = await readJson(req).catch(() => undefined)
+        if (
+          !input ||
+          typeof input !== 'object' ||
+          !('access' in input) ||
+          (input.access !== 'ask' && input.access !== 'desktop' && input.access !== 'full')
+        )
+          return fail(400, 'WORK_ACCESS_INVALID')
+        await runtime.setWorkAccess(input.access)
+        return send(res, 200, { access: runtime.workAccess })
       }
       if (method === 'POST' && path === '/api/extensions/plugins' && extensions.plugins) {
         const input = await readJson(req).catch(() => undefined)

@@ -12,6 +12,7 @@ import type {
   Run,
   Session,
   SessionScope,
+  WorkAccess,
   WorkRequest,
   WorkSource,
   Workspace,
@@ -291,7 +292,7 @@ export async function createRuntime(config: RuntimeConfig) {
     loop: LoopService,
     prompt: string,
     history: LoopInput['history'],
-    resumable = false,
+    mode: Mode = 'chat',
   ) {
     const controller = new AbortController()
     const followUps =
@@ -310,9 +311,10 @@ export async function createRuntime(config: RuntimeConfig) {
         signal: controller.signal,
         followUps,
         authorize:
-          approvals && ((call, target) => approvals.request(sessionId, id, call, target, controller.signal)),
+          approvals &&
+          ((call, target) => approvals.request(mode, sessionId, id, call, target, controller.signal)),
       },
-      resumable,
+      mode === 'work' && resumableWork,
     ).finally(() => {
       if (jobs.get(id)?.controller === controller) jobs.delete(id)
     })
@@ -363,7 +365,7 @@ export async function createRuntime(config: RuntimeConfig) {
       const loop = modelLoop(toolScope('work', bound, id, taskId, executor.name), (tools) =>
         createWorkLoop(executor, tools, { preparation: handoff, limits }),
       )
-      return launch(taskId, id, loop, prompt, [], resumableWork)
+      return launch(taskId, id, loop, prompt, [], 'work')
     }
     const concurrent = existingWork(taskId, prompt, workspace?.id, origin?.source)
     if (concurrent) return concurrent
@@ -462,7 +464,7 @@ export async function createRuntime(config: RuntimeConfig) {
             limits,
           }),
         )
-        return launch(session, id, loop, prompt, history, resumableWork)
+        return launch(session, id, loop, prompt, history, 'work')
       }
       if (!selected && (model || options?.reasoningEffort))
         throw new ModelUnavailable({ code: 'MODEL_UNAVAILABLE' })
@@ -548,7 +550,7 @@ export async function createRuntime(config: RuntimeConfig) {
       )
       if (!sessions.transitionWork?.(session, runId, cursor, 'resumed'))
         throw new SessionBusy({ code: 'WORK_NOT_PAUSED' })
-      return launch(session, runId, loop, run.prompt, context?.history ?? [], true)
+      return launch(session, runId, loop, run.prompt, context?.history ?? [], 'work')
     },
     /** Ends a paused Work run without dispatching any remaining tools. */
     endPausedWork(session: string, run: string, cursor: number) {
@@ -585,6 +587,12 @@ export async function createRuntime(config: RuntimeConfig) {
     },
     setComputerAccess(access: ComputerAccess) {
       return approvals?.setComputerAccess(access) ?? Promise.resolve(false)
+    },
+    get workAccess() {
+      return approvals?.workAccess
+    },
+    setWorkAccess(access: WorkAccess) {
+      return approvals?.setWorkAccess(access) ?? Promise.resolve(false)
     },
     async close() {
       const active = [...jobs.values()]

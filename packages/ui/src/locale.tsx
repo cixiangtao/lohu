@@ -45,8 +45,8 @@ const copy = {
   approvalAllowOnce: ['允许一次', 'Allow once'],
   approvalAllowAlways: ['始终允许桌面操作', 'Always allow desktop tools'],
   approvalAlwaysHelp: [
-    '完全访问适用于所有 Work 任务的内置桌面工具，可随时在设置中撤销。',
-    'Full access applies to built-in desktop tools in all Work tasks. You can revoke it in Settings.',
+    '始终允许后，所有 Work 任务都可以直接使用内置桌面工具。可在通用设置中撤销。',
+    'Always allow lets all Work tasks use built-in desktop tools. You can revoke it in General settings.',
   ],
   approvalDecline: ['拒绝', 'Decline'],
   computerAccess: ['桌面操作权限', 'Desktop access'],
@@ -56,7 +56,13 @@ const copy = {
     '完全访问允许 Work 使用内置桌面工具，无需逐次确认。',
     'Full access lets Work use built-in desktop tools without asking each time.',
   ],
-  computerAccessLoading: ['正在读取桌面操作权限…', 'Loading desktop access…'],
+  workAccess: ['Work 工具权限', 'Work tool access'],
+  workAccessDesktop: ['仅桌面免确认', 'Allow desktop tools automatically'],
+  workAccessHelp: [
+    '完全访问允许所有 Work 任务直接使用工具，包括写文件、执行本机命令和调用 MCP。更改也会应用到正在等待确认的 Work 任务。',
+    'Full access lets all Work tasks use tools without asking, including file writes, local commands, and MCP calls. Changes also apply to Work tasks waiting for approval.',
+  ],
+  accessLoading: ['正在读取工具权限…', 'Loading tool access…'],
   mcpSettings: ['MCP 连接', 'MCP connections'],
   skillSettings: ['Skills', 'Skills'],
   skillScope: [

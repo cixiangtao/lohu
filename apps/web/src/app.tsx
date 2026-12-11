@@ -18,6 +18,7 @@ import type {
   Session,
   SessionSummary,
   SkillSummary,
+  WorkAccess,
   Workspace,
   WorkRequest,
 } from '@lohu/protocol'
@@ -84,6 +85,11 @@ const computerAccess = {
     (await api<{ access: ComputerAccess }>('computer-access', undefined, signal)).access,
   save: async (access: ComputerAccess) =>
     (await api<{ access: ComputerAccess }>('computer-access', { access })).access,
+}
+const workAccess = {
+  load: async (signal: AbortSignal) =>
+    (await api<{ access: WorkAccess }>('work-access', undefined, signal)).access,
+  save: async (access: WorkAccess) => (await api<{ access: WorkAccess }>('work-access', { access })).access,
 }
 
 interface Route {
@@ -848,6 +854,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         }}
         onLocaleChange={onLocaleChange}
         computerAccess={info?.computerAccess ? computerAccess : undefined}
+        workAccess={info?.workAccess ? workAccess : undefined}
         appearance={{
           value: theme,
           onChange: changeTheme,

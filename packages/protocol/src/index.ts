@@ -53,6 +53,9 @@ export interface ScheduleSummary {
 /** The local policy for built-in desktop tools in Work. */
 export type ComputerAccess = 'ask' | 'full'
 
+/** The host-wide grant for Work tools. Desktop grants cover only built-in desktop operations. */
+export type WorkAccess = 'ask' | 'desktop' | 'full'
+
 export interface ToolApproval {
   id: string
   callId: string
@@ -177,6 +180,7 @@ export interface RuntimeInfo {
   modelSettings?: ModelSettings
   modelProviders?: ModelProviderInfo[]
   computerAccess?: ComputerAccess
+  workAccess?: WorkAccess
   workspace: string
   defaultWorkspaceId?: string
   managedWorkspaces?: boolean

@@ -29,6 +29,7 @@ import { openPluginSettings } from '../../apps/server/src/plugin-settings.ts'
 import { openSkillSettings } from '../../apps/server/src/skill-settings.ts'
 import { openMcpSettings } from '../../apps/server/src/mcp-settings.ts'
 import { openComputerAccess } from '../../apps/server/src/computer-access.ts'
+import { createCommandTools } from '../../apps/server/src/command-tools.ts'
 import { mcpPlugin } from '@lohu/plugin-mcp'
 import { skillsPlugin } from '@lohu/plugin-skills'
 
@@ -1200,7 +1201,10 @@ test.concurrent('长 Work 自动执行 21 步，服务重启后仍可继续同�
   )
 })
 
-test.concurrent('桌面完全访问在重启后保留，并可在通用设置撤销', async ({ page, onTestFinished }) => {
+test.concurrent('Work 完全访问放行待确认的操作，重启后可连续写文件并执行命令', async ({
+  page,
+  onTestFinished,
+}) => {
   const directory = await mkdtemp(join(tmpdir(), 'lohu-e2e-desktop-access-'))
   const calls: string[] = []
   const closeHosts: (() => Promise<void>)[] = []
@@ -1231,6 +1235,19 @@ test.concurrent('桌面完全访问在重启后保留，并可在通用设置撤
         async decide(messages) {
           const last = messages.at(-1)
           if (last?.role === 'tool') return { kind: 'answer', text: '结束本轮。' }
+          if (last?.text.endsWith('写文件并执行命令'))
+            return {
+              kind: 'tools',
+              text: '',
+              calls: [
+                {
+                  id: 'file',
+                  name: 'create_document',
+                  args: JSON.stringify({ path: 'report.txt', content: 'done' }),
+                },
+                { id: 'command', name: 'run_command', args: JSON.stringify({ command: 'node -p "1+2"' }) },
+              ],
+            }
           const name = last?.text.endsWith('外部调用') ? external : computer
           return {
             kind: 'tools',
@@ -1252,7 +1269,13 @@ test.concurrent('桌面完全访问在重启后保留，并可在通用设置撤
         modelProvider: { provide: ['modelProvider'], apply: (ctx) => ctx.provide('modelProvider', provider) },
         toolProvider: {
           provide: ['toolProvider'],
-          apply: (ctx) => ctx.provide('toolProvider', toolProvider),
+          apply(ctx) {
+            const commands = createCommandTools()
+            ctx.effect(() => () => commands.close())
+            ctx.provide('toolProvider', {
+              forScope: (scope) => [...toolProvider.forScope(scope), ...commands.forScope(scope)],
+            } satisfies ToolProvider)
+          },
         },
       },
     })
@@ -1285,6 +1308,7 @@ test.concurrent('桌面完全访问在重启后保留，并可在通用设置撤
   await first.job.done
   expect(calls).toEqual([computer, computer])
   expect(firstHost.runtime.computerAccess).toBe('full')
+  expect(firstHost.runtime.workAccess).toBe('desktop')
   await firstHost.close()
 
   const restarted = await serve()
@@ -1308,24 +1332,54 @@ test.concurrent('桌面完全访问在重启后保留，并可在通用设置撤
     },
   )
   expect(rejected.status()).toBe(409)
-  await confirmation.getByRole('button', { name: '拒绝' }).click()
-  await expect(confirmation).toBeVisible()
-  await confirmation.getByRole('button', { name: '拒绝' }).click()
-  await foreign.job.done
-  expect(calls).toEqual([computer, computer, computer, computer])
+
+  const chatId = restarted.runtime.createSession()
+  const chat = restarted.runtime.start(chatId, '外部调用')
+  const chatRequests = () =>
+    restarted.runtime.sessions.get(chatId)!.runs[0].events.filter((event) => event.kind === 'approval')
+  await expect.poll(() => chatRequests().length).toBe(1)
 
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
-  const access = settings.getByRole('combobox', { name: '桌面操作权限' })
+  const access = settings.getByRole('combobox', { name: 'Work 工具权限' })
+  await expect(access).toContainText('仅桌面免确认')
+  await chooseSetting(page, access, '完全访问')
   await expect(access).toContainText('完全访问')
-  await access.click()
-  await page.getByRole('option', { name: '每次询问' }).click()
-  await expect(access).toContainText('每次询问')
-  expect(restarted.runtime.computerAccess).toBe('ask')
+  await foreign.job.done
+  expect(calls).toEqual([computer, computer, computer, computer, external, external])
+  const events = restarted.runtime.sessions.get(foreign.id)!.runs[0].events
+  expect(events.filter((event) => event.kind === 'approval')).toHaveLength(1)
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      kind: 'approval-decision',
+      allow: true,
+      notice: { code: 'WORK_ACCESS_APPROVED' },
+    }),
+  )
+  expect(restarted.runtime.decideApproval(chatId, chatRequests()[0]!.approval.id, false)).toBe(true)
+  await expect.poll(() => chatRequests().length).toBe(2)
+  restarted.runtime.cancel(chat.id)
+  await chat.done
+  await restarted.close()
 
-  await start(restarted, '撤销后的桌面调用')
+  const full = await serve()
+  const report = await start(full, '写文件并执行命令')
+  await expect(page.getByText('结束本轮。', { exact: true })).toBeVisible()
+  expect(await readFile(join(directory, 'report.txt'), 'utf8')).toBe('done')
+  const results = full.runtime.sessions.get(report.id)!.runs[0].events
+  expect(results.some((event) => event.kind === 'approval')).toBe(false)
+  const command = results.find((event) => event.kind === 'result' && event.id === 'command')
+  expect(JSON.parse(command!.text)).toMatchObject({ exitCode: 0, output: expect.stringContaining('3') })
+
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await expect(access).toContainText('完全访问')
+  await chooseSetting(page, access, '每次询问')
+  await expect(access).toContainText('每次询问')
+  expect(full.runtime.computerAccess).toBe('ask')
+
+  await start(full, '撤销后的桌面调用')
   await expect(confirmation).toBeVisible()
-  expect(calls).toEqual([computer, computer, computer, computer])
+  expect(calls).toEqual([computer, computer, computer, computer, external, external])
 })
 
 test.concurrent('从插件设置导入并启用标准包，组件随启停生效', async ({ page, onTestFinished }) => {

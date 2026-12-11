@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useId, useState, type ComponentProps, type ReactNode } from 'react'
 import { BookOpen, Network, Package, Palette, Plug, Settings, SlidersHorizontal } from 'lucide-react'
-import type { ComputerAccess, Locale } from '@lohu/protocol'
+import type { ComputerAccess, Locale, WorkAccess } from '@lohu/protocol'
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from './components/field.js'
 import {
   Select,
@@ -27,16 +27,17 @@ import {
 type Appearance = 'light' | 'dark'
 const ColorPicker = lazy(() => import('./components/color-picker.js'))
 
-interface ComputerAccessPreference {
-  load: (signal: AbortSignal) => Promise<ComputerAccess>
-  save: (access: ComputerAccess) => Promise<ComputerAccess>
+interface AccessPreference<T> {
+  load: (signal: AbortSignal) => Promise<T>
+  save: (access: T) => Promise<T>
 }
 
 interface SettingsSectionsProps {
   connections: readonly ModelConnection[]
   initialConnection?: string
   onLocaleChange?: (locale: Locale) => void
-  computerAccess?: ComputerAccessPreference
+  computerAccess?: AccessPreference<ComputerAccess>
+  workAccess?: AccessPreference<WorkAccess>
   appearance?: {
     value: Appearance
     onChange: (appearance: Appearance) => void
@@ -108,12 +109,13 @@ function SettingsSections({
   initialConnection,
   onLocaleChange,
   computerAccess,
+  workAccess,
   appearance,
   extensionPanels,
 }: SettingsSectionsProps) {
   const { locale, t } = useLocale()
   const compact = useMediaQuery('(max-width: 639px)')
-  const general = Boolean(onLocaleChange || computerAccess)
+  const general = Boolean(onLocaleChange || workAccess || computerAccess)
   const defaultSection = general ? 'general' : appearance ? 'theme' : 'connections'
   const initialSection = initialConnection ? 'connections' : defaultSection
   const [showConnections, setShowConnections] = useState(initialSection === 'connections')
@@ -166,7 +168,30 @@ function SettingsSections({
                 options={languageOptions}
               />
             )}
-            {computerAccess && <ComputerAccessField {...computerAccess} />}
+            {workAccess ? (
+              <AccessField<WorkAccess>
+                {...workAccess}
+                label={t('workAccess')}
+                description={t('workAccessHelp')}
+                options={[
+                  { value: 'ask', label: t('computerAccessAsk') },
+                  { value: 'desktop', label: t('workAccessDesktop') },
+                  { value: 'full', label: t('computerAccessFull') },
+                ]}
+              />
+            ) : (
+              computerAccess && (
+                <AccessField<ComputerAccess>
+                  {...computerAccess}
+                  label={t('computerAccess')}
+                  description={t('computerAccessHelp')}
+                  options={[
+                    { value: 'ask', label: t('computerAccessAsk') },
+                    { value: 'full', label: t('computerAccessFull') },
+                  ]}
+                />
+              )
+            )}
           </FieldGroup>
         </TabsContent>
       )}
@@ -240,9 +265,15 @@ function SettingsSections({
   )
 }
 
-function ComputerAccessField({ load, save }: ComputerAccessPreference) {
+function AccessField<T extends string>({
+  load,
+  save,
+  label,
+  description,
+  options,
+}: AccessPreference<T> & { label: string; description: string; options: PreferenceOption<T>[] }) {
   const { t, errorText } = useLocale()
-  const [access, setAccess] = useState<ComputerAccess>()
+  const [access, setAccess] = useState<T>()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<unknown>()
 
@@ -259,7 +290,7 @@ function ComputerAccessField({ load, save }: ComputerAccessPreference) {
     return () => controller.abort()
   }, [load])
 
-  async function change(next: ComputerAccess) {
+  async function change(next: T) {
     if (saving || next === access) return
     setSaving(true)
     setError(undefined)
@@ -275,19 +306,16 @@ function ComputerAccessField({ load, save }: ComputerAccessPreference) {
   return (
     <>
       {access ? (
-        <PreferenceSelect<ComputerAccess>
-          label={t('computerAccess')}
-          description={t('computerAccessHelp')}
+        <PreferenceSelect<T>
+          label={label}
+          description={description}
           value={access}
           onChange={(next) => void change(next)}
           disabled={saving}
-          options={[
-            { value: 'ask', label: t('computerAccessAsk') },
-            { value: 'full', label: t('computerAccessFull') },
-          ]}
+          options={options}
         />
       ) : error === undefined ? (
-        <output>{t('computerAccessLoading')}</output>
+        <output>{t('accessLoading')}</output>
       ) : null}
       {error !== undefined && <Alert>{errorText(error)}</Alert>}
     </>

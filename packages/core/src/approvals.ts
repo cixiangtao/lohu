@@ -1,13 +1,25 @@
-import { messageText, type ComputerAccess, type MessageReference, type ToolApproval } from '@lohu/protocol'
+import {
+  messageText,
+  type ComputerAccess,
+  type MessageReference,
+  type Mode,
+  type ToolApproval,
+  type WorkAccess,
+} from '@lohu/protocol'
 import type { SessionStore, ToolRequest } from './contracts.ts'
 
-/** The host's persisted grant for built-in desktop tools. */
-export interface ComputerAccessStore {
-  read(): ComputerAccess
-  write(access: ComputerAccess): Promise<void>
+interface AccessStore<T> {
+  read(): T
+  write(access: T): Promise<void>
+}
+
+/** Hosts may also expose a broader Work grant alongside the original desktop setting. */
+export interface ComputerAccessStore extends AccessStore<ComputerAccess> {
+  work?: AccessStore<WorkAccess>
 }
 
 interface PendingApproval {
+  mode: Mode
   session: string
   target: ToolApproval['target']
   deciding?: boolean
@@ -15,16 +27,25 @@ interface PendingApproval {
 }
 
 /** Resolves decisions in the process that owns the suspended tool call. */
-export function createToolApprovals(sessions: SessionStore, computerAccess?: ComputerAccessStore) {
+export function createToolApprovals(
+  sessions: Pick<SessionStore, 'append'>,
+  computerAccess?: ComputerAccessStore,
+) {
   const pending = new Map<string, PendingApproval>()
 
-  async function setComputerAccess(access: ComputerAccess) {
-    if (!computerAccess) return false
-    await computerAccess.write(access)
-    if (computerAccess.read() === 'full') {
-      for (const approval of pending.values()) {
-        if (approval.target.kind === 'computer') approval.decide(true, 'COMPUTER_USE_APPROVED')
-      }
+  function grant(mode: Mode, target: ToolApproval['target']) {
+    if (mode !== 'work') return
+    const access = computerAccess?.work?.read() ?? (computerAccess?.read() === 'full' ? 'desktop' : 'ask')
+    if (access === 'full') return 'WORK_ACCESS_APPROVED'
+    if (access === 'desktop' && target.kind === 'computer') return 'COMPUTER_USE_APPROVED'
+  }
+
+  async function setAccess<T>(store: AccessStore<T> | undefined, access: T) {
+    if (!store) return false
+    await store.write(access)
+    for (const approval of pending.values()) {
+      const code = grant(approval.mode, approval.target)
+      if (code) approval.decide(true, code)
     }
     return true
   }
@@ -33,8 +54,13 @@ export function createToolApprovals(sessions: SessionStore, computerAccess?: Com
     get computerAccess() {
       return computerAccess?.read()
     },
-    setComputerAccess,
+    setComputerAccess: (access: ComputerAccess) => setAccess(computerAccess, access),
+    get workAccess() {
+      return computerAccess?.work?.read()
+    },
+    setWorkAccess: (access: WorkAccess) => setAccess(computerAccess?.work, access),
     request(
+      mode: Mode,
       session: string,
       run: string,
       call: ToolRequest,
@@ -42,8 +68,8 @@ export function createToolApprovals(sessions: SessionStore, computerAccess?: Com
       signal: AbortSignal,
     ) {
       signal.throwIfAborted()
-      const canAlwaysAllow = target.kind === 'computer' && computerAccess !== undefined
-      if (canAlwaysAllow && computerAccess.read() === 'full') return Promise.resolve(true)
+      if (grant(mode, target)) return Promise.resolve(true)
+      const canAlwaysAllow = mode === 'work' && target.kind === 'computer' && computerAccess !== undefined
       const approval: ToolApproval = {
         id: crypto.randomUUID(),
         callId: call.id,
@@ -60,6 +86,7 @@ export function createToolApprovals(sessions: SessionStore, computerAccess?: Com
           reject(signal.reason)
         }
         pending.set(approval.id, {
+          mode,
           session,
           target,
           decide(allow, code = allow ? 'TOOL_APPROVED' : 'TOOL_DECLINED') {
@@ -111,12 +138,13 @@ export function createToolApprovals(sessions: SessionStore, computerAccess?: Com
         !approval ||
         approval.session !== session ||
         approval.deciding ||
+        approval.mode !== 'work' ||
         approval.target.kind !== 'computer'
       )
         return false
       approval.deciding = true
       try {
-        return await setComputerAccess('full')
+        return await setAccess(computerAccess, 'full')
       } finally {
         approval.deciding = false
       }
