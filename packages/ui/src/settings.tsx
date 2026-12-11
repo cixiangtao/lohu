@@ -13,7 +13,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs.js'
 import { useMediaQuery } from './hooks/use-media-query.js'
 import { Alert } from './layout.js'
-import { useLocale } from './locale.js'
+import { useLocale, workAccessLabels } from './locale.js'
 import { ModelConnections, type ModelConnection } from './model-settings.js'
 import { Button, Dialog } from './primitives.js'
 import {
@@ -32,12 +32,17 @@ interface AccessPreference<T> {
   save: (access: T) => Promise<T>
 }
 
+export function workAccessOptions(t: ReturnType<typeof useLocale>['t']) {
+  return (['ask', 'desktop', 'full'] as const).map((value) => ({ value, label: t(workAccessLabels[value]) }))
+}
+
 interface SettingsSectionsProps {
   connections: readonly ModelConnection[]
   initialConnection?: string
   onLocaleChange?: (locale: Locale) => void
   computerAccess?: AccessPreference<ComputerAccess>
   workAccess?: AccessPreference<WorkAccess>
+  sessionWorkPermissions?: boolean
   appearance?: {
     value: Appearance
     onChange: (appearance: Appearance) => void
@@ -110,6 +115,7 @@ function SettingsSections({
   onLocaleChange,
   computerAccess,
   workAccess,
+  sessionWorkPermissions,
   appearance,
   extensionPanels,
 }: SettingsSectionsProps) {
@@ -171,13 +177,9 @@ function SettingsSections({
             {workAccess ? (
               <AccessField<WorkAccess>
                 {...workAccess}
-                label={t('workAccess')}
-                description={t('workAccessHelp')}
-                options={[
-                  { value: 'ask', label: t('computerAccessAsk') },
-                  { value: 'desktop', label: t('workAccessDesktop') },
-                  { value: 'full', label: t('computerAccessFull') },
-                ]}
+                label={t(sessionWorkPermissions ? 'defaultWorkAccess' : 'workAccess')}
+                description={t(sessionWorkPermissions ? 'defaultWorkAccessHelp' : 'workAccessHelp')}
+                options={workAccessOptions(t)}
               />
             ) : (
               computerAccess && (
@@ -346,8 +348,8 @@ function AccentSwatch({ accent }: { accent: ThemeAccent }) {
   )
 }
 
-/** The settings dialog owns the modal boundary for these fields. */
-function PreferenceSelect<Value extends string>({
+/** Keeps the menu within its enclosing dialog's focus boundary. */
+export function PreferenceSelect<Value extends string>({
   label,
   description,
   value,

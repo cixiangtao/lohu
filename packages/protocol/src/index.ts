@@ -53,14 +53,37 @@ export interface ScheduleSummary {
 /** The local policy for built-in desktop tools in Work. */
 export type ComputerAccess = 'ask' | 'full'
 
-/** The host-wide grant for Work tools. Desktop grants cover only built-in desktop operations. */
+/** Desktop grants cover only built-in desktop operations. */
 export type WorkAccess = 'ask' | 'desktop' | 'full'
+
+/** Approval mode and extra directories granted to the built-in file tools of one Work task. */
+export interface WorkPermissions {
+  access: WorkAccess
+  writableDirectories: string[]
+}
+
+export function isWorkAccess(value: unknown): value is WorkAccess {
+  return value === 'ask' || value === 'desktop' || value === 'full'
+}
+
+export function isWorkPermissions(value: unknown): value is WorkPermissions {
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'access' in value &&
+    isWorkAccess(value.access) &&
+    'writableDirectories' in value &&
+    Array.isArray(value.writableDirectories) &&
+    value.writableDirectories.every((directory: unknown) => typeof directory === 'string')
+  )
+}
 
 export interface ToolApproval {
   id: string
   callId: string
   target: ToolApprovalTarget
   canAlwaysAllow?: boolean
+  alwaysScope?: 'session'
 }
 /** A user-visible text fragment from the current model request. */
 export interface ModelOutputDelta {
@@ -75,6 +98,7 @@ export type AgentEvent = (
   | { kind: 'step'; text: string }
   | ({ kind: 'model-output' } & ModelOutputDelta)
   | { kind: 'work-start'; text: string; model?: string; reasoningEffort?: ReasoningEffort }
+  | { kind: 'work-permissions'; text: string; permissions: WorkPermissions }
   | { kind: 'work-summary'; text: string; throughRequest: number; summary: string }
   | { kind: 'tool-started'; text: string; callId: string }
   | { kind: 'approval'; text: string; approval: ToolApproval }
@@ -125,6 +149,7 @@ export interface Session {
   title?: string
   mode?: Mode
   work?: WorkSource
+  workPermissions?: WorkPermissions
   workspaceId?: string
   workspace?: Workspace
   cursor: number
@@ -181,6 +206,7 @@ export interface RuntimeInfo {
   modelProviders?: ModelProviderInfo[]
   computerAccess?: ComputerAccess
   workAccess?: WorkAccess
+  sessionWorkPermissions?: boolean
   workspace: string
   defaultWorkspaceId?: string
   managedWorkspaces?: boolean
@@ -209,6 +235,7 @@ export interface WorkSource {
 export interface WorkRequest extends ModelRunOptions {
   taskId: string
   sourceRunId: string
+  permissions?: WorkPermissions
   model?: string | null
 }
 
@@ -216,6 +243,7 @@ export interface WorkRequest extends ModelRunOptions {
 export interface DirectWorkRequest extends RunRequest {
   taskId: string
   workspaceId?: string
+  permissions?: WorkPermissions
 }
 
 /** Public settings for the workbench. The stored API key is represented by its presence. */
@@ -316,6 +344,8 @@ export interface ContextPreviewRequest extends SessionScope {
   prompt: string
   /** In Chat, preview only the history preceding this turn. */
   beforeRunId?: string
+  /** Additional directory instructions for a Work draft before the session exists. */
+  writableDirectories?: string[]
 }
 
 /** Estimated input tokens for the first model request, before any new tool calls. */

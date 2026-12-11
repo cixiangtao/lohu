@@ -16,7 +16,11 @@ const documentTools = [
 const documentTool = (name: string) => documentTools.find(({ definition }) => definition.name === name)
 
 /** Adds document writes to the read tools for the bound Work workspace. */
-export function workTools(directory: string, tools: ToolService): ToolService {
+export function workTools(
+  directory: string,
+  tools: ToolService,
+  extraRoots?: () => readonly string[],
+): ToolService {
   return {
     catalog: [
       ...tools.catalog.filter(({ name }) => !documentTool(name)),
@@ -37,7 +41,7 @@ export function workTools(directory: string, tools: ToolService): ToolService {
       if (!tool) return tools.execute(call, signal, reportChange, reportImages)
       if ((await realpath(directory).catch(() => undefined)) !== directory)
         throw new LocalizedError({ code: 'WORKSPACE_DIRECTORY_UNAVAILABLE' })
-      return tool.execute(directory, call.args, signal, reportChange)
+      return tool.execute(directory, call.args, signal, reportChange, extraRoots?.() ?? [])
     },
   }
 }

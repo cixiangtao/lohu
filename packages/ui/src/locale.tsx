@@ -8,6 +8,12 @@ import {
 } from '@lohu/protocol'
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 
+export const workAccessLabels = {
+  ask: 'computerAccessAsk',
+  desktop: 'workAccessDesktop',
+  full: 'computerAccessFull',
+} as const
+
 const copy = {
   sendFollowUp: ['追加要求', 'Send follow-up'],
   attachments: ['附件', 'Attachments'],
@@ -44,6 +50,10 @@ const copy = {
   approvalComputerUse: ['使用本机桌面', 'Use the local desktop'],
   approvalAllowOnce: ['允许一次', 'Allow once'],
   approvalAllowAlways: ['始终允许桌面操作', 'Always allow desktop tools'],
+  approvalSessionDesktopHelp: [
+    '本任务之后的桌面操作将自动放行。可在任务权限中撤销。',
+    'Allow future desktop operations in this task. Change this in Task permissions.',
+  ],
   approvalAlwaysHelp: [
     '始终允许后，所有 Work 任务都可以直接使用内置桌面工具。可在通用设置中撤销。',
     'Always allow lets all Work tasks use built-in desktop tools. You can revoke it in General settings.',
@@ -57,6 +67,23 @@ const copy = {
     'Full access lets Work use built-in desktop tools without asking each time.',
   ],
   workAccess: ['Work 工具权限', 'Work tool access'],
+  defaultWorkAccess: ['新 Work 任务的默认权限', 'Default access for new Work tasks'],
+  defaultWorkAccessHelp: [
+    '任务创建时保存此设置。已有任务可在输入框旁单独调整权限。',
+    'Each new task starts with this setting. Change an existing task’s permissions beside its composer.',
+  ],
+  taskPermissions: ['任务权限', 'Task permissions'],
+  taskPermissionsCurrent: ['任务权限，当前为{access}', 'Task permissions, currently {access}'],
+  taskToolAccess: ['工具审批', 'Tool approvals'],
+  taskFullAccessHelp: [
+    '自动允许工具调用，包括以本机账号执行命令。',
+    'Allow tool calls automatically, including commands run as your local user.',
+  ],
+  writableDirectories: ['额外可写目录', 'Additional writable folders'],
+  writableDirectoriesHint: [
+    '每行填写一个本机目录的绝对路径。此任务的内置文件工具可以读写这些目录。',
+    'Enter one absolute folder path per line. This task’s built-in file tools can read and write in these folders.',
+  ],
   workAccessDesktop: ['仅桌面免确认', 'Allow desktop tools automatically'],
   workAccessHelp: [
     '完全访问允许所有 Work 任务直接使用工具，包括写文件、执行本机命令和调用 MCP。更改也会应用到正在等待确认的 Work 任务。',

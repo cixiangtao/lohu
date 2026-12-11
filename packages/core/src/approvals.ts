@@ -5,6 +5,7 @@ import {
   type Mode,
   type ToolApproval,
   type WorkAccess,
+  type WorkPermissions,
 } from '@lohu/protocol'
 import type { SessionStore, ToolRequest } from './contracts.ts'
 
@@ -28,29 +29,43 @@ interface PendingApproval {
 
 /** Resolves decisions in the process that owns the suspended tool call. */
 export function createToolApprovals(
-  sessions: Pick<SessionStore, 'append'>,
+  sessions: Pick<SessionStore, 'append' | 'workPermissions'>,
   computerAccess?: ComputerAccessStore,
 ) {
   const pending = new Map<string, PendingApproval>()
 
-  function grant(mode: Mode, target: ToolApproval['target']) {
+  function grant(mode: Mode, session: string, target: ToolApproval['target']) {
     if (mode !== 'work') return
-    const access = computerAccess?.work?.read() ?? (computerAccess?.read() === 'full' ? 'desktop' : 'ask')
+    const access = sessions.workPermissions
+      ? sessions.workPermissions.get(session)?.access
+      : (computerAccess?.work?.read() ?? (computerAccess?.read() === 'full' ? 'desktop' : 'ask'))
     if (access === 'full') return 'WORK_ACCESS_APPROVED'
     if (access === 'desktop' && target.kind === 'computer') return 'COMPUTER_USE_APPROVED'
+  }
+
+  function reconsider(session?: string) {
+    for (const approval of pending.values()) {
+      if (session !== undefined && approval.session !== session) continue
+      const code = grant(approval.mode, approval.session, approval.target)
+      if (code) approval.decide(true, code)
+    }
+  }
+
+  function setSessionPermissions(session: string, permissions: WorkPermissions, expected?: WorkPermissions) {
+    if (!sessions.workPermissions?.set(session, permissions, expected)) return false
+    reconsider(session)
+    return true
   }
 
   async function setAccess<T>(store: AccessStore<T> | undefined, access: T) {
     if (!store) return false
     await store.write(access)
-    for (const approval of pending.values()) {
-      const code = grant(approval.mode, approval.target)
-      if (code) approval.decide(true, code)
-    }
+    if (!sessions.workPermissions) reconsider()
     return true
   }
 
   return {
+    setSessionPermissions,
     get computerAccess() {
       return computerAccess?.read()
     },
@@ -68,13 +83,15 @@ export function createToolApprovals(
       signal: AbortSignal,
     ) {
       signal.throwIfAborted()
-      if (grant(mode, target)) return Promise.resolve(true)
-      const canAlwaysAllow = mode === 'work' && target.kind === 'computer' && computerAccess !== undefined
+      if (grant(mode, session, target)) return Promise.resolve(true)
+      const canAlwaysAllow =
+        mode === 'work' && target.kind === 'computer' && Boolean(sessions.workPermissions || computerAccess)
       const approval: ToolApproval = {
         id: crypto.randomUUID(),
         callId: call.id,
         target,
         ...(canAlwaysAllow && { canAlwaysAllow: true }),
+        ...(canAlwaysAllow && sessions.workPermissions && { alwaysScope: 'session' as const }),
       }
       return new Promise<boolean>((resolve, reject) => {
         function clear() {
@@ -144,7 +161,14 @@ export function createToolApprovals(
         return false
       approval.deciding = true
       try {
-        return await setAccess(computerAccess, 'full')
+        const policy = sessions.workPermissions?.get(session)
+        if (policy)
+          return setSessionPermissions(
+            session,
+            { ...policy, access: policy.access === 'full' ? 'full' : 'desktop' },
+            policy,
+          )
+        return !sessions.workPermissions && (await setAccess(computerAccess, 'full'))
       } finally {
         approval.deciding = false
       }

@@ -20,6 +20,7 @@ export { SkillSettingsPanel } from './skill-settings.js'
 export { PluginSettingsPanel, type PluginSettingsPanelProps } from './plugin-settings.js'
 export * from './model-picker.js'
 export * from './work.js'
+export * from './work-permissions.js'
 export * from './workspace-picker.js'
 export * from './context-preview.js'
 export {

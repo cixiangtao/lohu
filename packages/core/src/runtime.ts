@@ -13,6 +13,7 @@ import type {
   Session,
   SessionScope,
   WorkAccess,
+  WorkPermissions,
   WorkRequest,
   WorkSource,
   Workspace,
@@ -46,6 +47,7 @@ import { prepareContext } from './plugins/context.ts'
 import { createHistoryTools } from './plugins/history.ts'
 import { createToolApprovals, type ComputerAccessStore } from './approvals.ts'
 import { openManagedWorkspaceRoot } from './plugins/managed-workspace.ts'
+import { resolveWorkPermissions } from './work-permissions.ts'
 
 const isWork = (session: Session) => session.mode === 'work' || Boolean(session.work)
 const serviceShutdown = Symbol('Lohu service shutdown')
@@ -141,7 +143,17 @@ export async function createRuntime(config: RuntimeConfig) {
   try {
     if (plugins.sessions) await ctx.use(plugins.sessions)
     else
-      await ctx.use(sqliteSessions, { path: config.database, directory, managedRoot, legacyDefaultWorkspace })
+      await ctx.use(sqliteSessions, {
+        path: config.database,
+        directory,
+        managedRoot,
+        legacyDefaultWorkspace,
+        defaultWorkAccess: config.toolApprovals
+          ? () =>
+              config.computerAccess?.work?.read() ??
+              (config.computerAccess?.read() === 'full' ? 'desktop' : 'ask')
+          : undefined,
+      })
     if (plugins.tools) await ctx.use(plugins.tools)
     else await ctx.use(workspaceTools, directory)
     if (plugins.model) await ctx.use(plugins.model)
@@ -216,17 +228,38 @@ export async function createRuntime(config: RuntimeConfig) {
     }
   }
   function toolsFor(scope: ToolScope, skillTools?: ToolService, history = emptyHistory) {
-    const { mode, directory: root } = scope
-    const readTools = root === directory || plugins.tools ? tools : createWorkspaceTools(root)
-    const base = mode === 'work' ? workTools(root, readTools) : readTools
+    const { mode, directory: root, sessionId } = scope
+    const policies = sessions.workPermissions
+    const extraRoots =
+      mode === 'work' && sessionId && policies
+        ? () => policies.get(sessionId)?.writableDirectories ?? []
+        : undefined
+    const readTools =
+      plugins.tools || (root === directory && !extraRoots) ? tools : createWorkspaceTools(root, extraRoots)
+    const base = mode === 'work' ? workTools(root, readTools, extraRoots) : readTools
     const contributions = [history, ...(toolProvider?.forScope(scope) ?? [])]
     return combineTools(base, skillTools ? [...contributions, skillTools] : contributions)
   }
-  async function capabilities(scope: ToolScope, prompt = '', history = emptyHistory) {
+  async function capabilities(
+    scope: ToolScope,
+    prompt = '',
+    history = emptyHistory,
+    draftDirectories?: string[],
+  ) {
     const skills = await skillProvider?.forScope(scope, prompt)
+    const directories =
+      scope.mode === 'work' &&
+      (scope.sessionId
+        ? sessions.workPermissions?.get(scope.sessionId)?.writableDirectories
+        : draftDirectories)
+    const fileInstructions =
+      directories && directories.length
+        ? '本任务还允许内置文件工具使用以下目录中的绝对路径。工作区内仍使用相对路径。\n' +
+          JSON.stringify(directories)
+        : undefined
     return {
       tools: toolsFor(scope, skills?.tools, history),
-      instructions: skills?.instructions,
+      instructions: [skills?.instructions, fileInstructions].filter(Boolean).join('\n\n') || undefined,
       selectedSkill: skills?.selected,
     }
   }
@@ -380,7 +413,7 @@ export async function createRuntime(config: RuntimeConfig) {
   }
 
   function launchWork(
-    { taskId, model, reasoningEffort, prompt, workspaceId }: DirectWorkRequest,
+    { taskId, model, reasoningEffort, prompt, workspaceId, permissions }: DirectWorkRequest,
     origin?: { source: WorkSource; runs: Run[] },
   ) {
     const workspace = workspaceFor(workspaceId)
@@ -394,7 +427,16 @@ export async function createRuntime(config: RuntimeConfig) {
     if (!executor || (origin && !summarizer)) throw new ModelUnavailable({ code: 'WORK_MODEL_REQUIRED' })
     const handoff =
       origin && summarizer ? { kind: 'handoff' as const, source: origin.runs, summarizer } : undefined
-    const id = sessions.beginWork(taskId, prompt, origin?.source, workspace?.id, workStart(executor))
+    if (permissions && (!approvals || !sessions.workPermissions))
+      throw new WorkspaceError({ code: 'WORK_ACCESS_INVALID' })
+    const id = sessions.beginWork(
+      taskId,
+      prompt,
+      origin?.source,
+      workspace?.id,
+      workStart(executor),
+      permissions && resolveWorkPermissions(permissions),
+    )
     if (id) {
       const bound = managedRoot ? workspaceFor(sessions.get(taskId)?.workspaceId) : workspace
       const loop = modelLoop(
@@ -459,7 +501,12 @@ export async function createRuntime(config: RuntimeConfig) {
       const {
         tools: { catalog },
         instructions,
-      } = await capabilities(toolScope(scope.mode, workspace, undefined, session?.id, model), prompt)
+      } = await capabilities(
+        toolScope(scope.mode, workspace, undefined, session?.id, model),
+        prompt,
+        emptyHistory,
+        scope.writableDirectories,
+      )
       if (scope.mode === 'work') {
         const context = session ? workContinuation(session.runs) : undefined
         const { analysis } = prepareContext(service, {
@@ -547,14 +594,21 @@ export async function createRuntime(config: RuntimeConfig) {
         ? launch(sessionId, editId, loop, prompt, history)
         : { id: editId, done: jobs.get(editId)?.done ?? Promise.resolve() }
     },
-    startWork(sessionId: string, { taskId, sourceRunId, model, reasoningEffort }: WorkRequest) {
+    startWork(sessionId: string, { taskId, sourceRunId, model, reasoningEffort, permissions }: WorkRequest) {
       const source = sessions.get(sessionId)
       const runs = chatHistoryThrough(source, sourceRunId)
       const origin = runs.at(-1)
       if (!source || !origin || origin.status !== 'answer')
         throw new SessionBusy({ code: 'WORK_SOURCE_REQUIRED' })
       return launchWork(
-        { taskId, model, reasoningEffort, prompt: origin.prompt, workspaceId: source.workspaceId },
+        {
+          taskId,
+          model,
+          reasoningEffort,
+          prompt: origin.prompt,
+          workspaceId: source.workspaceId,
+          permissions,
+        },
         {
           source: { sessionId, runId: sourceRunId },
           runs,
@@ -638,6 +692,18 @@ export async function createRuntime(config: RuntimeConfig) {
     },
     get workAccess() {
       return approvals?.workAccess
+    },
+    get supportsSessionWorkPermissions() {
+      return Boolean(approvals && sessions.workPermissions)
+    },
+    setSessionWorkPermissions(session: string, permissions: WorkPermissions, expected?: WorkPermissions) {
+      const current = sessions.workPermissions?.get(session)
+      if (!current || !approvals) return false
+      return approvals.setSessionPermissions(
+        session,
+        resolveWorkPermissions(permissions, current.writableDirectories),
+        expected,
+      )
     },
     setWorkAccess(access: WorkAccess) {
       return approvals?.setWorkAccess(access) ?? Promise.resolve(false)

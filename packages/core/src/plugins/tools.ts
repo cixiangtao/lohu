@@ -4,6 +4,7 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, resolve, relative, isAbsolute, join, posix, sep } from 'node:path'
 import type { ToolService, ToolDescription } from '../contracts.ts'
 import { decodeWorkspaceText, WorkspaceTextError, writableTextBytes } from './text-files.ts'
+import { grantedFileLocation } from '../work-permissions.ts'
 
 const pathProperty = { type: 'string', description: '工作区内的相对路径，根目录为 .' }
 const parameters = {
@@ -199,7 +200,7 @@ async function readTextFile(
 }
 
 /** Binds the built-in read tools to a canonical workspace directory for one run. */
-export function createWorkspaceTools(root: string): ToolService {
+export function createWorkspaceTools(workspace: string, extraRoots?: () => readonly string[]): ToolService {
   return {
     catalog,
     async execute(call, signal) {
@@ -212,10 +213,13 @@ export function createWorkspaceTools(root: string): ToolService {
         !('path' in args) ||
         typeof args.path !== 'string' ||
         !args.path ||
-        isAbsolute(args.path)
+        (isAbsolute(args.path) && !extraRoots)
       )
         throw new LocalizedError({ code: 'TOOL_RELATIVE_PATH_REQUIRED' })
-      const path = await realpath(resolve(root, args.path)).catch(() => {
+      const location =
+        isAbsolute(args.path) && extraRoots ? await grantedFileLocation(args.path, extraRoots()) : undefined
+      const root = location?.directory ?? workspace
+      const path = await realpath(resolve(root, location?.path ?? args.path)).catch(() => {
         throw new LocalizedError({ code: 'TOOL_PATH_NOT_FOUND' })
       })
       const local = relative(root, path)

@@ -78,7 +78,11 @@ export function ToolApprovalCard({
           {errorText(error)}
         </p>
       )}
-      {approval.canAlwaysAllow && <p id={title + '-desktop-access'}>{t('approvalAlwaysHelp')}</p>}
+      {approval.canAlwaysAllow && (
+        <p id={title + '-desktop-access'}>
+          {t(approval.alwaysScope === 'session' ? 'approvalSessionDesktopHelp' : 'approvalAlwaysHelp')}
+        </p>
+      )}
       <div className="ha-extension-actions">
         <Button size="sm" disabled={busy} onClick={() => void submit(true)}>
           {t('approvalAllowOnce')}

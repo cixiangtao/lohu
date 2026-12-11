@@ -13,7 +13,24 @@ import {
   type Run,
   type SessionStore,
 } from '../contracts.ts'
-import { attachmentPromptTitle, runStatusForEvent, type Workspace, type WorkSource } from '@lohu/protocol'
+import {
+  attachmentPromptTitle,
+  messageText,
+  runStatusForEvent,
+  type WorkAccess,
+  type WorkPermissions,
+  type Workspace,
+  type WorkSource,
+} from '@lohu/protocol'
+
+function encodePermissions({ access, writableDirectories }: WorkPermissions) {
+  return JSON.stringify({ access, writableDirectories })
+}
+
+function permissionsEvent(permissions: WorkPermissions): AgentEvent {
+  const notice = { code: 'WORK_PERMISSIONS_UPDATED' } as const
+  return { kind: 'work-permissions', permissions, text: messageText(notice), notice }
+}
 
 function workSource(row: { origin_session?: unknown; origin_run?: unknown }): WorkSource | undefined {
   if (typeof row.origin_session === 'string' && typeof row.origin_run === 'string')
@@ -30,7 +47,14 @@ export const sqliteSessions = {
       directory,
       managedRoot,
       legacyDefaultWorkspace,
-    }: { path: string; directory: string; managedRoot?: string; legacyDefaultWorkspace?: string },
+      defaultWorkAccess,
+    }: {
+      path: string
+      directory: string
+      managedRoot?: string
+      legacyDefaultWorkspace?: string
+      defaultWorkAccess?: () => WorkAccess
+    },
   ) {
     const db = new DatabaseSync(path)
     ctx.effect(() => () => db.close())
@@ -97,6 +121,13 @@ export const sqliteSessions = {
       }
       if (!sessionColumns.includes('workspace_id'))
         db.exec('ALTER TABLE sessions ADD COLUMN workspace_id TEXT REFERENCES workspaces(id)')
+      if (!sessionColumns.includes('work_permissions'))
+        db.exec('ALTER TABLE sessions ADD COLUMN work_permissions TEXT')
+      if (defaultWorkAccess) {
+        db.prepare(
+          "UPDATE sessions SET work_permissions=? WHERE mode='work' AND work_permissions IS NULL",
+        ).run(encodePermissions({ access: defaultWorkAccess(), writableDirectories: [] }))
+      }
       const workspaceColumns = db
         .prepare('PRAGMA table_info(workspaces)')
         .all()
@@ -201,6 +232,8 @@ export const sqliteSessions = {
       'SELECT id, status FROM runs WHERE session=? AND superseded_by IS NULL ORDER BY rowid DESC LIMIT 1',
     )
     const writeTransition = db.prepare('INSERT INTO events(run, data) VALUES (?, ?)')
+    const readPermissions = db.prepare("SELECT work_permissions FROM sessions WHERE id=? AND mode='work'")
+    const updatePermissions = db.prepare("UPDATE sessions SET work_permissions=? WHERE id=? AND mode='work'")
     const claimPaused = db.prepare('UPDATE runs SET status=?, owner=? WHERE id=?')
     const existingEdit = db.prepare(`
       SELECT r.session, r.prompt,
@@ -224,6 +257,34 @@ export const sqliteSessions = {
       ORDER BY r.rowid
     `)
     const store: SessionStore = {
+      workPermissions: defaultWorkAccess && {
+        get(session) {
+          const saved = readPermissions.get(session)?.work_permissions
+          return typeof saved === 'string' ? (JSON.parse(saved) as WorkPermissions) : undefined
+        },
+        set(session, permissions, expected) {
+          db.exec('BEGIN IMMEDIATE')
+          try {
+            const saved = readPermissions.get(session)?.work_permissions
+            if (!saved || (expected && encodePermissions(expected) !== saved)) {
+              db.exec('ROLLBACK')
+              return false
+            }
+            const next = encodePermissions(permissions)
+            if (saved !== next) {
+              updatePermissions.run(next, session)
+              const run = lastRun.get(session)
+              if (run) writeTransition.run(run.id, JSON.stringify(permissionsEvent(permissions)))
+            }
+            db.exec('COMMIT')
+          } catch (error) {
+            db.exec('ROLLBACK')
+            throw error
+          }
+          updates.emit(session)
+          return true
+        },
+      },
       workspaces: {
         defaultWorkspace,
         add: register,
@@ -295,7 +356,7 @@ export const sqliteSessions = {
         try {
           const session = db
             .prepare(`
-            SELECT s.mode, s.workspace_id, w.origin_session, w.origin_run, edited.prompt AS title
+            SELECT s.mode, s.workspace_id, s.work_permissions, w.origin_session, w.origin_run, edited.prompt AS title
             FROM sessions s LEFT JOIN work_tasks w ON w.session=s.id
             LEFT JOIN chat_edits e ON e.session=s.id LEFT JOIN runs edited ON edited.id=e.edited_run
             WHERE s.id=?
@@ -313,6 +374,9 @@ export const sqliteSessions = {
             title: typeof session.title === 'string' ? session.title : undefined,
             mode: session.mode === 'work' ? 'work' : 'chat',
             work: workSource(session),
+            ...(typeof session.work_permissions === 'string' && {
+              workPermissions: JSON.parse(session.work_permissions) as WorkPermissions,
+            }),
             workspaceId,
             workspace: getWorkspace(workspaceId),
             cursor: feed.cursor(id),
@@ -370,15 +434,17 @@ export const sqliteSessions = {
         updates.emit(session)
         return true
       },
-      beginWork(session, prompt, source, workspaceId = defaultWorkspace.id, workStart) {
+      beginWork(session, prompt, source, workspaceId = defaultWorkspace.id, workStart, permissions) {
         let allocated: string | undefined
+        const policy =
+          permissions ?? (defaultWorkAccess && { access: defaultWorkAccess(), writableDirectories: [] })
         db.exec('BEGIN IMMEDIATE')
         try {
           const inserted = db
             .prepare(
-              "INSERT INTO sessions(id, mode, workspace_id) VALUES (?, 'work', ?) ON CONFLICT(id) DO NOTHING",
+              "INSERT INTO sessions(id, mode, workspace_id, work_permissions) VALUES (?, 'work', ?, ?) ON CONFLICT(id) DO NOTHING",
             )
-            .run(session, workspaceId)
+            .run(session, workspaceId, policy ? encodePermissions(policy) : null)
           if (!inserted.changes) {
             db.exec('COMMIT')
             return
@@ -393,6 +459,7 @@ export const sqliteSessions = {
             db.prepare('INSERT INTO work_tasks VALUES (?, ?, ?)').run(session, source.sessionId, source.runId)
           insertRun.run(id, session, 'model', prompt, process.pid, Date.now())
           if (workStart) writeTransition.run(id, JSON.stringify(workStart))
+          if (policy) writeTransition.run(id, JSON.stringify(permissionsEvent(policy)))
           db.exec('COMMIT')
           return id
         } catch (error) {

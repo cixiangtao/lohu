@@ -5,6 +5,7 @@ import { access, chmod, link, lstat, mkdtemp, open, realpath, rename, rm, writeF
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { ToolDescription } from '../contracts.ts'
 import { visibleWorkspaceEntry } from './tools.ts'
+import { grantedFileLocation } from '../work-permissions.ts'
 import { decodeWorkspaceText, validateWorkspaceText, writableTextBytes } from './text-files.ts'
 
 const pathProperty = { type: 'string', description: '工作区内的相对文件路径，例如 assets/mark.svg' }
@@ -42,8 +43,10 @@ async function requireRealDirectory(folder: string) {
     throw new LocalizedError({ code: 'DOCUMENT_REAL_DIRECTORY_REQUIRED' })
 }
 
-async function workspaceFileTarget(directory: string, filename: string) {
-  const path = filename.replace(/^\.\//, '')
+async function workspaceFileTarget(directory: string, filename: string, extraRoots?: readonly string[]) {
+  const location =
+    extraRoots && isAbsolute(filename) ? await grantedFileLocation(filename, extraRoots) : undefined
+  const path = (location?.path ?? filename).replace(/^\.\//, '')
   if (
     isAbsolute(path) ||
     /[:\\]/.test(path) ||
@@ -51,9 +54,12 @@ async function workspaceFileTarget(directory: string, filename: string) {
     !path.split('/').every((part) => part && visibleWorkspaceEntry(part))
   )
     throw new LocalizedError({ code: 'DOCUMENT_PATH_INVALID' })
-  const folder = resolve(await realpath(directory), dirname(path))
+  // The runtime binds canonical roots. Re-resolving a replaced grant could follow a link elsewhere.
+  const root = location?.directory ?? (extraRoots ? directory : await realpath(directory))
+  const folder = resolve(root, dirname(path))
   await requireRealDirectory(folder)
-  return { path, folder, target: join(folder, basename(path)) }
+  const target = join(folder, basename(path))
+  return { path: location ? target : path, folder, target }
 }
 
 /** Stages changes on the destination filesystem before publishing them. */
@@ -86,6 +92,7 @@ export async function writeDocument(
   json: string,
   signal?: AbortSignal,
   reportChange?: ReportChange,
+  extraRoots?: readonly string[],
 ) {
   const args: unknown = JSON.parse(json)
   if (
@@ -98,7 +105,7 @@ export async function writeDocument(
     !args.content.trim()
   )
     throw new LocalizedError({ code: 'DOCUMENT_CONTENT_REQUIRED' })
-  const { path, folder, target } = await workspaceFileTarget(directory, args.path)
+  const { path, folder, target } = await workspaceFileTarget(directory, args.path, extraRoots)
   await publishTextFile(folder, args.content, signal, async (draft) => {
     try {
       await link(draft, target)
@@ -155,6 +162,7 @@ export async function editTextFile(
   json: string,
   signal?: AbortSignal,
   reportChange?: ReportChange,
+  extraRoots?: readonly string[],
 ) {
   const args: unknown = JSON.parse(json)
   if (
@@ -171,7 +179,7 @@ export async function editTextFile(
     throw new LocalizedError({ code: 'DOCUMENT_EDIT_INVALID' })
   const { old_text: before, new_text: after } = args
   if (before === after) throw new LocalizedError({ code: 'DOCUMENT_EDIT_IDENTICAL' })
-  const { path, folder, target } = await workspaceFileTarget(directory, args.path)
+  const { path, folder, target } = await workspaceFileTarget(directory, args.path, extraRoots)
   if (documentChanges.has(target)) throw new LocalizedError({ code: 'DOCUMENT_EDIT_BUSY' })
   documentChanges.add(target)
   try {

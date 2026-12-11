@@ -19,6 +19,7 @@ import type {
   SessionSummary,
   SkillSummary,
   WorkAccess,
+  WorkPermissions,
   Workspace,
   WorkRequest,
 } from '@lohu/protocol'
@@ -64,6 +65,7 @@ import {
   Button,
   WorkAction,
   WorkTask,
+  WorkPermissionsControl,
   WorkspacePicker,
 } from '@lohu/ui'
 import '@lohu/ui/styles.css'
@@ -218,6 +220,13 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const [session, setSession] = useState<Session>()
   const mode = session ? sessionMode(session) : route.mode
   const [draftWorkspaces, setDraftWorkspaces] = useState<Partial<Record<Mode, string>>>({})
+  const [draftPermissions, setDraftPermissions] = useState<WorkPermissions>()
+  const taskPermissions: WorkPermissions | undefined = id
+    ? session?.workPermissions
+    : (draftPermissions ?? {
+        access: info?.workAccess ?? (info?.computerAccess === 'full' ? 'desktop' : 'ask'),
+        writableDirectories: [],
+      })
   const selectedWorkspaceId = draftWorkspaces[mode]
   const draftWorkspaceId = selectedWorkspaceId ?? info?.defaultWorkspaceId
   const recordWorkspaceId = session?.workspaceId ?? items.find((item) => item.id === id)?.workspaceId
@@ -366,6 +375,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     workspaceId: id ? undefined : draftWorkspaceId,
     beforeRunId: edit?.runId,
     enabled: sessionReady,
+    writableDirectories:
+      mode === 'work' ? (id ? session?.workPermissions : draftPermissions)?.writableDirectories : undefined,
     extensionsRevision,
     lastCompletedRun: session?.runs.findLast((run) =>
       mode === 'work' ? run.status !== 'running' : run.status === 'answer',
@@ -527,7 +538,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     const origin = active.current
     const key =
       'prompt' in input
-        ? JSON.stringify([draftWorkspaceId, input.prompt])
+        ? JSON.stringify([draftWorkspaceId, input.prompt, draftPermissions])
         : input.sessionId + '/' + input.sourceRunId
     const taskId = workAttempt.current?.key === key ? workAttempt.current.taskId : crypto.randomUUID()
     workAttempt.current = { key, taskId }
@@ -536,12 +547,22 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setError(undefined)
     try {
       const { sessionId, ...details } =
-        'sessionId' in input ? input : { sessionId: undefined, ...input, workspaceId: selectedWorkspaceId }
+        'sessionId' in input
+          ? input
+          : {
+              sessionId: undefined,
+              ...input,
+              workspaceId: selectedWorkspaceId,
+              permissions: draftPermissions,
+            }
       const request: WorkRequest | DirectWorkRequest = { taskId, model, reasoningEffort, ...details }
       const path = sessionId ? 'sessions/' + sessionId + '/work' : 'work'
       const task = await api<{ sessionId: string }>(path, request)
       workAttempt.current = undefined
-      if ('prompt' in input) setDraft('')
+      if ('prompt' in input) {
+        setDraft('')
+        setDraftPermissions(undefined)
+      }
       if (active.current === origin) navigate({ mode: 'work', id: task.sessionId })
       await refreshList()
     } catch (e) {
@@ -757,6 +778,26 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   />
                 ) : undefined
               }
+              permissionsControl={
+                mode === 'work' &&
+                info?.sessionWorkPermissions &&
+                taskPermissions && (
+                  <WorkPermissionsControl
+                    key={id ?? 'draft'}
+                    value={taskPermissions}
+                    disabled={Boolean(sending)}
+                    onSave={async (permissions, expected) => {
+                      if (id) {
+                        await api('sessions/' + id + '/work-permissions', { permissions, expected })
+                      } else {
+                        setDraftPermissions(
+                          await api<WorkPermissions>('work-permissions/validate', permissions),
+                        )
+                      }
+                    }}
+                  />
+                )
+              }
               contextControl={<ContextPreview state={context.state} onRetry={context.retry} />}
               leadingControl={
                 <ModelPicker
@@ -854,7 +895,19 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         }}
         onLocaleChange={onLocaleChange}
         computerAccess={info?.computerAccess ? computerAccess : undefined}
-        workAccess={info?.workAccess ? workAccess : undefined}
+        workAccess={
+          info?.workAccess
+            ? {
+                ...workAccess,
+                save: async (access) => {
+                  const saved = await workAccess.save(access)
+                  setInfo((prev) => prev && { ...prev, workAccess: saved })
+                  return saved
+                },
+              }
+            : undefined
+        }
+        sessionWorkPermissions={info?.sessionWorkPermissions}
         appearance={{
           value: theme,
           onChange: changeTheme,

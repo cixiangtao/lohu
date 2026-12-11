@@ -1309,19 +1309,23 @@ test.concurrent('长 Work 自动执行 21 步，服务重启后仍可继续同�
   )
 })
 
-test.concurrent('Work 完全访问放行待确认的操作，重启后可连续写文件并执行命令', async ({
+test.concurrent('Work 独立审批与额外目录随任务恢复，新任务沿用创建时的默认权限', async ({
   page,
   onTestFinished,
 }) => {
   const directory = await mkdtemp(join(tmpdir(), 'lohu-e2e-desktop-access-'))
+  const extra = await realpath(await mkdtemp(join(tmpdir(), 'lohu-e2e-grant-')))
   const calls: string[] = []
   const closeHosts: (() => Promise<void>)[] = []
   onTestFinished(async () => {
     await Promise.all(closeHosts.map((close) => close()))
     await rm(directory, { recursive: true, force: true })
+    await rm(extra, { recursive: true, force: true })
   })
   const computer = 'computer_list_apps'
   const external = 'external_fixture'
+  const modelSettings = await openModelSettings(join(directory, 'models.json'))
+  await modelSettings.save({ apiKey: 'fixture-key' })
   const toolProvider: ToolProvider = {
     forScope: () => [
       {
@@ -1339,10 +1343,23 @@ test.concurrent('Work 完全访问放行待确认的操作，重启后可连续�
   }
   const provider: ModelProvider = {
     current: () => ({
+      name: 'gpt-6.2-sol',
       service: {
         async decide(messages) {
           const last = messages.at(-1)
           if (last?.role === 'tool') return { kind: 'answer', text: '结束本轮。' }
+          if (last?.text.endsWith('交付到额外目录'))
+            return {
+              kind: 'tools',
+              text: '',
+              calls: [
+                {
+                  id: 'delivery',
+                  name: 'create_document',
+                  args: JSON.stringify({ path: join(extra, 'delivery.md'), content: 'ready' }),
+                },
+              ],
+            }
           if (last?.text.endsWith('写文件并执行命令'))
             return {
               kind: 'tools',
@@ -1370,7 +1387,7 @@ test.concurrent('Work 完全访问放行待确认的操作，重启后可连续�
     const runtime = await createRuntime({
       directory,
       profile: 'model',
-      database: ':memory:',
+      database: join(directory, 'tasks.sqlite'),
       toolApprovals: true,
       computerAccess: await openComputerAccess(join(directory, 'computer-access.json')),
       plugins: {
@@ -1387,7 +1404,7 @@ test.concurrent('Work 完全访问放行待确认的操作，重启后可连续�
         },
       },
     })
-    const host = webServer(runtime, join(process.cwd(), 'apps/web/dist'))
+    const host = webServer(runtime, join(process.cwd(), 'apps/web/dist'), modelSettings)
     host.listen(0, '127.0.0.1')
     await once(host, 'listening')
     async function close() {
@@ -1410,21 +1427,40 @@ test.concurrent('Work 完全访问放行待确认的操作，重启后可连续�
 
   const firstHost = await serve()
   const first = await start(firstHost, '桌面调用')
+  const otherId = crypto.randomUUID()
+  const other = firstHost.runtime.createWork({ taskId: otherId, prompt: '另一个桌面调用' })
+  await expect
+    .poll(() => firstHost.runtime.sessions.get(otherId)?.runs[0].events.some((e) => e.kind === 'approval'))
+    .toBe(true)
   await expect(confirmation.getByRole('button', { name: '始终允许桌面操作' })).toBeVisible()
   expect(calls).toEqual([])
   await confirmation.getByRole('button', { name: '始终允许桌面操作' }).click()
   await first.job.done
   expect(calls).toEqual([computer, computer])
-  expect(firstHost.runtime.computerAccess).toBe('full')
-  expect(firstHost.runtime.workAccess).toBe('desktop')
+  expect(firstHost.runtime.workAccess).toBe('ask')
+  expect(firstHost.runtime.sessions.get(first.id)?.workPermissions?.access).toBe('desktop')
+  expect(firstHost.runtime.sessions.get(otherId)?.runs[0].status).toBe('running')
+  const taskButton = page.getByRole('button', { name: /^任务权限，当前为/ })
+  const permissions = page.getByRole('dialog', { name: '任务权限', exact: true })
+  await taskButton.click()
+  await permissions.getByRole('textbox', { name: '额外可写目录' }).fill(extra)
+  await permissions.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(permissions).toBeHidden()
+  firstHost.runtime.cancel(other.id)
+  await other.done
   await firstHost.close()
 
   const restarted = await serve()
-  expect(restarted.runtime.computerAccess).toBe('full')
-  const persisted = await start(restarted, '重启后的桌面调用')
-  await expect(page.getByText('结束本轮。', { exact: true })).toBeVisible()
+  const resumed = restarted.runtime.start(first.id, '重启后的桌面调用')
+  await page.goto(restarted.url + '/?mode=work&session=' + first.id)
+  await resumed.done
+  await expect(page.getByText('结束本轮。', { exact: true })).toHaveCount(2)
+  await taskButton.click()
+  await expect(permissions.getByRole('combobox', { name: '工具审批' })).toContainText('仅桌面免确认')
+  await expect(permissions.getByRole('textbox', { name: '额外可写目录' })).toHaveValue(extra)
+  await permissions.getByRole('button', { name: '取消', exact: true }).click()
   expect(
-    restarted.runtime.sessions.get(persisted.id)?.runs[0].events.some((event) => event.kind === 'approval'),
+    restarted.runtime.sessions.get(first.id)?.runs[1].events.some((event) => event.kind === 'approval'),
   ).toBe(false)
 
   const foreign = await start(restarted, '外部调用')
@@ -1449,10 +1485,18 @@ test.concurrent('Work 完全访问放行待确认的操作，重启后可连续�
 
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
-  const access = settings.getByRole('combobox', { name: 'Work 工具权限' })
-  await expect(access).toContainText('仅桌面免确认')
+  const access = settings.getByRole('combobox', { name: '新 Work 任务的默认权限' })
+  await expect(access).toContainText('每次询问')
   await chooseSetting(page, access, '完全访问')
   await expect(access).toContainText('完全访问')
+  await settings.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(confirmation).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 780 })
+  await taskButton.click()
+  await chooseSetting(page, permissions.getByRole('combobox', { name: '工具审批' }), '完全访问')
+  await permissions.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(permissions).toBeHidden()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await foreign.job.done
   expect(calls).toEqual([computer, computer, computer, computer, external, external])
   const events = restarted.runtime.sessions.get(foreign.id)!.runs[0].events
@@ -1471,6 +1515,7 @@ test.concurrent('Work 完全访问放行待确认的操作，重启后可连续�
   await restarted.close()
 
   const full = await serve()
+  await page.setViewportSize({ width: 1060, height: 780 })
   const report = await start(full, '写文件并执行命令')
   await expect(page.getByText('结束本轮。', { exact: true })).toBeVisible()
   expect(await readFile(join(directory, 'report.txt'), 'utf8')).toBe('done')
@@ -1484,10 +1529,30 @@ test.concurrent('Work 完全访问放行待确认的操作，重启后可连续�
   await chooseSetting(page, access, '每次询问')
   await expect(access).toContainText('每次询问')
   expect(full.runtime.computerAccess).toBe('ask')
+  expect(full.runtime.sessions.get(report.id)?.workPermissions?.access).toBe('full')
 
   await start(full, '撤销后的桌面调用')
   await expect(confirmation).toBeVisible()
   expect(calls).toEqual([computer, computer, computer, computer, external, external])
+
+  await page.goto(full.url + '/?mode=work')
+  await taskButton.click()
+  await expect(permissions.getByRole('combobox', { name: '工具审批' })).toContainText('每次询问')
+  await chooseSetting(page, permissions.getByRole('combobox', { name: '工具审批' }), '完全访问')
+  const folders = permissions.getByRole('textbox', { name: '额外可写目录' })
+  await folders.fill('relative-folder')
+  await permissions.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(permissions.getByRole('alert')).toContainText('绝对路径')
+  await folders.fill(extra)
+  await permissions.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(permissions).toBeHidden()
+  await page.getByRole('textbox', { name: '任务内容' }).fill('交付到额外目录')
+  await page.getByRole('button', { name: '发送任务' }).click()
+  await expect(page.getByText('结束本轮。', { exact: true })).toBeVisible()
+  expect(await readFile(join(extra, 'delivery.md'), 'utf8')).toBe('ready')
+  const created = full.runtime.sessions.get(new URL(page.url()).searchParams.get('session')!)
+  expect(created?.runs[0].events.some((e) => e.kind === 'approval')).toBe(false)
+  expect(created?.workPermissions).toEqual({ access: 'full', writableDirectories: [extra] })
 })
 
 test.concurrent('从插件设置导入并启用标准包，组件随启停生效', async ({ page, onTestFinished }) => {

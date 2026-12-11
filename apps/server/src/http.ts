@@ -5,6 +5,8 @@ import type { Runtime } from '@lohu/core'
 import {
   eventText,
   isModelId,
+  isWorkAccess,
+  isWorkPermissions,
   parseModelReference,
   LocalizedError,
   messageText,
@@ -25,7 +27,7 @@ import {
 import { maxAttachmentBytes, type AttachmentStore } from './attachments.ts'
 import type { ScheduleStore } from './schedules.ts'
 import { follow } from './stream.ts'
-import { ModelUnavailable, SessionBusy, WorkspaceError } from '@lohu/core'
+import { ModelUnavailable, resolveWorkPermissions, SessionBusy, WorkspaceError } from '@lohu/core'
 import { ModelSettingsError, type ModelSettingsStore } from './model-settings.ts'
 import { FolderPickerError, pickWorkspaceDirectory } from './folder-picker.ts'
 import type { McpSettings } from './mcp-settings.ts'
@@ -117,6 +119,12 @@ function workspaceFrom(value: object) {
   return value.workspaceId
 }
 
+function permissionsFrom(value: object) {
+  if (!('permissions' in value)) return
+  if (!isWorkPermissions(value.permissions)) throw new WorkspaceError({ code: 'WORK_ACCESS_INVALID' })
+  return value.permissions
+}
+
 async function contextFrom(req: IncomingMessage): Promise<ContextPreviewRequest> {
   const value = await readJson(req).catch(() => undefined)
   if (
@@ -137,6 +145,15 @@ async function contextFrom(req: IncomingMessage): Promise<ContextPreviewRequest>
   const beforeRunId = 'beforeRunId' in value ? value.beforeRunId : undefined
   if (beforeRunId !== undefined && (value.mode !== 'chat' || !sessionId || !isId(beforeRunId)))
     throw new ModelSettingsError({ code: 'INVALID_CONTEXT_PREVIEW' })
+  const directories = 'writableDirectories' in value ? value.writableDirectories : undefined
+  if (
+    directories !== undefined &&
+    (value.mode !== 'work' ||
+      sessionId ||
+      !Array.isArray(directories) ||
+      !directories.every((dir: unknown) => typeof dir === 'string'))
+  )
+    throw new ModelSettingsError({ code: 'INVALID_CONTEXT_PREVIEW' })
   return {
     mode: value.mode,
     model: value.model,
@@ -144,6 +161,7 @@ async function contextFrom(req: IncomingMessage): Promise<ContextPreviewRequest>
     sessionId,
     beforeRunId,
     workspaceId: workspaceFrom(value),
+    writableDirectories: directories,
   }
 }
 
@@ -158,14 +176,24 @@ async function workFrom(req: IncomingMessage): Promise<WorkRequest> {
     !isId(value.sourceRunId)
   )
     throw new ModelSettingsError({ code: 'INVALID_WORK' })
-  return { taskId: value.taskId, sourceRunId: value.sourceRunId, ...modelFrom(value) }
+  return {
+    taskId: value.taskId,
+    sourceRunId: value.sourceRunId,
+    permissions: permissionsFrom(value),
+    ...modelFrom(value),
+  }
 }
 
 async function directWorkFrom(req: IncomingMessage): Promise<DirectWorkRequest> {
   const value = await readJson(req).catch(() => undefined)
   if (!value || typeof value !== 'object' || !('taskId' in value) || !isId(value.taskId))
     throw new ModelSettingsError({ code: 'INVALID_WORK' })
-  return { ...promptFrom(value), taskId: value.taskId, workspaceId: workspaceFrom(value) }
+  return {
+    ...promptFrom(value),
+    taskId: value.taskId,
+    workspaceId: workspaceFrom(value),
+    permissions: permissionsFrom(value),
+  }
 }
 
 export function webServer(
@@ -194,6 +222,7 @@ export function webServer(
     modelProviders: settings?.providers(),
     computerAccess: runtime.computerAccess,
     workAccess: runtime.workAccess,
+    sessionWorkPermissions: runtime.supportsSessionWorkPermissions || undefined,
     workspace: runtime.workspace,
     defaultWorkspaceId: runtime.workspaces?.defaultId,
     managedWorkspaces: runtime.managedWorkspaces,
@@ -245,6 +274,15 @@ export function webServer(
         return send(res, 200, { access: runtime.computerAccess })
       if (method === 'GET' && path === '/api/work-access' && runtime.workAccess)
         return send(res, 200, { access: runtime.workAccess })
+      if (
+        method === 'POST' &&
+        path === '/api/work-permissions/validate' &&
+        runtime.supportsSessionWorkPermissions
+      ) {
+        const value = await readJson(req).catch(() => undefined)
+        if (!isWorkPermissions(value)) return fail(400, 'WORK_ACCESS_INVALID')
+        return send(res, 200, resolveWorkPermissions(value))
+      }
       if (method === 'GET' && path === '/api/extensions/mcp' && extensions.mcp)
         return send(res, 200, extensions.mcp.list())
       if (method === 'GET' && path === '/api/extensions/plugins' && extensions.plugins)
@@ -361,12 +399,7 @@ export function webServer(
       }
       if (method === 'POST' && path === '/api/work-access' && runtime.workAccess) {
         const input = await readJson(req).catch(() => undefined)
-        if (
-          !input ||
-          typeof input !== 'object' ||
-          !('access' in input) ||
-          (input.access !== 'ask' && input.access !== 'desktop' && input.access !== 'full')
-        )
+        if (!input || typeof input !== 'object' || !('access' in input) || !isWorkAccess(input.access))
           return fail(400, 'WORK_ACCESS_INVALID')
         await runtime.setWorkAccess(input.access)
         return send(res, 200, { access: runtime.workAccess })
@@ -499,6 +532,29 @@ export function webServer(
           path,
         )
       const approval = /^\/api\/sessions\/([a-f0-9-]{36})\/approvals\/([a-f0-9-]{36})$/.exec(path)
+      const taskPermissions = /^\/api\/sessions\/([a-f0-9-]{36})\/work-permissions$/.exec(path)
+      if (taskPermissions && runtime.supportsSessionWorkPermissions) {
+        const id = taskPermissions[1]
+        const policy = runtime.sessions.workPermissions?.get(id)
+        if (!policy) return fail(404, 'SESSION_NOT_FOUND')
+        if (method === 'GET') return send(res, 200, policy)
+        if (method === 'POST') {
+          const input = await readJson(req).catch(() => undefined)
+          if (
+            !input ||
+            typeof input !== 'object' ||
+            !('permissions' in input) ||
+            !isWorkPermissions(input.permissions)
+          )
+            return fail(400, 'WORK_ACCESS_INVALID')
+          const expected = 'expected' in input ? input.expected : undefined
+          if (expected !== undefined && !isWorkPermissions(expected)) return fail(400, 'WORK_ACCESS_INVALID')
+          const saved = runtime.setSessionWorkPermissions(id, input.permissions, expected)
+          return saved
+            ? send(res, 200, runtime.sessions.workPermissions?.get(id))
+            : fail(409, 'WORK_PERMISSIONS_STALE')
+        }
+      }
       if (method === 'POST' && approval) {
         const input = await readJson(req).catch(() => undefined)
         if (!input || typeof input !== 'object' || !('allow' in input) || typeof input.allow !== 'boolean')

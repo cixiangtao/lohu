@@ -55,5 +55,10 @@ export function applyChange(session: Session, change: Change): Session {
     const status = runStatusForEvent(event.kind) ?? run.status
     return { ...run, status, events: [...run.events, event] }
   })
-  return { ...session, cursor: change.sequence, runs }
+  return {
+    ...session,
+    cursor: change.sequence,
+    runs,
+    ...(event.kind === 'work-permissions' && { workPermissions: event.permissions }),
+  }
 }

@@ -16,6 +16,7 @@ export function useContextPreview({
   enabled,
   lastCompletedRun,
   extensionsRevision,
+  writableDirectories,
 }: Omit<ContextPreviewRequest, 'model'> & {
   model: string | null
   enabled: boolean
@@ -33,6 +34,7 @@ export function useContextPreview({
     beforeRunId,
     lastCompletedRun,
     extensionsRevision,
+    writableDirectories,
     attempt,
   ])
 
@@ -43,7 +45,15 @@ export function useContextPreview({
       if (!controller.signal.aborted) setResult({ scope, prompt, state })
     }
     const timer = setTimeout(() => {
-      const request: ContextPreviewRequest = { mode, model, prompt, sessionId, workspaceId, beforeRunId }
+      const request: ContextPreviewRequest = {
+        mode,
+        model,
+        prompt,
+        sessionId,
+        workspaceId,
+        beforeRunId,
+        writableDirectories: sessionId ? undefined : writableDirectories,
+      }
       void api<ContextAnalysis | null>('context', request, controller.signal)
         .then((analysis) => settle(analysis ? { status: 'ready', analysis } : { status: 'unavailable' }))
         .catch(() => settle({ status: 'error' }))
@@ -52,7 +62,7 @@ export function useContextPreview({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [scope, enabled, mode, model, prompt, sessionId, workspaceId, beforeRunId])
+  }, [scope, enabled, mode, model, prompt, sessionId, workspaceId, beforeRunId, writableDirectories])
 
   let state: ContextPreviewState = { status: 'loading' }
   if (!model) state = { status: 'local' }

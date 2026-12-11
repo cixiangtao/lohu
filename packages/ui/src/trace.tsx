@@ -1,4 +1,4 @@
-import { useLocale } from './locale.js'
+import { useLocale, workAccessLabels } from './locale.js'
 import { cn } from 'cn'
 import { ChevronDown, Check, Code2, ListTree, Terminal, CircleAlert } from 'lucide-react'
 import {
@@ -134,6 +134,15 @@ export function RunTimeline({ run }: { run?: Run }) {
             return (
               <li className="ha-context-step" key={i}>
                 <ContextBudgetDetails budget={e.budget} request={e.request} handoff={e.phase === 'handoff'} />
+              </li>
+            )
+          if (e.kind === 'work-permissions')
+            return (
+              <li className="ha-step" key={i}>
+                {t('taskPermissions')} · {t(workAccessLabels[e.permissions.access])}
+                {e.permissions.writableDirectories.map((path) => (
+                  <code key={path}>{path}</code>
+                ))}
               </li>
             )
           if (e.kind === 'work-summary')

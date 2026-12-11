@@ -27,6 +27,15 @@ const messages = {
   COMPUTER_USE_APPROVED: ['已按桌面工具权限允许本次操作', 'Desktop operation approved by desktop access'],
   WORK_ACCESS_APPROVED: ['已按 Work 完全访问设置允许工具操作', 'Tool call approved by Work full access'],
   WORK_ACCESS_INVALID: ['Work 工具权限设置无效。', 'Invalid Work tool access setting.'],
+  WORK_PERMISSIONS_UPDATED: ['已设置任务权限', 'Task permissions set'],
+  WORK_PERMISSIONS_STALE: [
+    '此任务的权限已更新，请重新打开任务权限。',
+    'Task permissions changed. Reopen task permissions to see the current settings.',
+  ],
+  WORK_DIRECTORY_NOT_GRANTED: [
+    '请选择本任务已授权的额外目录，或使用工作区相对路径。',
+    'Use an additional directory granted to this task or a workspace-relative path.',
+  ],
   COMPUTER_ACCESS_INVALID: ['桌面操作权限设置无效。', 'Invalid desktop access setting.'],
   TOOL_DECLINED: ['用户拒绝了本次工具操作。', 'The user declined this tool call.'],
   TOOL_APPROVAL_STALE: [

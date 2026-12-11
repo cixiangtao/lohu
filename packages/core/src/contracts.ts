@@ -12,6 +12,7 @@ import type {
   ModelOutputDelta,
   Mode,
   WorkSource,
+  WorkPermissions,
   Workspace,
   WorkFileChange,
   ToolApprovalTarget,
@@ -186,6 +187,11 @@ export interface WorkspaceStore {
 
 export interface SessionStore {
   workspaces?: WorkspaceStore
+  /** Optional for stores that predate task-scoped grants. */
+  workPermissions?: {
+    get(session: string): WorkPermissions | undefined
+    set(session: string, permissions: WorkPermissions, expected?: WorkPermissions): boolean
+  }
   list(): SessionSummary[]
   changes(session: string, after: number): Change[]
   subscribe(session: string, callback: () => void): () => void
@@ -213,6 +219,7 @@ export interface SessionStore {
     source?: WorkSource,
     workspaceId?: string,
     workStart?: WorkStartEvent,
+    permissions?: WorkPermissions,
   ): string | undefined
   /** Claims the latest paused Work run or ends it, provided its journal cursor still matches. */
   transitionWork?(session: string, run: string, cursor: number, event: 'resumed' | 'cancelled'): boolean

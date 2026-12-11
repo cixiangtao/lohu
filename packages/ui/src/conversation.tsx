@@ -84,6 +84,7 @@ export function Composer({
   model,
   leadingControl,
   workspaceControl,
+  permissionsControl,
   contextControl,
   placeholder,
   inputRef,
@@ -104,6 +105,7 @@ export function Composer({
   model?: string
   leadingControl?: ReactNode
   workspaceControl?: ReactNode
+  permissionsControl?: ReactNode
   contextControl?: ReactNode
   placeholder?: string
   inputRef?: import('react').Ref<HTMLTextAreaElement>
@@ -228,6 +230,7 @@ export function Composer({
             )}
             {attaching && <output>{t('uploading')}</output>}
             {references}
+            {permissionsControl}
             {contextControl}
             {running && onFollowUp && value.trim() && (
               <Button type="submit" size="sm" disabled={disabled}>
@@ -429,7 +432,7 @@ export function MessageList({
   return (
     <div className="ha-messages">
       {runs.map((run, index) => {
-        const end = run.events.at(-1)
+        const end = run.events.findLast((event) => event.kind !== 'work-permissions')
         const reply = end ? eventText(end, locale) : t('processing')
         const { activity, draft, activeActivity } = modelOutput(run.events)
         const usageWithoutSummary =
