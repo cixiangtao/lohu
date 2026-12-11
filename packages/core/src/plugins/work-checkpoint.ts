@@ -6,6 +6,7 @@ export interface PendingTool {
   call: ToolRequest
   started: boolean
   declined?: boolean
+  superseded?: boolean
 }
 
 /** Rebuilds model messages and the unfinished part of the last tool batch from SQLite events. */
@@ -30,7 +31,7 @@ export function workCheckpoint(events: readonly AgentEvent[]) {
       if (tool) tool.started = true
     }
     if (event.kind === 'follow-up')
-      for (const tool of pending.values()) if (!tool.started) tool.declined = true
+      for (const tool of pending.values()) if (!tool.started) tool.superseded = true
     if (event.kind === 'approval') approvals.set(event.approval.id, event.approval.callId)
     if (event.kind === 'approval-decision' && !event.allow) {
       const callId = approvals.get(event.approvalId)

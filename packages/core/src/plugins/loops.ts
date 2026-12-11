@@ -167,16 +167,17 @@ export function createModelLoop(
       const revised = () => seen !== followUps.length
       async function* runCalls(calls: PendingTool[]) {
         const completed: CompletedCall[] = []
-        for (const { call, started, declined } of calls) {
+        for (const { call, started, declined, superseded } of calls) {
           signal.throwIfAborted()
           const reason = executionBudget?.pauseReason()
           if (reason) return reason
           const skip = started || uncertain.some((previous) => matchesToolCall(previous, call))
           let execution: ToolExecution
-          if (skip || declined || revised()) {
+          const stale = superseded || revised()
+          if (skip || declined || stale) {
             if (started) uncertain.push(call)
             const notice: MessageReference = {
-              code: skip ? 'TOOL_OUTCOME_UNKNOWN' : revised() ? 'TOOL_SUPERSEDED' : 'TOOL_DECLINED',
+              code: skip ? 'TOOL_OUTCOME_UNKNOWN' : stale ? 'TOOL_SUPERSEDED' : 'TOOL_DECLINED',
             }
             execution = {
               event: { kind: 'result', id: call.id, text: messageText(notice), notice, failed: true },

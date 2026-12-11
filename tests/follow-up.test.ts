@@ -52,3 +52,41 @@ test('a follow-up arriving during a decision supersedes its tools and survives a
     await runtime.close()
   }
 })
+
+test('resuming after an instruction superseded a pending write preserves the new task outcome', async () => {
+  const { createWorkLoop } = await import('../packages/core/src/plugins/work.ts')
+  const call = { id: 'old', name: 'create_document', args: '{"path":"obsolete.txt","content":"obsolete"}' }
+  const loop = createWorkLoop(
+    {
+      service: {
+        async decide() {
+          return { kind: 'answer', text: 'oral summary' }
+        },
+      },
+    },
+    {
+      catalog: [],
+      execute: async () => {
+        throw new Error('obsolete call executed')
+      },
+    },
+    {
+      events: [
+        { kind: 'brief', text: 'write a file' },
+        { kind: 'request', calls: [call], text: '' },
+        { kind: 'follow-up', messageId: 'new', text: 'just summarize' },
+        { kind: 'paused', text: 'shutdown' },
+      ],
+    },
+  )
+  const events = []
+  for await (const event of loop.run({
+    history: [],
+    prompt: 'write a file',
+    signal: new AbortController().signal,
+    followUps: ['just summarize'],
+  }))
+    events.push(event)
+  expect(events.find((e) => e.kind === 'result')?.notice?.code).toBe('TOOL_SUPERSEDED')
+  expect(events.at(-1)).toMatchObject({ kind: 'answer', text: 'oral summary' })
+})
