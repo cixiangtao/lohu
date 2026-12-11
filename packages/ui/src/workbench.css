@@ -470,6 +470,19 @@
     overflow: auto;
   }
 
+  .ha-goal-form {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    padding-block: 8px;
+  }
+  .ha-goal-form label:first-child {
+    width: 100%;
+  }
+  .ha-goal-form input[type='number'] {
+    width: 5em;
+  }
+
   .ha-content,
   .ha-desktop-trace,
   .ha-dialog,

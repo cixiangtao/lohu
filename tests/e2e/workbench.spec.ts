@@ -163,6 +163,19 @@ for (const mode of ['chat', 'work'] as const) {
     await run.done
     await expect(command).toHaveCount(1)
     expect(runtime.sessions.get(session)?.runs[0]?.status).toBe('answer')
+    if (mode === 'work') {
+      const goal = page.locator('.ha-work-goal')
+      await goal.locator('summary').click()
+      await goal.getByLabel('目标内容').fill('再核对一轮启动步骤')
+      await goal.getByLabel('轮次上限').fill('1')
+      await goal.getByLabel('服务重启后自动恢复').check()
+      await goal.getByRole('button', { name: '启用跨轮目标' }).click()
+      await expect(goal.getByText(/已达到目标的轮次上限/)).toBeVisible()
+      await page.reload()
+      await expect(goal.locator('p').filter({ hasText: '再核对一轮启动步骤' })).toBeVisible()
+      await goal.getByRole('button', { name: '清除目标' }).click()
+      await expect(goal.locator('p').filter({ hasText: '再核对一轮启动步骤' })).toHaveCount(0)
+    }
   })
 }
 

@@ -425,10 +425,20 @@ export const sqliteSessions = {
         const row = runById.get(session, run)
         return row && readRun(row)
       },
-      begin(session, profile, prompt, workStart) {
+      goalSessions() {
+        return db
+          .prepare(
+            "SELECT DISTINCT r.session FROM events e JOIN runs r ON r.id=e.run WHERE json_extract(e.data,'$.kind')='work-goal'",
+          )
+          .all()
+          .map((row) => String(row.session))
+      },
+      begin(session, profile, prompt, workStart, expectedCursor) {
         const id = crypto.randomUUID()
         db.exec('BEGIN IMMEDIATE')
         try {
+          if (expectedCursor !== undefined && expectedCursor !== feed.cursor(session))
+            throw new SessionBusy({ code: 'WORK_GOAL_STALE' })
           if (lastRun.get(session)?.status === 'paused')
             throw new SessionBusy({ code: 'WORK_PAUSED_PENDING' })
           const result = insertRun.run(id, session, profile, prompt, process.pid, Date.now())
@@ -468,7 +478,7 @@ export const sqliteSessions = {
         updates.emit(session)
         return true
       },
-      beginWork(session, prompt, source, workspaceId = defaultWorkspace.id, workStart, permissions) {
+      beginWork(session, prompt, source, workspaceId = defaultWorkspace.id, workStart, permissions, goal) {
         let allocated: string | undefined
         const policy =
           permissions ?? (defaultWorkAccess && { access: defaultWorkAccess(), writableDirectories: [] })
@@ -494,6 +504,7 @@ export const sqliteSessions = {
           insertRun.run(id, session, 'model', prompt, process.pid, Date.now())
           if (workStart) writeTransition.run(id, JSON.stringify(workStart))
           if (policy) writeTransition.run(id, JSON.stringify(permissionsEvent(policy)))
+          if (goal) writeTransition.run(id, JSON.stringify({ kind: 'work-goal', text: '', goal }))
           db.exec('COMMIT')
           return id
         } catch (error) {
@@ -502,7 +513,7 @@ export const sqliteSessions = {
           throw error
         }
       },
-      transitionWork(session, run, cursor, kind) {
+      transitionWork(session, run, cursor, kind, automatic) {
         let changed = false
         db.exec('BEGIN IMMEDIATE')
         try {
@@ -513,7 +524,7 @@ export const sqliteSessions = {
                 ? runNotice(kind, { code: 'WORK_RESUMED' })
                 : runNotice(kind, { code: 'RUN_CANCELLED' })
             claimPaused.run(kind === 'resumed' ? 'running' : kind, process.pid, run)
-            writeTransition.run(run, JSON.stringify(event))
+            writeTransition.run(run, JSON.stringify(automatic ? { ...event, automatic: true } : event))
             changed = true
           }
           db.exec('COMMIT')

@@ -13,6 +13,8 @@ import {
   requestLocale,
   toolDescription,
   type ApiErrorBody,
+  validGoalSettings,
+  type GoalAction,
   type Locale,
   type MessageCode,
   type MessageParams,
@@ -195,8 +197,12 @@ async function directWorkFrom(req: IncomingMessage): Promise<DirectWorkRequest> 
   const value = await readJson(req).catch(() => undefined)
   if (!value || typeof value !== 'object' || !('taskId' in value) || !isId(value.taskId))
     throw new ModelSettingsError({ code: 'INVALID_WORK' })
+  const goal = 'goal' in value ? value.goal : undefined
+  if (goal !== undefined && !validGoalSettings(goal))
+    throw new ModelSettingsError({ code: 'WORK_GOAL_INVALID' })
   return {
     ...promptFrom(value),
+    goal,
     taskId: value.taskId,
     workspaceId: workspaceFrom(value),
     permissions: permissionsFrom(value),
@@ -557,6 +563,27 @@ export function webServer(
         if (!value || typeof value !== 'object' || Array.isArray(value)) return fail(400, 'INVALID_RUN')
         const { model } = modelFrom(value as Record<string, unknown>)
         return send(res, 200, runtime.compact(compact[1], model))
+      }
+      const goalRoute = /^\/api\/sessions\/([a-f0-9-]{36})\/goal$/.exec(path)
+      if (method === 'POST' && goalRoute) {
+        const value = await readJson(req).catch(() => null)
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          !('expected' in value) ||
+          !(value.expected === null || isId(value.expected)) ||
+          !('action' in value)
+        )
+          return fail(400, 'WORK_GOAL_INVALID')
+        const action = value.action
+        let change: GoalAction
+        if (action === 'save' && 'settings' in value && validGoalSettings(value.settings))
+          change = { action, settings: value.settings }
+        else if (action === 'pause' || action === 'resume' || action === 'complete' || action === 'clear')
+          change = { action }
+        else return fail(400, 'WORK_GOAL_INVALID')
+        runtime.updateGoal(goalRoute[1], value.expected, change)
+        return send(res, 200, { ok: true })
       }
       const workItem = /^\/api\/sessions\/([a-f0-9-]{36})\/workflow\/([a-f0-9-]{36})$/.exec(path)
       if (method === 'POST' && workItem) {

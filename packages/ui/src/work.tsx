@@ -1,4 +1,6 @@
 import { FilePatch } from './file-changes.js'
+import { WorkGoalPanel } from './work-goal.js'
+import type { GoalAction } from '@lohu/protocol'
 import { useLocale } from './locale.js'
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ChevronRight, FileText } from 'lucide-react'
@@ -48,12 +50,14 @@ export function WorkTask({
   runs,
   sourceHref,
   onDecision,
+  onGoal,
   fileHref,
 }: {
   runs: readonly Run[]
   fileHref?: FileHref
   sourceHref?: string
   onDecision?: (id: string, decision: WorkDecision) => Promise<void>
+  onGoal?: (expected: string | null, change: GoalAction) => Promise<void>
 }) {
   const { t } = useLocale()
   const first = runs[0]
@@ -84,6 +88,7 @@ export function WorkTask({
         </section>
       )}
       <FileDeliveries runs={runs} fileHref={fileHref} />
+      {onGoal && <WorkGoalPanel runs={runs} update={onGoal} />}
       {onDecision && <WorkFlowPanel runs={runs} reply={onDecision} />}
     </section>
   )

@@ -1,6 +1,8 @@
 import { messageText, type MessageReference } from './messages.ts'
 import type { Locale } from './locale.ts'
 import type { WorkUpdate } from './workflow.ts'
+import type { GoalSettings, WorkGoal } from './work-goal.ts'
+export * from './work-goal.ts'
 export * from './workflow.ts'
 export * from './locale.ts'
 export * from './messages.ts'
@@ -104,6 +106,7 @@ export interface ModelOutputDelta {
 
 /** Tool request batches keep the exact pairing needed to reconstruct model history. */
 export type AgentEvent = (
+  | { kind: 'work-goal'; text: string; goal: WorkGoal | null }
   | { kind: 'manual-compact'; text: string; record: CompactRecord }
   | { kind: 'workspace-changes'; text: string; changes: WorkspaceChange[]; unavailable?: boolean }
   | { kind: 'workflow'; text: string; update: WorkUpdate }
@@ -128,7 +131,7 @@ export type AgentEvent = (
   | { kind: 'request'; calls: ToolRequest[]; text: string }
   | { kind: 'result'; id: string; text: string; failed: boolean; artifact?: string; change?: WorkFileChange }
   | { kind: 'brief'; text: string }
-  | { kind: 'answer' | 'error' | 'cancelled' | 'paused' | 'resumed'; text: string }
+  | { kind: 'answer' | 'error' | 'cancelled' | 'paused' | 'resumed'; text: string; automatic?: boolean }
 ) & { notice?: MessageReference }
 
 /** Resolves Lohu-owned events while preserving saved content from older runs or plugins. */
@@ -254,6 +257,7 @@ export interface WorkRequest extends ModelRunOptions {
 
 /** Starts Work from a directly entered brief instead of a Chat turn. */
 export interface DirectWorkRequest extends RunRequest {
+  goal?: GoalSettings
   taskId: string
   workspaceId?: string
   permissions?: WorkPermissions

@@ -440,6 +440,7 @@ export function MessageList({
           (event) =>
             event.kind !== 'work-permissions' &&
             event.kind !== 'workflow' &&
+            event.kind !== 'work-goal' &&
             event.kind !== 'workspace-changes' &&
             event.kind !== 'manual-compact',
         )

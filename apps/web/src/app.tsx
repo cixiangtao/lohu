@@ -225,6 +225,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const mode = session ? sessionMode(session) : route.mode
   const [draftWorkspaces, setDraftWorkspaces] = useState<Partial<Record<Mode, string>>>({})
   const [draftPermissions, setDraftPermissions] = useState<WorkPermissions>()
+  const [goalEnabled, setGoalEnabled] = useState(false)
+  const [recoverGoal, setRecoverGoal] = useState(false)
   const taskPermissions: WorkPermissions | undefined = id
     ? session?.workPermissions
     : (draftPermissions ?? {
@@ -571,7 +573,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     const origin = active.current
     const key =
       'prompt' in input
-        ? JSON.stringify([draftWorkspaceId, input.prompt, draftPermissions])
+        ? JSON.stringify([draftWorkspaceId, input.prompt, draftPermissions, goalEnabled, recoverGoal])
         : input.sessionId + '/' + input.sourceRunId
     const taskId = workAttempt.current?.key === key ? workAttempt.current.taskId : crypto.randomUUID()
     workAttempt.current = { key, taskId }
@@ -585,6 +587,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           : {
               sessionId: undefined,
               ...input,
+              goal: goalEnabled
+                ? { objective: input.prompt, maxRounds: 8, autoResume: recoverGoal }
+                : undefined,
               workspaceId: selectedWorkspaceId,
               permissions: draftPermissions,
             }
@@ -595,6 +600,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       if ('prompt' in input) {
         setDraft('')
         setDraftPermissions(undefined)
+        setGoalEnabled(false)
+        setRecoverGoal(false)
       }
       if (active.current === origin) navigate({ mode: 'work', id: task.sessionId })
       await refreshList()
@@ -830,6 +837,29 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                         onChange={selectWorkspace}
                       />
                     )}
+                    {home && mode === 'work' && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          aria-pressed={goalEnabled}
+                          onClick={() => setGoalEnabled(!goalEnabled)}
+                        >
+                          {t('workGoal')}
+                        </Button>
+                        {goalEnabled && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={recoverGoal}
+                              onChange={(e) => setRecoverGoal(e.target.checked)}
+                            />{' '}
+                            {t('goalAutoResume')}
+                          </label>
+                        )}
+                      </>
+                    )}
                     {mode === 'work' && !running && !paused && (
                       <Button
                         type="button"
@@ -921,6 +951,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
             <WorkTask
               key={session.id}
               fileHref={fileHref}
+              onGoal={async (expected, change) => {
+                await api('sessions/' + session.id + '/goal', { expected, ...change })
+              }}
               onDecision={async (item, decision) => {
                 await api('sessions/' + session.id + '/workflow/' + item, decision)
               }}

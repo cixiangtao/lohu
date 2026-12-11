@@ -2,6 +2,25 @@ import { defaultLocale, type Locale } from './locale.ts'
 import { formatTokenCount } from './token-format.ts'
 
 const messages = {
+  WORK_GOAL_INVALID: [
+    '目标或轮次上限无效，可选 1 至 100 轮。',
+    'Enter a goal and a limit of 1 to 100 rounds.',
+  ],
+  WORK_GOAL_STALE: ['目标状态已经变化，请查看最新目标。', 'The goal has changed. Review its current state.'],
+  WORK_GOAL_LIMIT: ['已达到目标的轮次上限。', 'The goal has reached its round limit.'],
+  WORK_GOAL_RECOVERY: [
+    '任务曾在恢复后再次中断，请核对进度后继续。',
+    'Recovery was interrupted again. Review progress before continuing.',
+  ],
+  WORK_GOAL_MANUAL: ['目标等待手动继续。', 'The goal is waiting for manual continuation.'],
+  WORK_GOAL_NEXT: [
+    '继续当前目标，检查已完成步骤，再执行剩余工作。',
+    'Continue the current goal. Check completed steps and carry out the remaining work.',
+  ],
+  TOOL_REPORT_GOAL: [
+    '报告当前目标已完成或遇到阻塞，并说明依据。',
+    'Report the current goal as completed or blocked, with a reason.',
+  ],
   MANAGED_WORKSPACE_UNAVAILABLE: [
     '无法创建默认工作目录。请检查该目录的位置和权限。',
     'Could not create the default working folder. Check its location and permissions.',

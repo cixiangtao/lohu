@@ -53,6 +53,7 @@ const catalog = [
   ),
 ]
 const research = new Set([
+  'report_goal',
   'list_files',
   'find_files',
   'search_text',

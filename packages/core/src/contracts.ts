@@ -15,6 +15,7 @@ import type {
   WorkSource,
   WorkPermissions,
   Workspace,
+  WorkGoal,
   WorkFileChange,
   ToolApprovalTarget,
   ContextAnalysis,
@@ -198,7 +199,7 @@ export interface SessionStore {
     session: string,
     run: string,
     cursor: number,
-    event: Extract<AgentEvent, { kind: 'workflow' | 'manual-compact' }>,
+    event: Extract<AgentEvent, { kind: 'workflow' | 'manual-compact' | 'work-goal' }>,
   ): boolean
   reviewBaselines?: { get(run: string): string | undefined; save(run: string, snapshot: string): void }
   workspaces?: WorkspaceStore
@@ -217,7 +218,14 @@ export interface SessionStore {
   /** Returns the Chat history as it appeared through this turn, including superseded Work sources. */
   chatHistoryThrough?(session: string, run: string): Run[]
   /** Starts a run and atomically records its model selection when Work can resume. */
-  begin(session: string, profile: Profile, prompt: string, workStart?: WorkStartEvent): string
+  begin(
+    session: string,
+    profile: Profile,
+    prompt: string,
+    workStart?: WorkStartEvent,
+    expectedCursor?: number,
+  ): string
+  goalSessions?(): string[]
   /** Replaces a Chat turn and its successors atomically if the session cursor still matches. */
   beginChatEdit?(
     session: string,
@@ -235,9 +243,16 @@ export interface SessionStore {
     workspaceId?: string,
     workStart?: WorkStartEvent,
     permissions?: WorkPermissions,
+    goal?: WorkGoal,
   ): string | undefined
   /** Claims the latest paused Work run or ends it, provided its journal cursor still matches. */
-  transitionWork?(session: string, run: string, cursor: number, event: 'resumed' | 'cancelled'): boolean
+  transitionWork?(
+    session: string,
+    run: string,
+    cursor: number,
+    event: 'resumed' | 'cancelled',
+    automatic?: boolean,
+  ): boolean
   append(run: string, event: AgentEvent): void
 }
 

@@ -15,6 +15,21 @@ export const workAccessLabels = {
 } as const
 
 const copy = {
+  workGoal: ['跨轮目标', 'Work goal'],
+  goalObjective: ['目标内容', 'Objective'],
+  goalLimit: ['轮次上限', 'Round limit'],
+  goalAutoResume: ['服务重启后自动恢复', 'Recover after a host restart'],
+  goalStart: ['启用跨轮目标', 'Enable goal'],
+  goalEdit: ['修改目标', 'Edit goal'],
+  goalPause: ['暂停目标', 'Pause goal'],
+  goalResume: ['继续目标', 'Resume goal'],
+  goalComplete: ['完成目标', 'Complete goal'],
+  goalClear: ['清除目标', 'Clear goal'],
+  goalProgress: ['已用 {used} / {limit} 轮', '{used} of {limit} rounds used'],
+  'goal.active': ['执行中', 'Active'],
+  'goal.paused': ['已暂停', 'Paused'],
+  'goal.blocked': ['已阻塞', 'Blocked'],
+  'goal.completed': ['已完成', 'Completed'],
   planFirst: ['先规划', 'Plan first'],
   planVersion: ['计划第 {version} 版', 'Plan version {version}'],
   planningMode: ['计划模式 · 批准计划后开始执行', 'Plan mode · Execution starts after approval'],
