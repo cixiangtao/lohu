@@ -312,7 +312,7 @@ function modelOutput(events: Run['events']) {
       open = undefined
     }
   }
-  return { activity, draft, activeActivity: open?.index }
+  return { activity: activity.filter(({ text }) => text.trim()), draft, activeActivity: open?.index }
 }
 
 function CopyMessage({ text, label }: { text: string; label: string }) {
@@ -432,6 +432,13 @@ export function MessageList({
         const end = run.events.at(-1)
         const reply = end ? eventText(end, locale) : t('processing')
         const { activity, draft, activeActivity } = modelOutput(run.events)
+        const usageWithoutSummary =
+          run.status === 'answer' &&
+          !activity.some(({ channel }) => channel === 'reasoning') &&
+          run.events.some(
+            (event) =>
+              event.kind === 'usage' && event.phase === 'run' && (event.usage.reasoningOutput ?? 0) > 0,
+          )
         const streaming = run.status === 'running'
         const copyableAnswer = run.status === 'answer' ? reply : !streaming ? draft : ''
         const calls = run.events.flatMap((event) => (event.kind === 'request' ? event.calls : []))
@@ -497,7 +504,7 @@ export function MessageList({
               {activity.map(({ index, channel, text }) => {
                 const active = streaming && index === activeActivity
                 return channel === 'reasoning' ? (
-                  <Collapsible key={index} className="ha-model-reasoning">
+                  <Collapsible key={index} className="ha-model-reasoning" defaultOpen>
                     <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
                       <ChevronRight data-icon="inline-start" aria-hidden="true" />
                       {t('reasoningSummary')}
@@ -512,6 +519,7 @@ export function MessageList({
                   </Markdown>
                 )
               })}
+              {usageWithoutSummary && <p className="ha-model-reasoning">{t('reasoningUsageOnly')}</p>}
               {run.status !== 'answer' && draft.trim() && (
                 <Markdown streaming={streaming} className="ha-answer">
                   {draft}

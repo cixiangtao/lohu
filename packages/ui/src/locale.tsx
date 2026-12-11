@@ -190,6 +190,10 @@ const copy = {
   processing: ['正在处理任务…', 'Working on your task…'],
   thinking: ['正在思考', 'Thinking'],
   reasoningSummary: ['推理摘要', 'Reasoning summary'],
+  reasoningUsageOnly: [
+    '本轮只收到了推理用量，模型未提供摘要。',
+    'The model reported reasoning usage without a summary.',
+  ],
   trace: ['执行轨迹', 'Run trace'],
   startTask: ['开始一个任务', 'Start a task'],
   examples: ['示例任务', 'Example tasks'],

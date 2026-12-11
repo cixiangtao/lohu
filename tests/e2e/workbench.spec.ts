@@ -68,6 +68,7 @@ for (const mode of ['chat', 'work'] as const) {
   }) => {
     const gate = new EventEmitter()
     const reason = once(gate, 'reason')
+    const moreReasoning = once(gate, 'moreReasoning')
     const answer = once(gate, 'answer')
     const next = once(gate, 'next')
     const finish = once(gate, 'finish')
@@ -86,6 +87,8 @@ for (const mode of ['chat', 'work'] as const) {
                   async decide(_messages, _tools, _signal, _instructions, _usage, reportOutput) {
                     await reason
                     reportOutput?.({ channel: 'reasoning', text: '先检查项目入口。' })
+                    await moreReasoning
+                    reportOutput?.({ channel: 'reasoning', text: '已找到启动命令。' })
                     await answer
                     reportOutput?.({ channel: 'commentary', text: '我会列出启动步骤。' })
                     reportOutput?.({ channel: 'answer', text: '**第一步' })
@@ -106,6 +109,7 @@ for (const mode of ['chat', 'work'] as const) {
     await once(server, 'listening')
     onTestFinished(async () => {
       gate.emit('reason')
+      gate.emit('moreReasoning')
       gate.emit('answer')
       gate.emit('next')
       gate.emit('finish')
@@ -127,18 +131,24 @@ for (const mode of ['chat', 'work'] as const) {
     const thinking = page.getByRole('status').filter({ hasText: '正在思考' })
     await expect(thinking).toContainText('fixture-stream')
     gate.emit('reason')
-    await page.getByRole('button', { name: '推理摘要', exact: true }).click()
+    const summary = page.getByRole('button', { name: '推理摘要', exact: true })
     await expect(page.getByText('先检查项目入口。')).toBeVisible()
+    gate.emit('moreReasoning')
+    const summaryText = page.getByText('先检查项目入口。已找到启动命令。')
+    await expect(summaryText).toBeVisible()
     await expect(thinking).toBeVisible()
+    await summary.click()
     gate.emit('answer')
     const draft = page.locator('[data-streamdown="strong"]').filter({ hasText: /^第一步$/ })
     await expect(draft).toBeVisible()
     await expect(thinking).toHaveCount(0)
+    await expect(summary).toHaveAttribute('aria-expanded', 'false')
     await expect(page.getByText('我会列出启动步骤。')).toBeVisible()
     expect(runtime.sessions.get(session)?.runs[0]?.status).toBe('running')
 
     await page.reload()
     await expect(draft).toBeVisible()
+    await expect(summaryText).toBeVisible()
     gate.emit('next')
     const command = page.locator('code').filter({ hasText: /^node index\.mjs$/ })
     await expect(command).toBeVisible()
@@ -532,6 +542,7 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
   await compose.fill('根据 README 生成中文上手指南')
   await compose.press('Enter')
   await expect(page.getByText('方案已确认。')).toBeVisible()
+  await expect(page.getByText('本轮只收到了推理用量，模型未提供摘要。')).toBeVisible()
   const original = page.url()
   await compose.fill(`文件名用 ${file}`)
   await compose.press('Enter')

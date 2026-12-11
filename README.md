@@ -40,7 +40,7 @@ npx @lohu/cli web
 
 密钥保存在本机数据目录的 `.model-settings.json`，设置接口只向网页返回配置状态。模型菜单读取[随前端发布的预设](apps/web/src/model-catalog.ts)。候选顺序参考 Codex，推理档位依据公开 API 文档，账号的实际访问权限由 OpenAI 决定。使用 OpenAI 时，请求会包含当前任务、此前成功完成的对话轮次和本轮相关工具结果。[Codex 模型管理源码](https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/manager.rs)
 
-Chat 和 Work 会在模型生成时逐段呈现 Markdown 正文，并显示模型发出的阶段说明。支持推理摘要的 Responses 模型可以在回复中提供可展开的「推理摘要」。刷新页面后，当前回复会从已接收的内容继续显示。[OpenAI 推理摘要](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries)
+Chat 和 Work 会在模型生成时逐段呈现 Markdown 正文，并显示模型发出的阶段说明。收到 Responses 模型的推理摘要时，对话会自动展开摘要并逐段更新，也可以手动收起。若本轮只收到推理用量，回答上方会说明这一点。刷新页面后，当前回复会从已接收的内容继续显示。[OpenAI 推理摘要](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries)
 
 ### 搜索与读取网页
 
