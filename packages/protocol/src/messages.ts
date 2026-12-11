@@ -403,6 +403,20 @@ const messages = {
   SKILL_NOT_FOUND: ['当前工作区找不到这个 Skill。', 'The Skill was not found in this workspace.'],
   SKILL_PATH_INVALID: ['Skill 资源路径格式无效。', 'Invalid Skill resource path.'],
   TOOL_LIST_FILES: ['列出目录中的文件和子目录', 'List files and subfolders in a directory.'],
+  TOOL_SEARCH_HISTORY: [
+    '核对早期约定或被截短的工具结果时，按正文或工具名搜索本会话。Work 也可搜索交接时的来源 Chat（scope=source）。省略关键词并指定 oldest 可从最早的记录浏览。返回摘录和原文位置。',
+    'Look up earlier decisions or shortened tool results by literal text or tool name. Work can also search its source Chat as of handoff (scope=source). Omit the query and use oldest to browse from the start. Returns excerpts and references.',
+  ],
+  TOOL_READ_HISTORY: [
+    '按 search_history 返回的轮次、事件和位置读取原文。长记录可用 next_offset 继续读取。',
+    'Read original text at a run, event and offset returned by search_history. Continue long records with next_offset.',
+  ],
+  TOOL_HISTORY_ARGUMENTS: ['历史查询参数或读取位置无效。', 'Invalid history arguments or read offset.'],
+  TOOL_HISTORY_NOT_FOUND: [
+    '在当前会话及交接来源中找不到这条记录。',
+    'Record not found in this conversation or its handoff source.',
+  ],
+  WORK_HANDOFF_LOOKUP: ['交接说明已查阅来源 Chat 记录。', 'Consulted the source Chat for the Work brief.'],
   TOOL_FIND_FILES: [
     '按文件名或路径模式递归查找文件，返回工作区相对路径。',
     'Find files recursively by name or pattern and return paths relative to the workspace.',

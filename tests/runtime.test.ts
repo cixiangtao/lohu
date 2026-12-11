@@ -1257,7 +1257,15 @@ test('Cordis 增量工具按工作区和模式接入，并与预览和工具列�
   })
   const workspace = await runtime.workspaces!.add(project)
   const chat = runtime.createSession(workspace.id)
-  const expectedChat = ['list_files', 'find_files', 'read_file', 'search_text', 'workspace_label']
+  const expectedChat = [
+    'list_files',
+    'find_files',
+    'read_file',
+    'search_text',
+    'search_history',
+    'read_history',
+    'workspace_label',
+  ]
   assert.ok(!runtime.tools.some(({ name }) => name === 'workspace_label'))
   const response = await fetch(
     `${url}/api/tools?mode=chat&sessionId=${chat}&workspaceId=${runtime.workspaces!.defaultId}`,
@@ -1293,6 +1301,8 @@ test('Cordis 增量工具按工作区和模式接入，并与预览和工具列�
     'search_text',
     'create_document',
     'edit_file',
+    'search_history',
+    'read_history',
     'workspace_label',
     'work_marker',
   ]

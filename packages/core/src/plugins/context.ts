@@ -55,12 +55,15 @@ export function excerpt(text: string, limit: number, separator: string) {
   )
 }
 
-function limitToolResults(messages: readonly Message[], limit: number) {
+function limitToolResults(messages: readonly Message[], limit: number, canLookUp: boolean) {
   let clipped = 0
+  const separator = canLookUp
+    ? '\n\n[Tool output clipped by Lohu. Search this call ID with search_history to read the missing text.]\n\n'
+    : '\n\n[Tool output clipped by Lohu]\n\n'
   const bounded = messages.map((message) => {
     if (message.role !== 'tool' || message.text.length <= limit) return message
     clipped++
-    return { ...message, text: excerpt(message.text, limit, '\n\n[Tool output clipped by Lohu]\n\n') }
+    return { ...message, text: excerpt(message.text, limit, separator) }
   })
   return { messages: bounded, clipped }
 }
@@ -74,14 +77,19 @@ function splitTurns(history: readonly Message[]) {
   return turns
 }
 
-function summarize(turns: readonly Message[][]) {
+const lookupHint = 'Earlier context was shortened. Verify missing text with search_history and read_history.'
+
+function summarize(turns: readonly Message[][], canLookUp: boolean) {
   const excerpts = turns.map((turn) => ({
     user: excerpt(turn.find(({ role }) => role === 'user')?.text ?? '', 640, ' … '),
     answer: excerpt(turn.findLast(({ role }) => role === 'assistant')?.text ?? '', 420, ' … '),
   }))
   const message: Message = {
     role: 'assistant',
-    text: 'Earlier conversation excerpts for reference:\n' + JSON.stringify(excerpts),
+    text:
+      (canLookUp ? lookupHint + '\n' : '') +
+      'Earlier conversation excerpts for reference:\n' +
+      JSON.stringify(excerpts),
   }
   return { message, excerpts }
 }
@@ -89,7 +97,13 @@ function summarize(turns: readonly Message[][]) {
 /** Plans the next request while preserving tool call pairs and the current user prompt. */
 export function prepareContext(
   model: ModelService,
-  { history, prompt, tools, taskInstructions }: ModelContextInput,
+  {
+    history,
+    prompt,
+    tools,
+    taskInstructions,
+    historyLookup,
+  }: ModelContextInput & Pick<ContextBudget, 'historyLookup'>,
   active: readonly Message[] = [],
   { preserveActiveResults = false }: { preserveActiveResults?: boolean } = {},
 ) {
@@ -110,7 +124,9 @@ export function prepareContext(
   const full = preserveActiveResults && active.length ? [...active] : undefined
   const fullAnalysis = full && analyze(full)
   const keepFull = full && fullAnalysis && total(fullAnalysis.tokens) <= inputLimit
-  const pending = keepFull ? { messages: full, clipped: 0 } : limitToolResults(active, toolLimit)
+  const pending = keepFull
+    ? { messages: full, clipped: 0 }
+    : limitToolResults(active, toolLimit, Boolean(historyLookup))
   const pendingAnalysis = keepFull
     ? fullAnalysis
     : pending.messages.length
@@ -122,7 +138,7 @@ export function prepareContext(
   const kept: { messages: Message[]; clipped: number; tokens: number }[] = []
   let used = 0
   for (const turn of turns.toReversed()) {
-    const capped = limitToolResults(turn, toolLimit)
+    const capped = limitToolResults(turn, toolLimit, Boolean(historyLookup))
     const tokens = measureHistory(capped.messages)
     if (used + tokens > historyLimit) break
     kept.push({ ...capped, tokens })
@@ -141,7 +157,7 @@ export function prepareContext(
     }
     const earlier = turns.slice(0, turns.length - kept.length)
     for (let count = Math.min(maxSummaryTurns, earlier.length); count > 0; count--) {
-      const candidate = summarize(earlier.slice(-count))
+      const candidate = summarize(earlier.slice(-count), Boolean(historyLookup))
       if (measureHistory([candidate.message]) > Math.min(maxSummaryTokens, historyLimit - used)) continue
       compacted = candidate
       break
@@ -149,19 +165,24 @@ export function prepareContext(
     if (!compacted) kept.push(...deferred.reverse())
   }
 
-  const retained = [
-    ...(compacted ? [compacted.message] : []),
-    ...kept.toReversed().flatMap(({ messages }) => messages),
-  ]
+  const clippedToolResults = kept.reduce((sum, turn) => sum + turn.clipped, pending.clipped)
+  const retained = kept.toReversed().flatMap(({ messages }) => messages)
+  if (compacted) retained.unshift(compacted.message)
+  else if (historyLookup && (kept.length < turns.length || clippedToolResults)) {
+    const hint: Message = { role: 'assistant', text: lookupHint }
+    if (measureHistory([hint]) <= historyLimit - kept.reduce((sum, turn) => sum + turn.tokens, 0))
+      retained.unshift(hint)
+  }
   const analysis = retained.length ? analyze([...retained, ...pending.messages]) : pendingAnalysis
   const summarizedTurns = compacted?.excerpts.length ?? 0
   const budget: ContextBudget = {
     inputLimit,
+    ...(historyLookup && { historyLookup }),
     estimatedInput: total(analysis.tokens),
     retainedTurns: kept.length,
     summarizedTurns,
     omittedTurns: turns.length - kept.length - summarizedTurns,
-    clippedToolResults: kept.reduce((sum, turn) => sum + turn.clipped, pending.clipped),
+    clippedToolResults,
     summary: compacted?.excerpts,
   }
   const messages: Message[] = [...retained, { role: 'user', text: prompt }, ...pending.messages]

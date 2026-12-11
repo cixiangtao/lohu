@@ -43,11 +43,17 @@ import { createWorkLoop, workContinuation, workInstructions, workPrompt, workToo
 import { interruptedWork } from './plugins/work-checkpoint.ts'
 import { resolveWorkLimits, type WorkExecutionLimits } from './plugins/work-budget.ts'
 import { prepareContext } from './plugins/context.ts'
+import { createHistoryTools } from './plugins/history.ts'
 import { createToolApprovals, type ComputerAccessStore } from './approvals.ts'
 import { openManagedWorkspaceRoot } from './plugins/managed-workspace.ts'
 
 const isWork = (session: Session) => session.mode === 'work' || Boolean(session.work)
 const serviceShutdown = Symbol('Lohu service shutdown')
+const emptyHistory = createHistoryTools(() => ({ current: [], source: [] }))
+
+function historyLookup(source?: WorkSource) {
+  return source ? ('session-and-source' as const) : ('session' as const)
+}
 
 function chatTurnsBefore(session: Session | undefined, runId: string) {
   if (!session || isWork(session)) throw new SessionBusy({ code: 'CHAT_EDIT_SOURCE_INVALID' })
@@ -161,6 +167,9 @@ export async function createRuntime(config: RuntimeConfig) {
   }
 
   const sessions = service(ctx, 'sessions')
+  const getRun =
+    sessions.getRun?.bind(sessions) ??
+    ((session: string, id: string) => sessions.get(session)?.runs.find((run) => run.id === id))
   const resumableWork = typeof sessions.transitionWork === 'function'
   const limits = resumableWork ? workLimits : undefined
   function workStart(selection: ModelSelection) {
@@ -206,38 +215,64 @@ export async function createRuntime(config: RuntimeConfig) {
       workspaceParentId: workspace?.parentId,
     }
   }
-  function toolsFor(scope: ToolScope, skillTools?: ToolService) {
+  function toolsFor(scope: ToolScope, skillTools?: ToolService, history = emptyHistory) {
     const { mode, directory: root } = scope
     const readTools = root === directory || plugins.tools ? tools : createWorkspaceTools(root)
     const base = mode === 'work' ? workTools(root, readTools) : readTools
-    const contributions = toolProvider?.forScope(scope) ?? []
+    const contributions = [history, ...(toolProvider?.forScope(scope) ?? [])]
     return combineTools(base, skillTools ? [...contributions, skillTools] : contributions)
   }
-  async function capabilities(scope: ToolScope, prompt = '') {
+  async function capabilities(scope: ToolScope, prompt = '', history = emptyHistory) {
     const skills = await skillProvider?.forScope(scope, prompt)
     return {
-      tools: toolsFor(scope, skills?.tools),
+      tools: toolsFor(scope, skills?.tools, history),
       instructions: skills?.instructions,
       selectedSkill: skills?.selected,
     }
   }
-  function modelLoop(scope: ToolScope, create: (tools: ToolService) => LoopService): LoopService {
-    if (!skillProvider) return create(toolsFor(scope))
+  function modelLoop(
+    scope: ToolScope,
+    create: (tools: ToolService) => LoopService,
+    previous: Run[],
+    origin?: WorkSource,
+  ): LoopService {
+    let source: Run[] | undefined
+    const history = createHistoryTools(() => {
+      const { sessionId, runId } = scope
+      const active = sessionId && runId ? getRun(sessionId, runId) : undefined
+      if (origin && !source)
+        source =
+          sessions.chatHistoryThrough?.(origin.sessionId, origin.runId) ??
+          chatHistoryThrough(sessions.get(origin.sessionId), origin.runId)
+      return { current: active ? [...previous, active] : previous, source: source ?? [] }
+    })
     return {
       async *run(input) {
-        const { tools, instructions, selectedSkill } = await capabilities(scope, input.prompt)
+        const { tools, instructions, selectedSkill } = await capabilities(scope, input.prompt, history)
         input.signal.throwIfAborted()
         if (selectedSkill)
           yield runNotice('step', { code: 'SKILL_SELECTED', params: { name: selectedSkill } })
-        yield* create(tools).run({ ...input, contextInstructions: instructions })
+        yield* create(tools).run({
+          ...input,
+          contextInstructions: instructions,
+          historyLookup: historyLookup(origin),
+        })
       },
     }
   }
-  function chatLoop(workspace: Workspace | undefined, selected?: ModelSelection) {
+  function chatLoop(
+    workspace: Workspace | undefined,
+    session: string,
+    id: string,
+    previous: Run[],
+    selected?: ModelSelection,
+  ) {
     if (plugins.loop) return defaultLoop
     if (selected)
-      return modelLoop(toolScope('chat', workspace, undefined, undefined, selected.name), (tools) =>
-        createModelLoop(selected, tools),
+      return modelLoop(
+        toolScope('chat', workspace, id, session, selected.name),
+        (tools) => createModelLoop(selected, tools),
+        previous,
       )
     return workspace && workspace.directory !== directory
       ? createScriptedLoop(toolsFor(toolScope('chat', workspace)))
@@ -362,8 +397,11 @@ export async function createRuntime(config: RuntimeConfig) {
     const id = sessions.beginWork(taskId, prompt, origin?.source, workspace?.id, workStart(executor))
     if (id) {
       const bound = managedRoot ? workspaceFor(sessions.get(taskId)?.workspaceId) : workspace
-      const loop = modelLoop(toolScope('work', bound, id, taskId, executor.name), (tools) =>
-        createWorkLoop(executor, tools, { preparation: handoff, limits }),
+      const loop = modelLoop(
+        toolScope('work', bound, id, taskId, executor.name),
+        (tools) => createWorkLoop(executor, tools, { preparation: handoff, limits }),
+        [],
+        origin?.source,
       )
       return launch(taskId, id, loop, prompt, [], 'work')
     }
@@ -409,7 +447,8 @@ export async function createRuntime(config: RuntimeConfig) {
       return sessions.create(workspaceFor(workspaceId)?.id)
     },
     async availableTools(scope: SessionScope) {
-      const { tools } = await capabilities(toolScope(scope.mode, resolveScope(scope).workspace))
+      const { session, workspace } = resolveScope(scope)
+      const { tools } = await capabilities(toolScope(scope.mode, workspace, undefined, session?.id))
       return describe(tools)
     },
     async analyzeContext({ model, prompt, beforeRunId, ...scope }: ContextPreviewRequest) {
@@ -420,14 +459,15 @@ export async function createRuntime(config: RuntimeConfig) {
       const {
         tools: { catalog },
         instructions,
-      } = await capabilities(toolScope(scope.mode, workspace), prompt)
+      } = await capabilities(toolScope(scope.mode, workspace, undefined, session?.id, model), prompt)
       if (scope.mode === 'work') {
         const context = session ? workContinuation(session.runs) : undefined
         const { analysis } = prepareContext(service, {
           history: context?.history ?? [],
-          prompt: workPrompt(context?.instructions ?? workInstructions, prompt),
+          prompt: workPrompt(context?.instructions ?? workInstructions, prompt, Boolean(session?.work)),
           taskInstructions: instructions,
           tools: catalog,
+          historyLookup: historyLookup(session?.work),
         })
         const draft = Math.min(
           analysis.tokens.draft,
@@ -447,6 +487,7 @@ export async function createRuntime(config: RuntimeConfig) {
         prompt,
         tools: catalog,
         taskInstructions: instructions,
+        historyLookup: 'session',
       }).analysis
     },
     start(session: string, prompt: string, model?: string | null, options?: ModelRunOptions) {
@@ -458,19 +499,23 @@ export async function createRuntime(config: RuntimeConfig) {
         if (!selected) throw new ModelUnavailable({ code: 'WORK_MODEL_REQUIRED' })
         const { history, instructions } = workContinuation(snapshot.runs)
         const id = sessions.begin(session, 'model', prompt, workStart(selected))
-        const loop = modelLoop(toolScope('work', workspace, id, session, selected.name), (tools) =>
-          createWorkLoop(selected, tools, {
-            preparation: { kind: 'continue', instructions },
-            limits,
-          }),
+        const loop = modelLoop(
+          toolScope('work', workspace, id, session, selected.name),
+          (tools) =>
+            createWorkLoop(selected, tools, {
+              preparation: { kind: 'continue', instructions },
+              limits,
+            }),
+          snapshot.runs,
+          snapshot.work,
         )
         return launch(session, id, loop, prompt, history, 'work')
       }
       if (!selected && (model || options?.reasoningEffort))
         throw new ModelUnavailable({ code: 'MODEL_UNAVAILABLE' })
       const history = transcript(snapshot.runs)
-      const loop = chatLoop(workspace, selected)
       const id = sessions.begin(session, selected ? 'model' : defaultProfile, prompt)
+      const loop = chatLoop(workspace, session, id, snapshot.runs, selected)
       return launch(session, id, loop, prompt, history)
     },
     /** Replaces the edited turn in the current Chat and regenerates its answer. */
@@ -485,10 +530,11 @@ export async function createRuntime(config: RuntimeConfig) {
       const original = turns.at(-1)
       if (!original || original.status === 'running')
         throw new SessionBusy({ code: 'CHAT_EDIT_SOURCE_INVALID' })
-      const history = transcript(turns.slice(0, -1))
+      const previous = turns.slice(0, -1)
+      const history = transcript(previous)
       const selected = model === null ? undefined : selectModel(model, { reasoningEffort })
       if (!selected && (model || reasoningEffort)) throw new ModelUnavailable({ code: 'MODEL_UNAVAILABLE' })
-      const loop = chatLoop(workspaceFor(snapshot?.workspaceId), selected)
+      const loop = chatLoop(workspaceFor(snapshot?.workspaceId), sessionId, editId, previous, selected)
       const started = sessions.beginChatEdit(
         sessionId,
         runId,
@@ -547,6 +593,8 @@ export async function createRuntime(config: RuntimeConfig) {
       const loop = modelLoop(
         toolScope('work', workspaceFor(snapshot.workspaceId), runId, session, model.name),
         (tools) => createWorkLoop(model, tools, { preparation, limits, events: run.events }),
+        previous,
+        snapshot.work,
       )
       if (!sessions.transitionWork?.(session, runId, cursor, 'resumed'))
         throw new SessionBusy({ code: 'WORK_NOT_PAUSED' })

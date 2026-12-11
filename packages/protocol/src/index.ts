@@ -336,6 +336,8 @@ export interface ContextAnalysis {
 export interface ContextBudget {
   inputLimit: number
   estimatedInput: number
+  /** Journal sources the model can consult on demand, independent of the turns included in this input. */
+  historyLookup?: 'session' | 'source' | 'session-and-source'
   retainedTurns: number
   summarizedTurns: number
   omittedTurns: number

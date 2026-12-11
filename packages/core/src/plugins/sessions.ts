@@ -145,6 +145,7 @@ export const sqliteSessions = {
     const eventRows = db.prepare('SELECT data FROM events WHERE run = ? ORDER BY rowid')
     const readEvents = (id: string) =>
       eventRows.all(id).map(({ data }) => JSON.parse(String(data)) as AgentEvent)
+    const runById = db.prepare('SELECT id, profile, prompt, status FROM runs WHERE session=? AND id=?')
     function readRun(row: Record<string, unknown>): Run {
       return {
         id: String(row.id),
@@ -322,6 +323,10 @@ export const sqliteSessions = {
         }
       },
       chatHistoryThrough: (session, run) => chatHistoryThrough.all(session, run).map(readRun),
+      getRun(session, run) {
+        const row = runById.get(session, run)
+        return row && readRun(row)
+      },
       begin(session, profile, prompt, workStart) {
         const id = crypto.randomUUID()
         db.exec('BEGIN IMMEDIATE')

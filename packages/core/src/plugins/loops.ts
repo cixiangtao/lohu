@@ -153,10 +153,11 @@ export function createModelLoop(
   {
     executionBudget,
     checkpoint,
-  }: { executionBudget?: WorkBudget; checkpoint?: ReturnType<typeof workCheckpoint> } = {},
+    handoff = false,
+  }: { executionBudget?: WorkBudget; checkpoint?: ReturnType<typeof workCheckpoint>; handoff?: boolean } = {},
 ): LoopService {
   return {
-    async *run({ prompt, history, signal, contextInstructions, authorize, followUps = [] }) {
+    async *run({ prompt, history, historyLookup, signal, contextInstructions, authorize, followUps = [] }) {
       const active: Message[] = [...(checkpoint?.messages ?? [])]
       const uncertain = [...(checkpoint?.uncertain ?? [])]
       const artifacts = new Set(checkpoint?.artifacts)
@@ -211,7 +212,13 @@ export function createModelLoop(
         }
       }
       const previousRequests = checkpoint?.requests ?? 0
-      const contextInput = { history, prompt, tools: tools.catalog, taskInstructions: contextInstructions }
+      const contextInput = {
+        history,
+        historyLookup,
+        prompt,
+        tools: tools.catalog,
+        taskInstructions: contextInstructions,
+      }
       const prepare = () =>
         prepareContext(
           model,
@@ -221,7 +228,8 @@ export function createModelLoop(
             preserveActiveResults: summary !== undefined,
           },
         )
-      for (let offset = 1; executionBudget || offset <= maxChatRequests + followUps.length; offset++) {
+      const requestLimit = executionBudget && !handoff ? Infinity : maxChatRequests
+      for (let offset = 1; offset <= requestLimit + followUps.length; offset++) {
         const step = previousRequests + offset
         signal.throwIfAborted()
         const reached = executionBudget?.pauseReason()
@@ -232,7 +240,7 @@ export function createModelLoop(
         seen = followUps.length
         contextInput.prompt = [prompt, ...followUps].join('\n\n')
         let prepared = prepare()
-        while (executionBudget) {
+        while (executionBudget && !handoff) {
           const cut = workSummaryPrefix(active, prepared.budget, prepared.clippedActiveResults)
           if (!cut) break
           summary = yield* summarizeWork({

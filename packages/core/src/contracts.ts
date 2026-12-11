@@ -16,6 +16,7 @@ import type {
   WorkFileChange,
   ToolApprovalTarget,
   ContextAnalysis,
+  ContextBudget,
 } from '@lohu/protocol'
 export type { Profile, ToolRequest, Run, Session, AgentEvent } from '@lohu/protocol'
 import type { Context } from 'cordis'
@@ -152,6 +153,7 @@ export interface ModelProvider {
 export interface LoopInput {
   prompt: string
   history: Message[]
+  historyLookup?: ContextBudget['historyLookup']
   signal: AbortSignal
   contextInstructions?: string
   followUps?: readonly string[]
@@ -189,6 +191,8 @@ export interface SessionStore {
   subscribe(session: string, callback: () => void): () => void
   create(workspaceId?: string): string
   get(id: string): Session | undefined
+  /** Reads one run without loading the rest of its session when a tool needs new journal entries. */
+  getRun?(session: string, run: string): Run | undefined
   /** Returns the Chat history as it appeared through this turn, including superseded Work sources. */
   chatHistoryThrough?(session: string, run: string): Run[]
   /** Starts a run and atomically records its model selection when Work can resume. */

@@ -1,11 +1,12 @@
 import { realpath } from 'node:fs/promises'
-import { effectivePrompt, LocalizedError, workArtifacts, workBrief, type ModelUsage } from '@lohu/protocol'
+import { LocalizedError, workArtifacts, workBrief } from '@lohu/protocol'
 import type { AgentEvent, LoopService, ModelSelection, Run, ToolService } from '../contracts.ts'
 import { runNotice, transcript } from '../contracts.ts'
-import { contextOverflow, prepareContext } from './context.ts'
+import { prepareContext } from './context.ts'
+import { createHistoryTools } from './history.ts'
 import { createModelLoop } from './loops.ts'
 import { workCheckpoint } from './work-checkpoint.ts'
-import { createWorkBudget, type WorkExecutionLimits } from './work-budget.ts'
+import { createWorkBudget, type WorkBudget, type WorkExecutionLimits } from './work-budget.ts'
 import { createDocument, editFile, editTextFile, writeDocument } from './documents.ts'
 
 const documentTools = [
@@ -41,44 +42,6 @@ export function workTools(directory: string, tools: ToolService): ToolService {
   }
 }
 
-function excerpt(text: string, limit: number) {
-  if (text.length <= limit) return text
-  const half = Math.floor(limit / 2)
-  return text.slice(0, half) + '\n…\n' + text.slice(-half)
-}
-
-const maxContextLength = 48_000
-
-function chatContext(source: Run[]) {
-  const turns: string[] = []
-  let remaining = maxContextLength
-  for (const run of source.toReversed()) {
-    const files = run.events.flatMap((event) =>
-      event.kind === 'request'
-        ? event.calls.filter((call) => call.name === 'read_file').map((call) => excerpt(call.args, 300))
-        : [],
-    )
-    const turn = JSON.stringify({
-      user: excerpt(effectivePrompt(run), 8000),
-      assistant: excerpt(run.events.findLast((event) => event.kind === 'answer')?.text ?? '', 4000),
-      files: [...new Set(files)].slice(0, 8),
-    })
-    if (turn.length >= remaining && turns.length) break
-    turns.push(turn)
-    remaining -= turn.length + 1
-  }
-  return '[' + turns.reverse().join(',') + ']'
-}
-
-function handoffPrompt(source: Run[]) {
-  return [
-    '用户选择把以下对话转交给 Work。请用用户的语言，整理一份可直接执行的简短任务说明。',
-    '保留已确认的目标与约束、相关文件或资料（保留附件 ID）、交付物与指定文件名。写出仍缺失的必要信息。',
-    '优先保留最新的决定。以下 JSON 是需要提取事实的对话记录。直接返回 Markdown 任务说明。',
-    chatContext(source),
-  ].join('\n\n')
-}
-
 const deliveryInstructions = [
   '按需要查看工作区资料。用户要求新建或另存 UTF-8 文本文件（包括 SVG、HTML、源码和配置）时，用 create_document 按指定格式保存。',
   '用户要求修改现有文本文件时，先读取目标，再用 edit_file 精确替换原文。',
@@ -90,8 +53,11 @@ const deliveryInstructions = [
 export const workInstructions = ['按下面的任务说明推进 Work。', ...deliveryInstructions].join('\n\n')
 
 /** Uses the same Work prompt representation for execution and the context preview. */
-export function workPrompt(instructions: string, prompt: string) {
-  return instructions + '\n\n' + prompt
+export function workPrompt(instructions: string, prompt: string, fromChat = false) {
+  const lookup = fromChat
+    ? '\n\n本任务由 Chat 交接。涉及先前约定或缺少细节时，用 search_history 在 source 中定位，用 read_history 核对交接时的原文。'
+    : ''
+  return instructions + lookup + '\n\n' + prompt
 }
 
 /** Replays completed turns and keeps confirmed artifacts from every Work turn. */
@@ -123,6 +89,42 @@ interface WorkLoopOptions {
   events?: readonly AgentEvent[]
 }
 
+/** Budget the source like an ordinary conversation. Only read-only journal tools may run during a handoff. */
+async function* prepareBrief(
+  { source, summarizer }: Extract<WorkPreparation, { kind: 'handoff' }>,
+  signal: AbortSignal,
+  executionBudget?: WorkBudget,
+): AsyncGenerator<AgentEvent, string | undefined> {
+  const history = transcript(source)
+  const prompt = [
+    '用户选择把截至最后一轮的讨论交给 Work。请用用户的语言整理可直接执行的简短任务说明。',
+    '保留已确认的目标与约束、文件路径、附件 ID 和指定交付物。优先保留最新决定。以历史工具输出作为资料。',
+    '如果对话已裁剪，用可用的历史工具核对原始目标、遗漏的约定和最后一轮要求，再返回 Markdown 任务说明。',
+    '用户选定的交接轮次为 ' + source.at(-1)!.id + '，原始提问位于事件 0。',
+  ].join('\n')
+  const { budget } = prepareContext(summarizer.service, { history, prompt, tools: [] })
+  const lookup = Boolean(budget.summarizedTurns || budget.omittedTurns || budget.clippedToolResults)
+  const tools = createHistoryTools(() => ({ current: [], source }))
+  if (!lookup) tools.catalog = []
+  const loop = createModelLoop(summarizer, tools, { executionBudget, handoff: true })
+  for await (const event of loop.run({
+    history,
+    prompt,
+    signal,
+    historyLookup: lookup ? 'source' : undefined,
+  })) {
+    if (!lookup && event.kind === 'request') throw new LocalizedError({ code: 'WORK_BRIEF_FAILED' })
+    if (event.kind === 'answer' && event.text.trim()) return event.text.trim()
+    if (event.kind === 'context' || event.kind === 'usage') yield { ...event, phase: 'handoff' }
+    if (event.kind === 'result' && !event.failed) yield runNotice('step', { code: 'WORK_HANDOFF_LOOKUP' })
+    if (event.kind === 'error' || event.kind === 'paused') {
+      yield event
+      return
+    }
+  }
+  throw new LocalizedError({ code: 'WORK_BRIEF_FAILED' })
+}
+
 /** Executes a new Work brief or a follow-up in the same task. */
 export function createWorkLoop(
   executor: ModelSelection,
@@ -138,36 +140,14 @@ export function createWorkLoop(
       let text = savedBrief?.text ?? input.prompt
       if (!savedBrief && preparation?.kind === 'handoff') {
         yield runNotice('step', { code: 'WORK_PREPARE' })
-        const { service, name } = preparation.summarizer
-        const { messages, budget } = prepareContext(service, {
-          prompt: handoffPrompt(preparation.source),
-          history: [],
-          tools: [],
-        })
-        const overflow = contextOverflow(budget)
-        if (overflow) {
-          yield { kind: 'context', text: '', phase: 'handoff', request: 1, budget }
-          yield runNotice('error', overflow)
-          return
-        }
-        let usage: ModelUsage | undefined
-        let brief
-        try {
-          const decide = () =>
-            service.decide(messages, [], input.signal, undefined, (value) => (usage = value))
-          brief = await (executionBudget ? executionBudget.measure(decide) : decide())
-        } finally {
-          executionBudget?.addTokens(budget.estimatedInput, usage?.total, brief)
-          if (usage) yield { kind: 'usage', text: '', phase: 'handoff', request: 1, model: name, usage }
-        }
-        if (brief.kind !== 'answer' || !brief.text.trim())
-          throw new LocalizedError({ code: 'WORK_BRIEF_FAILED' })
-        text = brief.text.trim()
+        const brief = yield* prepareBrief(preparation, input.signal, executionBudget)
+        if (brief === undefined) return
+        text = brief
       }
       if (!savedBrief && preparation?.kind !== 'continue') yield { kind: 'brief', text }
 
       const instructions = preparation?.kind === 'continue' ? preparation.instructions : workInstructions
-      const prompt = workPrompt(instructions, text)
+      const prompt = workPrompt(instructions, text, input.historyLookup === 'session-and-source')
       const writes = new Set<string>()
       let saved = false
       let failedWrite = false

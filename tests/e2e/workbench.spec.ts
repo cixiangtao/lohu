@@ -313,8 +313,10 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
           reportUsage?.({ input: 20, output: 5, total: 25, cachedInput: 3, reasoningOutput: 2 })
           const last = messages.at(-1)
           if (!tools.length) {
-            expect(last?.text).toContain('根据 README 生成中文上手指南')
-            expect(last?.text).toContain(file)
+            expect(messages.some((message) => message.text.includes('根据 README 生成中文上手指南'))).toBe(
+              true,
+            )
+            expect(messages.some((message) => message.text.includes(file))).toBe(true)
             return { kind: 'answer', text: `根据 README 编写中文上手指南，保存为 ${file}。` }
           }
           if (!tools.some(({ name }) => name === 'create_document'))
