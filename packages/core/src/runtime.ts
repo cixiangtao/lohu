@@ -29,6 +29,7 @@ import {
   WorkspaceError,
   type AgentEvent,
   type LoopInput,
+  type OutputPayload,
   type LoopService,
   type ModelProvider,
   type ModelSelection,
@@ -52,6 +53,7 @@ import { resolveWorkPermissions } from './work-permissions.ts'
 import { captureWorktree, reviewWorktree } from './plugins/git-review.ts'
 import { compactHistory } from './plugins/manual-compact.ts'
 import { createWorkGoals, newGoal } from './plugins/work-goals.ts'
+import { prepareToolOutput } from './plugins/tool-outputs.ts'
 import { createWorkFlow } from './plugins/workflow.ts'
 import type { WorkDecision } from '@lohu/protocol'
 
@@ -356,7 +358,7 @@ export async function createRuntime(config: RuntimeConfig) {
           sessions.chatHistoryThrough?.(origin.sessionId, origin.runId) ??
           chatHistoryThrough(sessions.get(origin.sessionId), origin.runId)
       return { current: active ? [...previous, active] : previous, source: source ?? [] }
-    })
+    }, sessions.outputs)
     return {
       async *run(input) {
         const { tools, instructions, selectedSkill } = await capabilities(scope, input.prompt, history)
@@ -445,7 +447,14 @@ export async function createRuntime(config: RuntimeConfig) {
             : await captureWorktree(workspace)
         if (!saved) reviewStore.save(id, JSON.stringify(baseline))
       }
-      for await (const event of loop.run(input)) {
+      let pending: OutputPayload | undefined
+      const prepareResult: LoopInput['prepareResult'] = sessions.outputs
+        ? (result, images) =>
+            prepareToolOutput(sessionId, id, result, images, (data) => {
+              pending = data
+            })
+        : undefined
+      for await (const event of loop.run({ ...input, prepareResult, storedOutputs: sessions.outputs })) {
         // A tool may already have written a document when a cancellation arrives.
         if (event.kind !== 'result' && event.kind !== 'usage') input.signal.throwIfAborted()
         const status = runStatusForEvent(event.kind)
@@ -453,7 +462,11 @@ export async function createRuntime(config: RuntimeConfig) {
           await finish(event)
           return
         }
-        sessions.append(id, event)
+        if (event.kind === 'result') {
+          const result = event.output ? event : (prepareResult?.(event) ?? event)
+          sessions.append(id, result, pending)
+          pending = undefined
+        } else sessions.append(id, event)
       }
       throw new LocalizedError({ code: 'RUN_NO_TERMINAL_EVENT' })
     } catch (error) {

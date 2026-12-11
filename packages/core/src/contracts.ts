@@ -16,6 +16,7 @@ import type {
   WorkPermissions,
   Workspace,
   WorkGoal,
+  ToolOutputReference,
   WorkFileChange,
   ToolApprovalTarget,
   ContextAnalysis,
@@ -113,7 +114,14 @@ export interface SkillProvider {
 export type Message =
   | { role: 'user' | 'assistant'; text: string }
   | { role: 'request'; calls: ToolRequest[]; text: string }
-  | { role: 'tool'; id: string; text: string; failed?: boolean; images?: ToolImage[] }
+  | {
+      role: 'tool'
+      id: string
+      text: string
+      failed?: boolean
+      images?: ToolImage[]
+      output?: ToolOutputReference
+    }
 
 export type Decision =
   | { kind: 'tools'; calls: ToolRequest[]; text: string }
@@ -159,6 +167,8 @@ export interface ModelProvider {
 }
 
 export interface LoopInput {
+  prepareResult?: (result: ToolResult, images?: ToolImage[]) => ToolResult
+  storedOutputs?: StoredOutputs
   planPending?: () => boolean
   prompt: string
   history: Message[]
@@ -193,7 +203,19 @@ export interface WorkspaceStore {
   add(directory: string): Workspace
 }
 
+export type ToolResult = Extract<AgentEvent, { kind: 'result' }>
+export interface OutputPayload {
+  reference: ToolOutputReference
+  text: string
+  images: ToolImage[]
+}
+export interface StoredOutputs {
+  text(ref: ToolOutputReference, offset: number, length: number): string
+  image(ref: ToolOutputReference, index: number): ToolImage
+}
+
 export interface SessionStore {
+  outputs?: StoredOutputs
   /** Appends operator or host metadata to an existing turn, including a completed turn. */
   annotate?(
     session: string,
@@ -253,7 +275,7 @@ export interface SessionStore {
     event: 'resumed' | 'cancelled',
     automatic?: boolean,
   ): boolean
-  append(run: string, event: AgentEvent): void
+  append(run: string, event: AgentEvent, output?: OutputPayload): void
 }
 
 type WorkStartEvent = Extract<AgentEvent, { kind: 'work-start' }>
@@ -303,7 +325,12 @@ export function transcript(runs: Run[]): Message[] {
           messages.push({ role: 'request', calls: event.calls, text: event.text })
       }
       if (event.kind === 'result' && (!progress || batches > summarizedThrough))
-        messages.push({ role: 'tool', id: event.id, text: event.text })
+        messages.push({
+          role: 'tool',
+          id: event.id,
+          text: event.text,
+          ...(event.output && { output: event.output }),
+        })
       if (event.kind === 'answer') messages.push({ role: 'assistant', text: event.text })
     }
   }

@@ -27,7 +27,6 @@ const managedArguments = new Set([
   'webkit_inspector_port',
   'locked_input',
 ])
-const maxResultLength = 12_000
 
 async function loadEmbeddedDriver() {
   const { CuaDriver } = await import('@trycua/cua-driver')
@@ -112,15 +111,14 @@ export async function openComputerUse(load: () => Promise<DesktopDriver> = loadE
         const summary = [result.text, result.structuredJson]
           .filter((text, index, parts) => text && parts.indexOf(text) === index)
           .join('\n')
-        const bounded = summary.length > maxResultLength ? summary.slice(0, maxResultLength) + '\n…' : summary
-        if (result.isError) throw new Error(bounded || result.errorCode || 'Desktop tool failed')
+        if (result.isError) throw new Error(summary || result.errorCode || 'Desktop tool failed')
 
         const images = selectToolImages(
           result.images.map(({ mimeType, dataBase64 }) => ({ mimeType, data: dataBase64 })),
         )
         if (images.length) reportImages?.(images)
-        if (!result.images.length) return bounded
-        return `[Desktop images: ${images.length} attached, ${result.images.length - images.length} skipped]\n${bounded}`
+        if (!result.images.length) return summary
+        return `[Desktop images: ${images.length} attached, ${result.images.length - images.length} skipped]\n${summary}`
       },
     })
 

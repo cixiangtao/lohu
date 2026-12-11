@@ -499,8 +499,8 @@ const messages = {
     'Look up earlier decisions or shortened tool results by literal text or tool name. Work can also search its source Chat as of handoff (scope=source). Omit the query and use oldest to browse from the start. Returns excerpts and references.',
   ],
   TOOL_READ_HISTORY: [
-    '按 search_history 返回的轮次、事件和位置读取原文。长记录可用 next_offset 继续读取。',
-    'Read original text at a run, event and offset returned by search_history. Continue long records with next_offset.',
+    '按轮次和事件或输出引用读取原文，使用 next_offset 翻页，指定 image（从 1 开始）可取回原图。',
+    'Read original text by run and event or output reference. Continue with next_offset. Set image (one-based) to retrieve an original image.',
   ],
   TOOL_HISTORY_ARGUMENTS: ['历史查询参数或读取位置无效。', 'Invalid history arguments or read offset.'],
   TOOL_HISTORY_NOT_FOUND: [

@@ -168,6 +168,7 @@ async function* prepareBrief(
   { source, summarizer }: Extract<WorkPreparation, { kind: 'handoff' }>,
   signal: AbortSignal,
   executionBudget?: WorkBudget,
+  outputs?: import('../contracts.ts').StoredOutputs,
 ): AsyncGenerator<AgentEvent, string | undefined> {
   const history = transcript(source)
   const prompt = [
@@ -178,9 +179,13 @@ async function* prepareBrief(
   ].join('\n')
   const { budget } = prepareContext(summarizer.service, { history, prompt, tools: [] })
   const lookup = Boolean(
-    latestManualCompact(source) || budget.summarizedTurns || budget.omittedTurns || budget.clippedToolResults,
+    latestManualCompact(source) ||
+    budget.summarizedTurns ||
+    budget.omittedTurns ||
+    budget.clippedToolResults ||
+    source.some((r) => r.events.some((e) => e.kind === 'result' && e.output && !e.output.inline)),
   )
-  const tools = createHistoryTools(() => ({ current: [], source }))
+  const tools = createHistoryTools(() => ({ current: [], source }), outputs)
   if (!lookup) tools.catalog = []
   const loop = createModelLoop(summarizer, tools, { executionBudget, handoff: true })
   for await (const event of loop.run({
@@ -216,7 +221,7 @@ export function createWorkLoop(
       let text = savedBrief?.text ?? input.prompt
       if (!savedBrief && preparation?.kind === 'handoff') {
         yield runNotice('step', { code: 'WORK_PREPARE' })
-        const brief = yield* prepareBrief(preparation, input.signal, executionBudget)
+        const brief = yield* prepareBrief(preparation, input.signal, executionBudget, input.storedOutputs)
         if (brief === undefined) return
         text = brief
       }

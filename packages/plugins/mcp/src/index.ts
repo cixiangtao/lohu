@@ -16,7 +16,6 @@ import { loadMcpConfig, objectOf, type McpServer } from './config.ts'
 const startupTimeout = 10_000
 const requestTimeout = 45_000
 const catalogPageSize = 5
-const maxResultLength = 24_000
 
 interface Connection {
   client: Client
@@ -243,11 +242,9 @@ export function createMcpController(readServers: () => readonly McpServer[]) {
         if (skippedImages) parts.unshift(`[MCP 跳过图片：${skippedImages}，格式无效或超出大小或数量上限]`)
         if (result.structuredContent) parts.push(JSON.stringify(result.structuredContent))
         const output = parts.join('\n').trim() || 'MCP 工具未返回文本。'
-        const text =
-          output.length > maxResultLength ? output.slice(0, maxResultLength) + '\n…（结果已截断）' : output
-        if (result.isError) throw new Error(text)
+        if (result.isError) throw new Error(output)
         if (images.length) reportImages?.(images)
-        return text
+        return output
       },
     }
   }

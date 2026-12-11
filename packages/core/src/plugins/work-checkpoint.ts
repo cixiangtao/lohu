@@ -45,7 +45,13 @@ export function workCheckpoint(events: readonly AgentEvent[]) {
       pending.delete(event.id)
       collectArtifactPaths(artifacts, event)
       if (!summary || requests > summarizedThrough)
-        messages.push({ role: 'tool', id: event.id, text: event.text, failed: event.failed })
+        messages.push({
+          role: 'tool',
+          id: event.id,
+          text: event.text,
+          failed: event.failed,
+          ...(event.output && { output: event.output }),
+        })
     }
   }
   return { messages, pending: [...pending.values()], uncertain, requests, summary, artifacts }

@@ -80,8 +80,8 @@ export function attachmentStore(root: string) {
         name: file,
         path,
         bytes: bytes.length,
-        text: text?.slice(0, 48000),
-        truncated: text !== undefined && text.length > 48000,
+        text,
+        truncated: false,
       })
     },
   }

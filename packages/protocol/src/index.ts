@@ -107,6 +107,17 @@ export interface ModelOutputDelta {
   text: string
 }
 
+/** Durable original content for a tool result. Text offsets use UTF-16 code units. */
+export interface ToolOutputReference {
+  /** Medium results remain inline until an individual request needs clipping. */
+  inline?: boolean
+  sessionId: string
+  runId: string
+  id: string
+  length: number
+  images: string[]
+}
+
 /** Tool request batches keep the exact pairing needed to reconstruct model history. */
 export type AgentEvent = (
   | { kind: 'work-goal'; text: string; goal: WorkGoal | null }
@@ -137,6 +148,7 @@ export type AgentEvent = (
       id: string
       text: string
       failed: boolean
+      output?: ToolOutputReference
       artifact?: string
       change?: WorkFileChange
       changes?: WorkFileChange[]

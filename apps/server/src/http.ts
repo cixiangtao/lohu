@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import type { Runtime } from '@lohu/core'
 import {
   eventText,
@@ -358,6 +360,48 @@ export function webServer(
         return follow(runtime, feed[1], after, res, locale)
       }
       const files = /^\/api\/sessions\/([a-f0-9-]{36})\/(files|file|preview)$/.exec(path)
+      const outputRoute =
+        /^\/api\/sessions\/([a-f0-9-]{36})\/runs\/([a-f0-9-]{36})\/outputs\/([a-f0-9-]{36})$/.exec(path)
+      if (method === 'GET' && outputRoute) {
+        const [, session, run, ref] = outputRoute
+        const record = runtime.sessions
+          .get(session)
+          ?.runs.find((r) => r.id === run)
+          ?.events.find((e) => e.kind === 'result' && e.output?.id === ref)
+        const outputs = runtime.sessions.outputs
+        if (record?.kind !== 'result' || !record.output || !outputs)
+          return fail(404, 'TOOL_HISTORY_NOT_FOUND')
+        const original = record.output
+        const image = new URL(req.url!, 'http://localhost').searchParams.get('image')
+        const headers = {
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "sandbox; default-src 'none'",
+          'Cross-Origin-Resource-Policy': 'same-origin',
+        }
+        if (image !== null) {
+          const index = Number(image)
+          if (!Number.isSafeInteger(index) || index < 1 || index > original.images.length)
+            return fail(400, 'TOOL_HISTORY_ARGUMENTS')
+          const picture = outputs.image(original, index)
+          res.writeHead(200, { ...headers, 'Content-Type': picture.mimeType })
+          return res.end(Buffer.from(picture.data, 'base64'))
+        }
+        res.writeHead(200, { ...headers, 'Content-Type': 'text/plain; charset=utf-8' })
+        if (original.inline) return res.end(record.text)
+        function* chunks() {
+          let offset = 0
+          while (offset < original.length) {
+            let part = outputs!.text(original, offset, 32_768)
+            if (offset + part.length < original.length && /[\uD800-\uDBFF]$/u.test(part))
+              part = part.slice(0, -1)
+            offset += part.length
+            yield part
+          }
+        }
+        await pipeline(Readable.from(chunks()), res)
+        return
+      }
       if (method === 'GET' && files) {
         const scope = runtime.fileScope(files[1])
         if (!scope) return fail(404, 'SESSION_NOT_FOUND')

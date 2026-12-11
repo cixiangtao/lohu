@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { basename } from 'node:path'
 import { journal } from './feed.ts'
+import { openToolOutputs } from './tool-outputs.ts'
 import { interruptedWork } from './work-checkpoint.ts'
 import { createManagedWorkspace, discardManagedWorkspace } from './managed-workspace.ts'
 import type { Context } from 'cordis'
@@ -11,6 +12,7 @@ import {
   type AgentEvent,
   type Profile,
   type Run,
+  type OutputPayload,
   type SessionStore,
 } from '../contracts.ts'
 import {
@@ -173,6 +175,7 @@ export const sqliteSessions = {
       throw error
     }
     const feed = journal(db)
+    const outputs = openToolOutputs(db)
     const findWorkspace = db.prepare('SELECT id, directory, parent_id FROM workspaces WHERE id=?')
     function getWorkspace(id: string) {
       const row = findWorkspace.get(id)
@@ -202,10 +205,11 @@ export const sqliteSessions = {
       ON CONFLICT(session) WHERE status = 'running' DO NOTHING
     `)
     const updateStatus = db.prepare('UPDATE runs SET status = ? WHERE id = ?')
-    function append(id: string, event: AgentEvent, expectedOwner?: number) {
+    function append(id: string, event: AgentEvent, payload?: OutputPayload, expectedOwner?: number) {
       db.exec('BEGIN IMMEDIATE')
       try {
         const inserted = eventInsert.run(JSON.stringify(event), id, expectedOwner ?? null)
+        if (inserted.changes && payload) outputs.save(payload)
         const status = runStatusForEvent(event.kind)
         if (inserted.changes && status) updateStatus.run(status, id)
         db.exec('COMMIT')
@@ -232,6 +236,7 @@ export const sqliteSessions = {
         append(
           id,
           canResume ? interruptedWork(events) : runNotice('error', { code: 'RUN_INTERRUPTED' }),
+          undefined,
           processId,
         )
       }
@@ -267,6 +272,7 @@ export const sqliteSessions = {
     const loadReview = db.prepare('SELECT snapshot FROM review_baselines WHERE run=?')
     const saveReview = db.prepare('INSERT OR IGNORE INTO review_baselines(run,snapshot) VALUES(?,?)')
     const store: SessionStore = {
+      outputs,
       reviewBaselines: {
         get(run) {
           const row = loadReview.get(run)

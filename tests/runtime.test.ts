@@ -1084,7 +1084,11 @@ test('上下文预览与请求共用预算，保留最近的完整轮次和在�
   assert.ok(result?.role === 'tool' && result.id === call.id)
   assert.match(result.text, /^FIRST[\s\S]+Tool output clipped by Lohu[\s\S]+LAST$/)
   assert.ok(result.text.length <= 4_000)
-  assert.equal(run.events.find(({ kind }) => kind === 'result')?.text, toolText)
+  const archived = run.events.find((e) => e.kind === 'result')
+  const original = archived?.kind === 'result' ? archived.output : undefined
+  assert.ok(original)
+  assert.equal(runtime.sessions.outputs?.text(original, 0, original.length), toolText)
+  assert.ok(result.text.includes(original.id))
 
   await runtime.start(sessionId, 'x'.repeat(9_000), 'fixture').done
   assert.equal(inputs.length, 2)

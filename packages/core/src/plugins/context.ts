@@ -1,4 +1,9 @@
-import { type ContextAnalysis, type ContextBudget, type MessageReference } from '@lohu/protocol'
+import {
+  type ContextAnalysis,
+  type ContextBudget,
+  type MessageReference,
+  type ToolOutputReference,
+} from '@lohu/protocol'
 import type { Message, ModelContextInput, ModelService } from '../contracts.ts'
 
 const maxInputTokens = 96_000
@@ -55,15 +60,38 @@ export function excerpt(text: string, limit: number, separator: string) {
   )
 }
 
+/** The locator stays in the middle when the request planner shortens the excerpt again. */
+export function outputHint(ref: ToolOutputReference) {
+  const locator = JSON.stringify({ run_id: ref.runId, ref: ref.id })
+  return (
+    '\n[Original tool output: read_history ' +
+    locator +
+    '; offset/length for text' +
+    (ref.images.length ? ', image 1–' + ref.images.length + ' for original images' : '') +
+    '. Use search_history to locate text.]\n'
+  )
+}
+
 function limitToolResults(messages: readonly Message[], limit: number, canLookUp: boolean) {
   let clipped = 0
   const separator = canLookUp
     ? '\n\n[Tool output clipped by Lohu. Search this call ID with search_history to read the missing text.]\n\n'
     : '\n\n[Tool output clipped by Lohu]\n\n'
   const bounded = messages.map((message) => {
-    if (message.role !== 'tool' || message.text.length <= limit) return message
+    if (message.role !== 'tool') return message
+    if (message.text.length <= limit) {
+      if (message.output && message.output.length > message.text.length) clipped++
+      return message
+    }
     clipped++
-    return { ...message, text: excerpt(message.text, limit, separator) }
+    return {
+      ...message,
+      text: excerpt(
+        message.text,
+        Math.max(limit, message.output ? outputHint(message.output).length + 80 : 0),
+        message.output ? '\n[Tool output clipped by Lohu]' + outputHint(message.output) : separator,
+      ),
+    }
   })
   return { messages: bounded, clipped }
 }

@@ -9,6 +9,7 @@ import {
   type ModelUsage,
   type Run,
   type ToolRequest,
+  type ToolOutputReference,
   type ToolSummary,
 } from '@lohu/protocol'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
@@ -20,12 +21,18 @@ export function ToolCallDetails({
   call,
   result,
   failed = false,
+  output,
 }: {
   call: ToolRequest
   result?: string
   failed?: boolean
+  output?: ToolOutputReference
 }) {
   const { t } = useLocale()
+  const original =
+    output &&
+    !output.inline &&
+    '/api/sessions/' + output.sessionId + '/runs/' + output.runId + '/outputs/' + output.id
   let args = call.args
   let subject: string | undefined
   try {
@@ -64,6 +71,18 @@ export function ToolCallDetails({
         <pre>{args}</pre>
         <b>{t('toolResult')}</b>
         <pre>{result ?? t('waitingForTool')}</pre>
+        {output && original && (
+          <div className="ha-file-actions">
+            <a href={original} target="_blank" rel="noopener noreferrer">
+              {t('toolOriginal')}
+            </a>
+            {output.images.map((_, i) => (
+              <a key={i} href={original + '?image=' + (i + 1)} target="_blank" rel="noopener noreferrer">
+                {t('toolOriginalImage', { index: i + 1 })}
+              </a>
+            ))}
+          </div>
+        )}
       </CollapsibleContent>
     </Collapsible>
   )
@@ -204,6 +223,7 @@ export function RunTimeline({ run }: { run?: Run }) {
                   <ToolCallDetails
                     call={call}
                     result={result?.kind === 'result' ? eventText(result, locale) : undefined}
+                    output={result?.kind === 'result' ? result.output : undefined}
                     failed={result?.kind === 'result' && result.failed}
                   />
                 </li>

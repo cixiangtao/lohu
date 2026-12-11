@@ -174,6 +174,7 @@ export function createModelLoop(
       historyLookup,
       signal,
       contextInstructions,
+      prepareResult,
       authorize,
       planPending,
       followUps = [],
@@ -204,14 +205,19 @@ export function createModelLoop(
               event: { kind: 'result', id: call.id, text: messageText(notice), notice, failed: true },
             }
           } else execution = yield* execute(tools, call, signal, authorize, executionBudget, revised)
-          const { event, images } = execution
-          if (executionBudget) completed.push({ call, event, images })
+          const { images } = execution
+          if (executionBudget) completed.push({ call, ...execution })
+          const event =
+            call.name === 'read_history'
+              ? execution.event
+              : (prepareResult?.(execution.event, images) ?? execution.event)
           collectArtifactPaths(artifacts, event)
           active.push({
             role: 'tool',
             id: call.id,
             text: event.text,
             failed: event.failed,
+            ...(event.output && { output: event.output }),
             ...(images?.length && { images }),
           })
           if (images?.length) retainToolImages(active)

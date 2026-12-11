@@ -257,7 +257,7 @@ function FileRevisionView({ revision }: { revision: FileRevision }) {
       ) : (
         content
       )}
-      {revision.call && <ToolCallDetails call={revision.call} result={text} />}
+      {revision.call && <ToolCallDetails call={revision.call} result={text} output={revision.event.output} />}
     </div>
   )
 }

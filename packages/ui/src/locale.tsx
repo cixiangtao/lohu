@@ -338,6 +338,8 @@ const copy = {
   ],
   fileDownloadHint: ['可下载原件查看此文件。', 'Download the original to view this file.'],
   openOriginal: ['打开原件', 'Open original'],
+  toolOriginal: ['查看完整输出', 'Open full output'],
+  toolOriginalImage: ['查看原图 {index}', 'Open image {index}'],
   downloadOriginal: ['下载原件', 'Download original'],
   downloadNamedFile: ['下载 {name}', 'Download {name}'],
   roundUnchanged: ['本轮工作区无改动', 'No workspace changes this round'],
