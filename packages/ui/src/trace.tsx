@@ -259,8 +259,8 @@ export function Inspector({
     >
       <TabsList className="ha-tabs" aria-label={t('detailsView')} activateOnFocus>
         <TabsTrigger value="trace">{t('trace')}</TabsTrigger>
-        {files && <TabsTrigger value="files">{t('workspaceFiles')}</TabsTrigger>}
         <TabsTrigger value="tools">{t('availableTools')}</TabsTrigger>
+        {files && <TabsTrigger value="files">{t('workspaceFiles')}</TabsTrigger>}
       </TabsList>
       <TabsContent value="trace">
         <RunTimeline key={run?.id} run={run} />
