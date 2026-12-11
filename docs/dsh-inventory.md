@@ -1,6 +1,6 @@
 # dsh 上游能力核对索引
 
-[打开 Lohu 功能 TODO](dsh-parity.md)
+[当前关键功能 TODO](dsh-parity.md) · [完整 dsh 对标清单](dsh-parity.md#parity)
 
 按 dsh 的包、工具名或子系统可查到对应的 Lohu 待办。升级时沿同一组上游目录查找新增能力。依据是 2026-12-11 核对的官方源码 `0.2.3-alpha.4`，提交 `da0d984`。表中编号可直接跳到验收条件。[固定源码快照](https://github.com/deepseek-ai/deepseek-harness/tree/da0d9842537f4ce472691d53ad9467eaa5a0b0a8)
 
