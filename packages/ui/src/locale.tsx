@@ -326,6 +326,24 @@ const copy = {
   availableWorkspaces: ['可选工作区', 'Available workspaces'],
   chooseFolder: ['选择文件夹…', 'Choose folder…'],
   waitingForFolder: ['正在等待系统文件夹选择…', 'Waiting for the system folder picker…'],
+  compactScope: [
+    '已压缩第 {from} 至 {through} 轮中的 {count} 轮对话',
+    'Compacted {count} conversation turns from rounds {from}–{through}',
+  ],
+  compactUsage: [
+    '历史用量估算从 {before} 降至 {after}，节省 {saved}。',
+    'Estimated history usage fell from {before} to {after}, saving {saved}.',
+  ],
+  compactRetained: [
+    '保留最近 {count} 轮完整上下文。可从会话记录回查原文。',
+    'Kept {count} recent turns in full. Original messages remain in the session.',
+  ],
+  compactAction: ['压缩历史', 'Compact history'],
+  compactEmpty: ['当前没有可进一步压缩的历史。', 'There is no history to compact further.'],
+  compactBusy: [
+    '本轮正在执行或已暂停，结束后可压缩历史。',
+    'This round is running or paused. Compact history after it ends.',
+  ],
   contextEstimate: ['下次请求预计输入', 'Estimated next input'],
   contextPreviousEstimate: ['上次估算（更新中）', 'Last estimate (updating)'],
   contextInputLimit: ['Lohu 单次输入上限', 'Lohu limit per request'],

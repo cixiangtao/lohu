@@ -13,7 +13,7 @@ import {
 } from '@lohu/protocol'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs.js'
-import { ContextBudgetDetails } from './context-preview.js'
+import { CompactSummary, ContextBudgetDetails } from './context-preview.js'
 import { TokenCount } from './token-count.js'
 
 export function ToolCallDetails({
@@ -133,6 +133,12 @@ export function RunTimeline({ run }: { run?: Run }) {
             e.kind === 'tool-started'
           )
             return null
+          if (e.kind === 'manual-compact')
+            return (
+              <li key={i}>
+                <CompactSummary record={e.record} />
+              </li>
+            )
           if (e.kind === 'workspace-changes')
             return (
               <li key={i}>

@@ -1,7 +1,7 @@
 import { useLocale } from './locale.js'
 import { useState } from 'react'
 import { ChartNoAxesColumnIncreasing, ChevronDown } from 'lucide-react'
-import type { ContextAnalysis, ContextBudget } from '@lohu/protocol'
+import type { CompactRecord, ContextAnalysis, ContextBudget } from '@lohu/protocol'
 import { Button, Popover } from './primitives.js'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
 import { TokenCount } from './token-count.js'
@@ -107,8 +107,39 @@ export function ContextBudgetDetails({
   )
 }
 
+export function CompactSummary({ record }: { record: CompactRecord }) {
+  const { t, formatTokens } = useLocale()
+  return (
+    <div className="ha-compact-report">
+      <strong>
+        {t('compactScope', { from: record.fromRound, through: record.throughRound, count: record.turns })}
+      </strong>
+      <p>
+        {t('compactUsage', {
+          before: formatTokens(record.beforeTokens, 'compact'),
+          after: formatTokens(record.afterTokens, 'compact'),
+          saved: formatTokens(record.beforeTokens - record.afterTokens, 'compact'),
+        })}
+      </p>
+      <p>{t('compactRetained', { count: record.retainedTurns })}</p>
+    </div>
+  )
+}
+
 /** Shows a local estimate for the next request and its input breakdown. */
-export function ContextPreview({ state, onRetry }: { state: ContextPreviewState; onRetry?: () => void }) {
+export function ContextPreview({
+  state,
+  onRetry,
+  onCompact,
+  compacting,
+  record,
+}: {
+  state: ContextPreviewState
+  onRetry?: () => void
+  onCompact?: () => void
+  compacting?: boolean
+  record?: CompactRecord
+}) {
   const { locale, t } = useLocale()
   const formatPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
   const [open, setOpen] = useState(false)
@@ -223,6 +254,12 @@ export function ContextPreview({ state, onRetry }: { state: ContextPreviewState;
               </Button>
             )}
           </>
+        )}
+        {record && <CompactSummary record={record} />}
+        {onCompact && (
+          <Button type="button" size="sm" variant="outline" disabled={compacting} onClick={onCompact}>
+            {t('compactAction')}
+          </Button>
         )}
       </div>
     </Popover>

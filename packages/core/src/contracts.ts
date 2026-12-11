@@ -1,3 +1,4 @@
+import { latestManualCompact } from '@lohu/protocol'
 import type {
   Profile,
   ToolRequest,
@@ -197,7 +198,7 @@ export interface SessionStore {
     session: string,
     run: string,
     cursor: number,
-    event: Extract<AgentEvent, { kind: 'workflow' }>,
+    event: Extract<AgentEvent, { kind: 'workflow' | 'manual-compact' }>,
   ): boolean
   reviewBaselines?: { get(run: string): string | undefined; save(run: string, snapshot: string): void }
   workspaces?: WorkspaceStore
@@ -259,10 +260,22 @@ export function service<K extends keyof Services>(ctx: Context, key: K): Service
   return value
 }
 
+export function compactMessages(summary: string): Message[] {
+  return [
+    {
+      role: 'user',
+      text: 'Recall the earlier conversation. Exact messages and tool results remain in search_history and read_history.',
+    },
+    { role: 'assistant', text: summary },
+  ]
+}
+
 /** Only completed turns are replayed, so interrupted tool batches never reach the model. */
 export function transcript(runs: Run[]): Message[] {
-  const messages: Message[] = []
-  for (const run of runs.filter((run) => run.status === 'answer')) {
+  const compact = latestManualCompact(runs)
+  const through = compact ? runs.findIndex((r) => r.id === compact.throughRunId) : -1
+  const messages: Message[] = compact && through >= 0 ? compactMessages(compact.summary) : []
+  for (const run of runs.slice(through + 1).filter((run) => run.status === 'answer')) {
     messages.push({ role: 'user', text: effectivePrompt(run) })
     const progress = run.events.findLast((event) => event.kind === 'work-summary')
     if (progress) messages.push(savedWorkProgress(progress.summary))

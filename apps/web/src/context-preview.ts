@@ -15,12 +15,14 @@ export function useContextPreview({
   beforeRunId,
   enabled,
   lastCompletedRun,
+  compactedThrough,
   extensionsRevision,
   writableDirectories,
 }: Omit<ContextPreviewRequest, 'model'> & {
   model: string | null
   enabled: boolean
   lastCompletedRun?: string
+  compactedThrough?: string
   extensionsRevision?: number
 }) {
   const [attempt, setAttempt] = useState(0)
@@ -33,6 +35,7 @@ export function useContextPreview({
     workspaceId,
     beforeRunId,
     lastCompletedRun,
+    compactedThrough,
     extensionsRevision,
     writableDirectories,
     attempt,

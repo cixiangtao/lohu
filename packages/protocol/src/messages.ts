@@ -35,6 +35,11 @@ const messages = {
     '此问题或计划的状态已更新，请检查当前记录。',
     'This question or plan has changed. Check the current task.',
   ],
+  COMPACT_UNAVAILABLE: [
+    '当前会话存储不支持手动压缩。',
+    'This session store does not support manual compaction.',
+  ],
+  COMPACT_STALE: ['会话刚刚发生变化，请重新压缩。', 'The session changed. Retry compaction.'],
   WORK_FLOW_INVALID: ['任务问题、计划或步骤的格式无效。', 'Invalid question, plan, or task steps.'],
   WORK_READ_ONLY: ['此任务的文件权限为只读。', 'This task has read-only filesystem access.'],
   SANDBOX_UNAVAILABLE: [

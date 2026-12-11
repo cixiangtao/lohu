@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type {
   AgentPluginSummary,
   Change,
+  CompactResult,
   ChatEditRequest,
   ComputerAccess,
   DirectWorkRequest,
@@ -27,6 +28,7 @@ import type {
 import {
   attachmentPrompt,
   attachmentPromptTitle,
+  latestManualCompact,
   isReasoningEffort,
   modelReference,
   newCustomProvider,
@@ -247,6 +249,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       : (boundWorkspace?.name ?? info?.workspace)
     : undefined
   const [registeringWorkspace, setRegisteringWorkspace] = useState(false)
+  const [compactNotice, setCompactNotice] = useState<'empty' | 'busy'>()
+  const [compacting, setCompacting] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [attaching, setAttaching] = useState(false)
   const [edit, setEdit] = useState<{ runId: string; text: string }>()
@@ -285,6 +289,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     if (!to.id) recent.current[to.mode] = null
     setRoute(to)
     setSession(undefined)
+    setCompactNotice(undefined)
     setEdit(undefined)
     editAttempt.current = undefined
     select(undefined)
@@ -369,7 +374,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const running = session?.runs.find((r) => r.status === 'running')
   const work = session?.work
   const inWorkTask = mode === 'work' && id !== null
+  const compactRecord = latestManualCompact(session?.runs ?? [])
   const context = useContextPreview({
+    compactedThrough: compactRecord?.throughRunId,
     mode,
     model,
     prompt: (edit?.text ?? draft).trim(),
@@ -473,7 +480,31 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     composerInput.current?.focus()
   }
   const followUpAttempt = useRef<{ key: string; messageId: string } | undefined>(undefined)
+  async function compact(command = false) {
+    if (inFlight.current) return
+    const origin = active.current
+    inFlight.current = true
+    setCompacting(true)
+    setError(undefined)
+    try {
+      const result: CompactResult = id
+        ? await api('sessions/' + id + '/compact', { model })
+        : { status: 'empty' }
+      if (active.current !== origin) return
+      setCompactNotice(result.status === 'compacted' ? undefined : result.status)
+      if (command && result.status !== 'busy')
+        setDrafts((previous) =>
+          previous[draftKey]?.trim() === '/compact' ? { ...previous, [draftKey]: '' } : previous,
+        )
+    } catch (e) {
+      if (active.current === origin) setError(e)
+    } finally {
+      inFlight.current = false
+      setCompacting(false)
+    }
+  }
   async function sendFollowUp(text: string) {
+    if (text === '/compact') return compact(true)
     if (!running || inFlight.current) return
     const origin = active.current
     const key = JSON.stringify([running.id, text])
@@ -617,7 +648,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     [id],
   )
   const current = session?.runs.find((r) => r.id === selected) ?? session?.runs.at(-1)
-  const blocked = attaching || !info || Boolean(sending) || registeringWorkspace || Boolean(id && !session)
+  const blocked =
+    compacting || attaching || !info || Boolean(sending) || registeringWorkspace || Boolean(id && !session)
   const empty = !id || session?.runs.length === 0
   const home = !id
   function changeTheme(next: 'light' | 'dark') {
@@ -722,6 +754,11 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         {(error !== undefined || streamError) && (
           <Alert>{error === undefined ? t('streamReconnecting') : errorText(error)}</Alert>
         )}
+        {compactNotice && (
+          <output className="ha-compact-feedback">
+            {t(compactNotice === 'busy' ? 'compactBusy' : 'compactEmpty')}
+          </output>
+        )}
         <ConversationPane
           intro={
             empty ? <ConversationStart mode={mode} workspace={home ? undefined : workspaceName} /> : undefined
@@ -771,6 +808,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               value={edit?.text ?? draft}
               placeholder={inWorkTask ? t('workFollowUp') : mode === 'work' ? t('workPrompt') : undefined}
               onChange={(text) => {
+                setCompactNotice(undefined)
                 if (edit) setEdit({ ...edit, text })
                 else setDraft(text)
               }}
@@ -834,7 +872,15 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   />
                 )
               }
-              contextControl={<ContextPreview state={context.state} onRetry={context.retry} />}
+              contextControl={
+                <ContextPreview
+                  state={context.state}
+                  onRetry={context.retry}
+                  onCompact={edit ? undefined : () => void compact()}
+                  compacting={compacting}
+                  record={compactRecord}
+                />
+              }
               leadingControl={
                 <ModelPicker
                   value={model}
@@ -859,7 +905,13 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               }
               onFollowUp={running?.profile === 'model' ? (text) => void sendFollowUp(text) : undefined}
               running={!!running}
-              onSend={(text) => void (mode === 'work' && !id ? sendWork({ prompt: text }) : send(text))}
+              onSend={(text) =>
+                void (!edit && text === '/compact'
+                  ? compact(true)
+                  : mode === 'work' && !id
+                    ? sendWork({ prompt: text })
+                    : send(text))
+              }
               onCancel={stopRun}
             />
           }

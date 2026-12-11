@@ -104,6 +104,7 @@ export interface ModelOutputDelta {
 
 /** Tool request batches keep the exact pairing needed to reconstruct model history. */
 export type AgentEvent = (
+  | { kind: 'manual-compact'; text: string; record: CompactRecord }
   | { kind: 'workspace-changes'; text: string; changes: WorkspaceChange[]; unavailable?: boolean }
   | { kind: 'workflow'; text: string; update: WorkUpdate }
   | { kind: 'follow-up'; messageId: string; text: string }
@@ -422,6 +423,23 @@ export function isModelId(value: unknown): value is string {
   return parseModelReference(value) !== undefined
 }
 
+export interface CompactRecord {
+  throughRunId: string
+  fromRound: number
+  throughRound: number
+  turns: number
+  retainedTurns: number
+  beforeTokens: number
+  afterTokens: number
+  summary: string
+}
+export type CompactResult = { status: 'compacted'; record: CompactRecord } | { status: 'empty' | 'busy' }
+export function latestManualCompact(runs: readonly Run[]) {
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const event = runs[i].events.findLast((e) => e.kind === 'manual-compact')
+    if (event) return event.record
+  }
+}
 export interface WorkspaceChange {
   path: string
   status: 'added' | 'deleted' | 'modified'

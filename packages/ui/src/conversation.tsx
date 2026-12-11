@@ -1,3 +1,4 @@
+import { CompactSummary } from './context-preview.js'
 import { RoundChanges } from './file-changes.js'
 import { copyFor, useLocale } from './locale.js'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
@@ -439,8 +440,10 @@ export function MessageList({
           (event) =>
             event.kind !== 'work-permissions' &&
             event.kind !== 'workflow' &&
-            event.kind !== 'workspace-changes',
+            event.kind !== 'workspace-changes' &&
+            event.kind !== 'manual-compact',
         )
+        const compact = run.events.findLast((e) => e.kind === 'manual-compact')
         const review = run.events.findLast((event) => event.kind === 'workspace-changes')
         const reply = end ? eventText(end, locale) : t('processing')
         const { activity, draft, activeActivity } = modelOutput(run.events)
@@ -573,6 +576,7 @@ export function MessageList({
                   <CopyMessage text={copyableAnswer} label={t('copyReply')} />
                 </div>
               )}
+              {compact && <CompactSummary record={compact.record} />}
               {review && <RoundChanges review={review} />}
               {run.id === last?.id && afterLast}
             </div>

@@ -1,6 +1,13 @@
 import { openWorkspaceFile } from './workspace-files.ts'
 import { realpath } from 'node:fs/promises'
-import { messageText, LocalizedError, workArtifacts, workBrief, type WorkPermissions } from '@lohu/protocol'
+import {
+  latestManualCompact,
+  messageText,
+  LocalizedError,
+  workArtifacts,
+  workBrief,
+  type WorkPermissions,
+} from '@lohu/protocol'
 import type { AgentEvent, LoopService, ModelSelection, Run, ToolService } from '../contracts.ts'
 import { runNotice, transcript } from '../contracts.ts'
 import { prepareContext } from './context.ts'
@@ -131,7 +138,9 @@ async function* prepareBrief(
     '用户选定的交接轮次为 ' + source.at(-1)!.id + '，原始提问位于事件 0。',
   ].join('\n')
   const { budget } = prepareContext(summarizer.service, { history, prompt, tools: [] })
-  const lookup = Boolean(budget.summarizedTurns || budget.omittedTurns || budget.clippedToolResults)
+  const lookup = Boolean(
+    latestManualCompact(source) || budget.summarizedTurns || budget.omittedTurns || budget.clippedToolResults,
+  )
   const tools = createHistoryTools(() => ({ current: [], source }))
   if (!lookup) tools.catalog = []
   const loop = createModelLoop(summarizer, tools, { executionBudget, handoff: true })

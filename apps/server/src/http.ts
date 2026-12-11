@@ -550,6 +550,14 @@ export function webServer(
         )
       const approval = /^\/api\/sessions\/([a-f0-9-]{36})\/approvals\/([a-f0-9-]{36})$/.exec(path)
       const taskPermissions = /^\/api\/sessions\/([a-f0-9-]{36})\/work-permissions$/.exec(path)
+      const compact = /^\/api\/sessions\/([a-f0-9-]{36})\/compact$/.exec(path)
+      if (method === 'POST' && compact) {
+        if (!runtime.sessions.get(compact[1])) return fail(404, 'SESSION_NOT_FOUND')
+        const value = await readJson(req, true).catch(() => undefined)
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return fail(400, 'INVALID_RUN')
+        const { model } = modelFrom(value as Record<string, unknown>)
+        return send(res, 200, runtime.compact(compact[1], model))
+      }
       const workItem = /^\/api\/sessions\/([a-f0-9-]{36})\/workflow\/([a-f0-9-]{36})$/.exec(path)
       if (method === 'POST' && workItem) {
         const input = await readJson(req)

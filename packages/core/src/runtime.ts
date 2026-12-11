@@ -4,6 +4,7 @@ import { Context, type Component } from 'cordis'
 import { LocalizedError, runStatusForEvent } from '@lohu/protocol'
 import type {
   ChatEditRequest,
+  CompactResult,
   ContextPreviewRequest,
   ComputerAccess,
   DirectWorkRequest,
@@ -49,6 +50,7 @@ import { createToolApprovals, type ComputerAccessStore } from './approvals.ts'
 import { openManagedWorkspaceRoot } from './plugins/managed-workspace.ts'
 import { resolveWorkPermissions } from './work-permissions.ts'
 import { captureWorktree, reviewWorktree } from './plugins/git-review.ts'
+import { compactHistory } from './plugins/manual-compact.ts'
 import { createWorkFlow } from './plugins/workflow.ts'
 import type { WorkDecision } from '@lohu/protocol'
 
@@ -577,6 +579,19 @@ export async function createRuntime(config: RuntimeConfig) {
       const { session, workspace } = resolveScope(scope)
       const { tools } = await capabilities(toolScope(scope.mode, workspace, undefined, session?.id))
       return describe(tools)
+    },
+    compact(id: string, model?: string | null): CompactResult {
+      const session = sessions.get(id)
+      if (!session) throw new SessionBusy({ code: 'SESSION_NOT_FOUND' })
+      if (session.runs.some((r) => r.status === 'running' || r.status === 'paused')) return { status: 'busy' }
+      if (!sessions.annotate) throw new SessionBusy({ code: 'COMPACT_UNAVAILABLE' })
+      const provider = model === null ? undefined : selectModel(model)?.service
+      const record = compactHistory(session.runs, provider?.analyzeContext?.bind(provider))
+      if (!record) return { status: 'empty' }
+      const last = session.runs.at(-1)!
+      if (!sessions.annotate(id, last.id, session.cursor, { kind: 'manual-compact', record, text: '' }))
+        throw new SessionBusy({ code: 'COMPACT_STALE' })
+      return { status: 'compacted', record }
     },
     async analyzeContext({ model, prompt, beforeRunId, ...scope }: ContextPreviewRequest) {
       const service = selectModel(model)?.service
