@@ -2842,3 +2842,49 @@ test.concurrent('手机从同工作区的正文命中核对原文，打开对应
   expect(forbidden.status()).toBe(400)
   expect(await forbidden.json()).toMatchObject({ code: 'TOOL_HISTORY_NOT_FOUND' })
 })
+
+test.concurrent('刷新后分别恢复会话与新建页草稿，保留附件和发送期间新输入的文字', async ({ page }) => {
+  const create = async () =>
+    (await (await page.request.post('/api/sessions', { data: {} })).json()).id as string
+  const first = await create(),
+    second = await create()
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  await page.goto('/?session=' + first)
+  await input.fill('第一份草稿')
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'draft.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') })
+  await expect(page.getByText('draft.txt', { exact: true })).toBeVisible()
+  await page.goto('/?session=' + second)
+  await expect(input).toBeEmpty()
+  await input.fill('第二份草稿')
+  await page.reload()
+  await expect(input).toHaveValue('第二份草稿')
+  await page.goto('/?session=' + first)
+  await expect(input).toHaveValue('第一份草稿')
+  await expect(page.getByText('draft.txt', { exact: true })).toBeVisible()
+  const gate = new EventEmitter()
+  const release = once(gate, 'release')
+  const submitted = once(gate, 'submitted')
+  await page.route('**/api/sessions/' + first + '/runs', async (route) => {
+    gate.emit('submitted')
+    await release
+    await route.continue()
+  })
+  await input.press('Enter')
+  await submitted
+  await input.fill('发送期间写下的新想法')
+  gate.emit('release')
+  await expect(page.locator('.ha-question')).toContainText('第一份草稿')
+  await page.reload()
+  await expect(input).toHaveValue('发送期间写下的新想法')
+  await page.goto('/')
+  await input.fill('新 Chat 草稿')
+  await page.goto('/?mode=work')
+  await expect(input).toBeEmpty()
+  await input.fill('新 Work 草稿')
+  await page.reload()
+  await expect(input).toHaveValue('新 Work 草稿')
+  await page.goto('/')
+  await expect(input).toHaveValue('新 Chat 草稿')
+})

@@ -79,6 +79,7 @@ import { Schedules } from './schedules'
 import { ProjectHistoryPanel } from './project-history'
 import { api, applyChange, loadAttachmentPreview } from './api'
 import { useContextPreview } from './context-preview'
+import { useStoredDraft } from './drafts'
 import { loadLocale, saveLocale, setDocumentLocale } from './locale'
 
 // These keys belong to existing workbench profiles.
@@ -231,7 +232,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const { id } = route
   const [session, setSession] = useState<Session>()
   const mode = session ? sessionMode(session) : route.mode
-  const [draftWorkspaces, setDraftWorkspaces] = useState<Partial<Record<Mode, string>>>({})
+  const [workspacePreference, setDraftWorkspace] = useStoredDraft('lohu.draftWorkspace.' + mode)
   const [draftPermissions, setDraftPermissions] = useState<WorkPermissions>()
   const [goalEnabled, setGoalEnabled] = useState(false)
   const [recoverGoal, setRecoverGoal] = useState(false)
@@ -241,7 +242,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         access: info?.workAccess ?? (info?.computerAccess === 'full' ? 'desktop' : 'ask'),
         writableDirectories: [],
       })
-  const selectedWorkspaceId = draftWorkspaces[mode]
+  const selectedWorkspaceId = workspacePreference || undefined
   const draftWorkspaceId = selectedWorkspaceId ?? info?.defaultWorkspaceId
   const recordWorkspaceId = session?.workspaceId ?? items.find((item) => item.id === id)?.workspaceId
   const boundWorkspace = session?.workspace ?? info?.workspaces?.find(({ id }) => id === recordWorkspaceId)
@@ -261,12 +262,11 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const [registeringWorkspace, setRegisteringWorkspace] = useState(false)
   const [compactNotice, setCompactNotice] = useState<{ status: 'empty' | 'busy'; command: boolean }>()
   const [compacting, setCompacting] = useState(false)
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [attaching, setAttaching] = useState(false)
   const [edit, setEdit] = useState<{ runId: string; text: string }>()
-  const draftKey = id ?? mode
-  const draft = drafts[draftKey] ?? ''
-  const setDraft = (value: string) => setDrafts((previous) => ({ ...previous, [draftKey]: value }))
+  const draftKey = id ?? 'home.' + mode
+  const [draft, setDraft] = useStoredDraft('lohu.draft.' + draftKey)
+  const clearSentDraft = (text: string) => setDraft((current) => (current.trim() === text ? '' : current))
   const [selected, select] = useState<string>()
   const [navOpen, setNav] = useState(false),
     [detailOpen, setDetail] = useState(false)
@@ -411,10 +411,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const last = session?.runs.at(-1)
   const paused = inWorkTask && last?.status === 'paused' ? last : undefined
   function selectWorkspace(id: string) {
-    setDraftWorkspaces((previous) => ({
-      ...previous,
-      [mode]: id === info?.defaultWorkspaceId ? undefined : id,
-    }))
+    setDraftWorkspace(id === info?.defaultWorkspaceId ? '' : id)
   }
   async function pickWorkspace(signal: AbortSignal) {
     if (inFlight.current) throw new LocalizedError({ code: 'WORKSPACE_OPERATION_PENDING' })
@@ -450,7 +447,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         setEdit((previous) =>
           previous?.runId === edit.runId ? { ...previous, text: add(previous.text) } : previous,
         )
-      else setDrafts((previous) => ({ ...previous, [draftKey]: add(previous[draftKey] ?? '') }))
+      else setDraft(add)
     }
     try {
       if (typeof input === 'string') {
@@ -509,10 +506,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         : { status: 'empty' }
       if (active.current !== origin) return
       setCompactNotice(result.status === 'compacted' ? undefined : { status: result.status, command })
-      if (command && result.status !== 'busy')
-        setDrafts((previous) =>
-          previous[draftKey]?.trim() === '/compact' ? { ...previous, [draftKey]: '' } : previous,
-        )
+      if (command && result.status !== 'busy') clearSentDraft('/compact')
     } catch (e) {
       if (active.current === origin) setError(e)
     } finally {
@@ -534,9 +528,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     try {
       await api('sessions/' + id + '/runs/' + running.id + '/follow-up', { messageId, prompt: text })
       followUpAttempt.current = undefined
-      setDrafts((previous) =>
-        previous[draftKey]?.trim() === text ? { ...previous, [draftKey]: '' } : previous,
-      )
+      clearSentDraft(text)
     } catch (e) {
       if (active.current === origin) setError(e)
     } finally {
@@ -573,8 +565,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       if (active.current === origin) {
         if (!origin.id) navigate({ mode: 'chat', id: target })
         select(job.id)
-        setDraft('')
       }
+      clearSentDraft(text)
       await refreshList()
     } catch (e) {
       if (active.current === origin) setError(e)
@@ -613,7 +605,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       const task = await api<{ sessionId: string }>(path, request)
       workAttempt.current = undefined
       if ('prompt' in input) {
-        setDraft('')
+        clearSentDraft(input.prompt)
         setDraftPermissions(undefined)
         setGoalEnabled(false)
         setRecoverGoal(false)
@@ -700,7 +692,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setCustomAccent(next)
   }
   function newSession() {
-    setDraftWorkspaces((previous) => ({ ...previous, [mode]: undefined }))
+    setDraftWorkspace('')
     navigate({ mode, id: null })
     void refreshList()
   }
