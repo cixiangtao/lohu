@@ -5,13 +5,15 @@ import { isIP } from 'node:net'
 import ipaddr from 'ipaddr.js'
 import { load } from 'cheerio/slim'
 import type { ToolService } from '@lohu/core'
+import { LocalizedError } from '@lohu/protocol'
 import { objectOf } from '@lohu/plugin-mcp'
 import { tool } from './tool-definition.ts'
 
 const maxBytes = 2 * 1024 * 1024
 /** Fetches a bounded public page, pinning each connection to its validated DNS answer. */
-export async function fetchPage(address: string, signal?: AbortSignal) {
+export async function fetchPage(address: string, signal?: AbortSignal, approveProxy = false) {
   let url = new URL(address)
+  const approvedOrigin = approveProxy ? url.origin : undefined
   const timeout = AbortSignal.timeout(20_000)
   const abort = signal ? AbortSignal.any([signal, timeout]) : timeout
   for (let hop = 0; hop <= 5; hop++) {
@@ -22,13 +24,17 @@ export async function fetchPage(address: string, signal?: AbortSignal) {
       ? [{ address: hostname, family: isIP(hostname) }]
       : await lookup(hostname, { all: true })
     // A trusted local TUN may resolve HTTPS names into its synthetic benchmark network.
-    const fakeIp = process.env.LOHU_WEB_FAKE_IP === '1' && url.protocol === 'https:' && !isIP(hostname)
+    const synthetic =
+      !isIP(hostname) &&
+      url.protocol === 'https:' &&
+      ips.length > 0 &&
+      ips.every(({ address }) => /^198\.(18|19)\./.test(address))
+    if (synthetic && process.env.LOHU_WEB_FAKE_IP !== '1' && approvedOrigin !== url.origin) {
+      throw new LocalizedError({ code: 'WEB_PROXY_APPROVAL', params: { url: url.href } })
+    }
     if (
-      !ips.length ||
-      ips.some(
-        ({ address }) =>
-          ipaddr.process(address).range() !== 'unicast' && !(fakeIp && /^198\.(18|19)\./.test(address)),
-      )
+      !synthetic &&
+      (!ips.length || ips.some(({ address }) => ipaddr.process(address).range() !== 'unicast'))
     )
       throw new Error('Expected a public internet address')
     const ip = ips[0]!
@@ -90,12 +96,30 @@ export function webTools(search: (query: string, signal?: AbortSignal) => Promis
   return {
     catalog: [
       tool('web_search', 'TOOL_WEB_SEARCH', { query: { type: 'string' } }),
-      tool('web_fetch', 'TOOL_WEB_FETCH', { url: { type: 'string' } }),
+      tool(
+        'web_fetch',
+        'TOOL_WEB_FETCH',
+        {
+          url: { type: 'string' },
+          use_proxy_dns: {
+            type: 'boolean',
+            description:
+              'Set only when requested by a proxy DNS error. Requires approval for this HTTPS origin.',
+          },
+        },
+        ['url'],
+      ),
     ],
+    approval(call) {
+      if (call.name !== 'web_fetch') return
+      const args = objectOf(JSON.parse(call.args))
+      if (args?.use_proxy_dns === true && typeof args.url === 'string')
+        return { kind: 'proxy', url: args.url }
+    },
     async execute(call, signal) {
       const args = objectOf(JSON.parse(call.args))
       if (call.name === 'web_fetch' && typeof args?.url === 'string')
-        return JSON.stringify(await fetchPage(args.url, signal))
+        return JSON.stringify(await fetchPage(args.url, signal, args.use_proxy_dns === true))
       if (
         call.name === 'web_search' &&
         typeof args?.query === 'string' &&

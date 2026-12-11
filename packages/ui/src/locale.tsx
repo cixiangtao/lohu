@@ -34,6 +34,7 @@ const copy = {
   scheduleHistory: ['执行历史', 'Run history'],
   schedulePending: ['待执行', 'Pending'],
   openScheduledWork: ['打开任务', 'Open task'],
+  approvalProxy: ['通过本机代理读取 HTTPS 网页', 'Read HTTPS page through local proxy DNS'],
   approvalSchedule: ['修改定时任务', 'Change scheduled tasks'],
   approvalCommand: ['以本机账号执行命令', 'Run command as local user'],
   approvalCallMcp: ['调用 MCP 工具', 'Call MCP tool'],

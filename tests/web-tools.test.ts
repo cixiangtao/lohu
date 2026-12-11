@@ -43,3 +43,14 @@ test('web fetch rejects local, private and non-HTTP targets', async () => {
   ])
     await expect(fetchPage(url)).rejects.toThrow('Expected a public')
 })
+test('proxy DNS retry identifies its destination for approval and still rejects local addresses', async () => {
+  const web = webTools(async () => ({}))
+  const call = {
+    id: '2',
+    name: 'web_fetch',
+    args: JSON.stringify({ url: 'https://127.0.0.1', use_proxy_dns: true }),
+  }
+  expect(web.approval?.(call)).toEqual({ kind: 'proxy', url: 'https://127.0.0.1' })
+  await expect(web.execute(call)).rejects.toThrow('Expected a public internet address')
+  expect(web.approval?.({ ...call, args: JSON.stringify({ url: 'https://example.com' }) })).toBeUndefined()
+})

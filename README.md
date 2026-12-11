@@ -46,7 +46,7 @@ Chat 和 Work 会在模型生成时逐段呈现 Markdown 正文，并显示模�
 
 配置 OpenAI 后，Chat 和 Work 可使用 `web_search` 查找最新资料，使用 `web_fetch` 核对原文，并在回答中引用来源。搜索使用同一 API Key 单独调用 OpenAI 的 `gpt-5-mini` 和 Web Search，会产生相应 API 用量。执行轨迹保存来源网址、摘要和读取结果。
 
-网页读取支持公开 HTTP(S) 文本和 HTML，最多跟随五次重定向、读取 2 MiB 并返回前 32,000 个字符。使用本地 TUN 代理且 DNS 返回 198.18.0.0/15 模拟地址时，可在启动服务前设置 `LOHU_WEB_FAKE_IP=1`，允许通过该代理读取 HTTPS 域名。
+网页读取支持公开 HTTP(S) 文本和 HTML，最多跟随五次重定向、读取 2 MiB 并返回前 32,000 个字符。使用本地 TUN 代理且 DNS 返回 198.18.0.0/15 模拟地址时，工作台会请求确认通过代理读取指定 HTTPS 站点。信任本机代理时，也可在启动服务前设置 `LOHU_WEB_FAKE_IP=1`。
 
 ### 附件与会话引用
 

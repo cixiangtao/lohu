@@ -20,24 +20,23 @@ export function ToolApprovalCard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
   const { target } = approval
-  const operation =
-    target.kind === 'file'
-      ? t(target.operation === 'create' ? 'approvalCreateFile' : 'approvalEditFile')
-      : target.kind === 'schedule'
-        ? t('approvalSchedule')
-        : target.kind === 'command'
-          ? t('approvalCommand')
-          : t(target.kind === 'computer' ? 'approvalComputerUse' : 'approvalCallMcp')
-  const destination =
-    target.kind === 'file'
-      ? target.path
-      : target.kind === 'computer'
-        ? target.tool
-        : target.kind === 'schedule'
-          ? target.details
-          : target.kind === 'command'
-            ? target.directory + ' · ' + target.command
-            : `${target.server} / ${target.tool}`
+  function describeTarget(): [string, string] {
+    switch (target.kind) {
+      case 'file':
+        return [t(target.operation === 'create' ? 'approvalCreateFile' : 'approvalEditFile'), target.path]
+      case 'schedule':
+        return [t('approvalSchedule'), target.details]
+      case 'command':
+        return [t('approvalCommand'), target.directory + ' · ' + target.command]
+      case 'computer':
+        return [t('approvalComputerUse'), target.tool]
+      case 'mcp':
+        return [t('approvalCallMcp'), target.server + ' / ' + target.tool]
+      case 'proxy':
+        return [t('approvalProxy'), target.url]
+    }
+  }
+  const [operation, destination] = describeTarget()
   async function submit(allow: boolean, always?: boolean) {
     if (busy) return
     setBusy(true)
