@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { createRoot } from 'react-dom/client'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type {
   AgentPluginSummary,
   Change,
@@ -117,15 +116,15 @@ async function testModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal
   await api('model-settings/test', draft, signal)
 }
 
-function App() {
-  const [locale, setLocale] = useState(initialLocale)
+export function App() {
+  const [locale, setLocale] = useState(loadLocale)
+  useLayoutEffect(() => setDocumentLocale(locale), [locale])
   return (
     <LocaleScope locale={locale}>
       <AttachmentPreviewContext.Provider value={loadAttachmentPreview}>
         <Workbench
           onLocaleChange={(next) => {
             saveLocale(next)
-            setDocumentLocale(next)
             setLocale(next)
           }}
         />
@@ -880,6 +879,3 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     </ThemeScope>
   )
 }
-const initialLocale = loadLocale()
-setDocumentLocale(initialLocale)
-createRoot(document.getElementById('root')!).render(<App />)

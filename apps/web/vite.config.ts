@@ -1,11 +1,12 @@
 import { fileURLToPath } from 'node:url'
 import { defineConfig, loadEnv } from 'vite'
 import tailwind from '@tailwindcss/vite'
+import react from '@vitejs/plugin-react'
 const root = fileURLToPath(new URL('../../', import.meta.url))
 export default defineConfig(({ command }) => {
   const port = process.env.PORT || loadEnv('development', root, 'PORT').PORT || '4392'
   return {
-    plugins: [tailwind()],
+    plugins: [react(), tailwind()],
     build: { license: { fileName: 'THIRD_PARTY_WEB.md' } },
     resolve: {
       alias:
