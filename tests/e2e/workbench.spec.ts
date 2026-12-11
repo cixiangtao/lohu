@@ -1788,3 +1788,127 @@ test('自定义主题色支持精确输入和取色，切换预设后仍可恢�
   await expect(hex).toHaveValue('#336699')
   await expect(hex).toBeInViewport({ ratio: 1 })
 })
+
+test('附件、会话引用和定时任务管理可从工作台直接操作', async ({ page, onTestFinished }) => {
+  const { startLohuServer } = await import('../../apps/server/src/start.ts')
+  const root = await mkdtemp(join(tmpdir(), 'lohu-web-capabilities-'))
+  const app = await startLohuServer({
+    port: 0,
+    data: root,
+    assets: join(process.cwd(), 'apps/web/dist'),
+    managedWorkspaceRoot: join(root, 'workspaces'),
+    skillsDirectory: join(root, 'skills'),
+  })
+  onTestFinished(async () => {
+    await app.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const url = 'http://127.0.0.1:' + app.port
+  await page.request.post(url + '/api/model-settings', { data: { apiKey: 'local-fixture' } })
+  const source = (await (await page.request.post(url + '/api/sessions', { data: {} })).json()) as {
+    id: string
+  }
+  await page.request.post(url + '/api/sessions/' + source.id + '/runs', {
+    data: { prompt: '列出目录', model: null },
+  })
+  await page.addInitScript(() => {
+    localStorage.setItem('hala.model', 'gpt-6.2-sol')
+  })
+  await page.goto(url)
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'brief.txt', mimeType: 'text/plain', buffer: Buffer.from('project material') })
+  const composer = page.getByRole('textbox', { name: '任务内容' })
+  await expect(composer).toHaveValue(/brief\.txt.*attachment/)
+  await composer.evaluate((element) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(
+      new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'pasted.png', { type: 'image/png' }),
+    )
+    element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }))
+  })
+  await expect(composer).toHaveValue(/pasted\.png/)
+  await composer.evaluate((element) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File(['dropped notes'], 'dropped.txt', { type: 'text/plain' }))
+    element.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }))
+  })
+  await expect(composer).toHaveValue(/dropped\.txt/)
+  await page.getByRole('combobox', { name: '引用会话' }).selectOption(source.id)
+  await expect(composer).toHaveValue(/列出目录.*attachment/)
+  await page.getByRole('button', { name: '定时任务', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '定时任务' })
+  await dialog.getByLabel('执行要求').fill('生成本周摘要')
+  await dialog.getByRole('button', { name: '创建定时任务' }).click()
+  await expect(dialog.getByText('生成本周摘要', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: '暂停', exact: true }).click()
+  await expect(dialog.getByText('已暂停', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: '恢复', exact: true }).click()
+  await expect(dialog.getByText(/下次执行/)).toBeVisible()
+  await dialog.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(dialog.getByText('生成本周摘要', { exact: true })).toHaveCount(0)
+})
+
+test('Work 审批期间可以追加要求并撤回待执行的文件写入', async ({ page, onTestFinished }) => {
+  const root = await mkdtemp(join(tmpdir(), 'lohu-follow-up-ui-'))
+  const runtime = await createRuntime({
+    profile: 'model',
+    database: ':memory:',
+    directory: root,
+    toolApprovals: true,
+    plugins: {
+      modelProvider: {
+        provide: ['modelProvider'],
+        apply(ctx) {
+          ctx.provide('modelProvider', {
+            current: () => ({
+              name: 'fixture',
+              service: {
+                async decide(messages) {
+                  return messages.some(
+                    (message) => message.role === 'user' && message.text.includes('只需口头总结'),
+                  )
+                    ? { kind: 'answer', text: '已按追加要求完成口头总结。' }
+                    : {
+                        kind: 'tools',
+                        text: '',
+                        calls: [
+                          {
+                            id: 'write',
+                            name: 'create_document',
+                            args: JSON.stringify({ path: 'report.md', content: 'original' }),
+                          },
+                        ],
+                      }
+                },
+              },
+            }),
+          } satisfies ModelProvider)
+        },
+      },
+    },
+  })
+  const server = webServer(runtime, join(process.cwd(), 'apps/web/dist'))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    server.close()
+    server.closeAllConnections()
+    await runtime.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const taskId = crypto.randomUUID()
+  const job = runtime.createWork({ taskId, prompt: '写一份报告', model: 'fixture' })
+  await page.goto(
+    'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/?mode=work&session=' + taskId,
+  )
+  await expect(page.getByRole('button', { name: '允许一次' })).toBeVisible()
+  await page.getByRole('textbox', { name: '任务内容' }).fill('只需口头总结')
+  await page.getByRole('button', { name: '追加要求' }).click()
+  await job.done
+  await expect(page.getByText('已按追加要求完成口头总结。', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('只需口头总结', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '允许一次' })).toHaveCount(0)
+  await expect(readFile(join(root, 'report.md'))).rejects.toThrow()
+})
