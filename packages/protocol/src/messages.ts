@@ -166,6 +166,15 @@ const messages = {
     '已收到新的要求，跳过尚未执行的操作。',
     'Skipped the pending operation after receiving updated instructions.',
   ],
+  QUEUE_STALE: [
+    '消息或会话已经更新，请按最新队列操作。',
+    'The message or conversation changed. Check the latest queue.',
+  ],
+  QUEUE_PENDING: ['会话已有排队消息，请按队列顺序发送。', 'This conversation already has messages queued.'],
+  QUEUE_START_FAILED: [
+    '排队消息暂时无法开始，请重试。',
+    'The queued message could not start. Retry to send it.',
+  ],
   FOLLOW_UP_STALE: [
     '本轮已经结束，可将要求作为新一轮发送。',
     'This run has ended. Send the instruction in a new turn.',

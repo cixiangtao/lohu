@@ -597,6 +597,34 @@ export function webServer(
         }
         return
       }
+      const queueRoute = /^\/api\/sessions\/([a-f0-9-]{36})\/queue\/([a-f0-9-]{36})$/.exec(path)
+      if (method === 'POST' && queueRoute && runtime.queue) {
+        const [, session, id] = queueRoute
+        const input = await readJson(req).catch(() => undefined)
+        if (!isId(session) || !isId(id) || !input || typeof input !== 'object' || !('action' in input))
+          return fail(400, 'INVALID_RUN')
+        if (input.action === 'add' && 'afterRun' in input && isId(input.afterRun)) {
+          runtime.queue.add(session, input.afterRun, id, promptFrom(input))
+        } else {
+          if (
+            !('revision' in input) ||
+            typeof input.revision !== 'number' ||
+            !Number.isSafeInteger(input.revision) ||
+            input.revision < 1
+          )
+            return fail(400, 'INVALID_RUN')
+          const claim = { id, revision: input.revision }
+          if (input.action === 'remove') runtime.queue.change(session, claim, { action: 'remove' })
+          else if (input.action === 'edit')
+            runtime.queue.change(session, claim, { action: 'edit', prompt: promptFrom(input).prompt })
+          else if (input.action === 'retry')
+            runtime.queue.change(session, claim, { action: 'retry', ...modelFrom(input) })
+          else if (input.action === 'steer' && 'runId' in input && isId(input.runId))
+            runtime.queue.change(session, claim, { action: 'steer', runId: input.runId })
+          else return fail(400, 'INVALID_RUN')
+        }
+        return send(res, 200, { ok: true })
+      }
       const historyRoute = /^\/api\/sessions\/([a-f0-9-]{36})\/history$/.exec(path)
       if (method === 'POST' && historyRoute && runtime.projectHistory) {
         const history = runtime.projectHistory(historyRoute[1])

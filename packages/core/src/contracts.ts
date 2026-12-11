@@ -6,6 +6,9 @@ import type {
   Session,
   AgentEvent,
   SessionSummary,
+  RunRequest,
+  QueuedPrompt,
+  QueueAction,
   Change,
   ReasoningEffort,
   ModelRunOptions,
@@ -232,7 +235,19 @@ export interface ProjectHistory {
   read(session: string, run: string): Run | undefined
 }
 
+export type QueueClaim = Pick<QueuedPrompt, 'id' | 'revision'>
+export interface SessionQueueStore {
+  head(session: string): QueuedPrompt | undefined
+  sessions(): string[]
+  add(session: string, afterRun: string, id: string, request: RunRequest): void
+  change(session: string, claim: QueueClaim, change: Exclude<QueueAction, { action: 'steer' }>): void
+  block(session: string, claim: QueueClaim, problem: MessageReference): void
+  wasSteered(session: string, claim: QueueClaim, run: string): boolean
+  steer(session: string, claim: QueueClaim, run: string): void
+}
+
 export interface SessionStore {
+  queue?: SessionQueueStore
   projectHistory?(session: string): ProjectHistory | undefined
   outputs?: StoredOutputs
   /** Appends operator or host metadata to an existing turn, including a completed turn. */
@@ -265,6 +280,7 @@ export interface SessionStore {
     prompt: string,
     workStart?: WorkStartEvent,
     expectedCursor?: number,
+    queued?: QueueClaim,
   ): string
   goalSessions?(): string[]
   /** Replaces a Chat turn and its successors atomically if the session cursor still matches. */

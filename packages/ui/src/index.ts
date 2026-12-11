@@ -10,6 +10,7 @@ export {
 export { LocaleScope, copyFor, useLocale } from './locale.js'
 export { AttachmentPreviewContext } from './attachment-preview.js'
 export * from './conversation.js'
+export { MessageQueue } from './message-queue.js'
 export * from './layout.js'
 export * from './trace.js'
 export * from './markdown.js'

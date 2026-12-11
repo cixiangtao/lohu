@@ -23,17 +23,25 @@ export function journal(db: DatabaseSync) {
         END;
       `)
     }
+    if (
+      !db
+        .prepare('PRAGMA table_info(change_log)')
+        .all()
+        .some((row) => row.name === 'queue_item')
+    )
+      db.exec('ALTER TABLE change_log ADD COLUMN queue_item TEXT')
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')
     throw error
   }
   const read = db.prepare(`
-    SELECT l.seq,l.run,r.profile,r.prompt,e.data,
-      CASE WHEN l.event_row IS NULL THEN (
+    SELECT l.seq,l.run,r.profile,r.prompt,e.data,l.queue_item,q.value AS queued,
+      CASE WHEN l.event_row IS NULL AND l.queue_item IS NULL THEN (
         SELECT id FROM runs WHERE superseded_by=l.run ORDER BY rowid LIMIT 1
       ) END AS replaces_run
     FROM change_log l JOIN runs r ON r.id=l.run
+    LEFT JOIN turn_queue q ON q.id=l.queue_item AND q.session=l.session
     LEFT JOIN events e ON e.rowid=l.event_row WHERE l.session=? AND l.seq>? ORDER BY l.seq LIMIT 128
   `)
   const last = db.prepare('SELECT COALESCE(MAX(seq),0) AS n FROM change_log WHERE session=?')
@@ -44,14 +52,20 @@ export function journal(db: DatabaseSync) {
         sequence: Number(row.seq),
         runId: String(row.run),
         event:
-          row.data === null
+          typeof row.queue_item === 'string'
             ? {
-                kind: 'started',
-                profile: row.profile as Profile,
-                prompt: String(row.prompt),
-                ...(typeof row.replaces_run === 'string' && { replacesRunId: row.replaces_run }),
+                kind: 'queue-changed',
+                id: row.queue_item,
+                ...(typeof row.queued === 'string' && { item: JSON.parse(row.queued) }),
               }
-            : JSON.parse(String(row.data)),
+            : row.data === null
+              ? {
+                  kind: 'started',
+                  profile: row.profile as Profile,
+                  prompt: String(row.prompt),
+                  ...(typeof row.replaces_run === 'string' && { replacesRunId: row.replaces_run }),
+                }
+              : JSON.parse(String(row.data)),
       }))
     },
   }

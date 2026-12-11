@@ -193,6 +193,8 @@ export interface Session {
   workspace?: Workspace
   cursor: number
   runs: Run[]
+  /** Pending operator messages in FIFO order, when supported by the session store. */
+  queue?: QueuedPrompt[]
 }
 
 /** Returns the original Work brief, including the prepared brief from a Chat handoff. */
@@ -395,6 +397,17 @@ export interface RunRequest extends ModelRunOptions {
   model?: string | null
 }
 
+export interface QueuedPrompt extends RunRequest {
+  id: string
+  revision: number
+  problem?: MessageReference
+}
+export type QueueAction =
+  | { action: 'edit'; prompt: string }
+  | { action: 'remove' }
+  | { action: 'steer'; runId: string }
+  | ({ action: 'retry' } & Pick<RunRequest, 'model' | 'reasoningEffort'>)
+
 /** Resends an edited Chat prompt in place using the caller's view of the conversation. */
 export interface ChatEditRequest extends RunRequest {
   /** The replacement run ID, reused if the same edit is retried. */
@@ -524,5 +537,8 @@ export interface WorkspacePreview {
 export interface Change {
   sequence: number
   runId: string
-  event: AgentEvent | { kind: 'started'; profile: Profile; prompt: string; replacesRunId?: string }
+  event:
+    | AgentEvent
+    | { kind: 'started'; profile: Profile; prompt: string; replacesRunId?: string }
+    | { kind: 'queue-changed'; id: string; item?: QueuedPrompt }
 }

@@ -50,12 +50,14 @@ export const profileText = (value: Profile, locale: Locale = defaultLocale) =>
 export function ConversationPane({
   children,
   composer,
+  queue,
   intro,
   suggestions,
   history,
 }: {
   children?: ReactNode
   composer?: ReactNode
+  queue?: ReactNode
   intro?: ReactNode
   suggestions?: ReactNode
   history?: ReactNode
@@ -65,9 +67,10 @@ export function ConversationPane({
       <div className="ha-content" hidden={!!intro}>
         {children}
       </div>
-      {(intro || composer || suggestions || history) && (
+      {(intro || queue || composer || suggestions || history) && (
         <div className="ha-compose-region">
           {intro}
+          {queue}
           {composer}
           {suggestions}
           {history}
@@ -93,6 +96,7 @@ export function Composer({
   placeholder,
   inputRef,
   onFollowUp,
+  onQueue,
   onCancelEdit,
   editRemovesFollowing,
   onFiles,
@@ -114,6 +118,7 @@ export function Composer({
   placeholder?: string
   inputRef?: import('react').Ref<HTMLTextAreaElement>
   onFollowUp?: (text: string) => void
+  onQueue?: (text: string) => void
   onCancelEdit?: () => void
   editRemovesFollowing?: boolean
   onFiles?: (files: File[]) => void
@@ -124,10 +129,10 @@ export function Composer({
   const { text, attachments } = splitAttachmentPrompt(value)
   const editHelp = useId()
   const fileInput = useRef<HTMLInputElement>(null)
-  const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : 'sendTask')
+  const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : onQueue ? 'enqueue' : 'sendTask')
   const mode = model || (profile ? profileText(profile, locale) : undefined)
   const send = () => {
-    if (!disabled && value.trim()) (running ? onFollowUp : onSend)?.(value.trim())
+    if (!disabled && value.trim()) (running ? (onFollowUp ?? onQueue) : (onQueue ?? onSend))?.(value.trim())
   }
   return (
     <form
@@ -197,6 +202,26 @@ export function Composer({
             }
           }}
         />
+        {running && value.trim() && (onQueue || onFollowUp) && (
+          <InputGroupAddon align="block-end" className="ha-composer-dispatch">
+            {onFollowUp && (
+              <Button type="submit" size="sm" disabled={disabled}>
+                {t('sendFollowUp')}
+              </Button>
+            )}
+            {onQueue && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={disabled}
+                onClick={() => onQueue(value.trim())}
+              >
+                {t('enqueue')}
+              </Button>
+            )}
+          </InputGroupAddon>
+        )}
         <InputGroupAddon align="block-end">
           {leadingControl ??
             (mode && (
@@ -236,11 +261,6 @@ export function Composer({
             {references}
             {permissionsControl}
             {contextControl}
-            {running && onFollowUp && value.trim() && (
-              <Button type="submit" size="sm" disabled={disabled}>
-                {t('sendFollowUp')}
-              </Button>
-            )}
             {running ? (
               <Button
                 className="ha-send"

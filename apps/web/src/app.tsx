@@ -55,6 +55,7 @@ import {
   Composer,
   ContextPreview,
   MessageList,
+  MessageQueue,
   ConversationPane,
   ConversationStart,
   PromptSuggestions,
@@ -80,6 +81,7 @@ import { ProjectHistoryPanel } from './project-history'
 import { api, applyChange, loadAttachmentPreview } from './api'
 import { useContextPreview } from './context-preview'
 import { useStoredDraft } from './drafts'
+import { settleSubmission, submitQueued } from './queued-submission'
 import { loadLocale, saveLocale, setDocumentLocale } from './locale'
 
 // These keys belong to existing workbench profiles.
@@ -344,7 +346,11 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         if (disposed) return
         const change = JSON.parse(frame.data) as Change
         setSession((prev) => (prev && prev.id === id ? applyChange(prev, change) : prev))
-        if (change.event.kind === 'started' || runStatusForEvent(change.event.kind)) void refreshList()
+        if (
+          change.event.kind === 'started' ||
+          (change.event.kind !== 'queue-changed' && runStatusForEvent(change.event.kind))
+        )
+          void refreshList()
       }
     }
     void open().catch((e) => {
@@ -514,6 +520,50 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       setCompacting(false)
     }
   }
+  useEffect(() => {
+    if (!id) return
+    let visible = true
+    void settleSubmission(id)
+      .then((text) => {
+        if (text !== undefined) setDraft((current) => (current.trim() === text ? '' : current))
+      })
+      .catch((reason) => {
+        if (visible) setError(reason)
+      })
+    return () => {
+      visible = false
+    }
+  }, [id, setDraft])
+  async function previouslyQueued(text: string) {
+    if (!id) return false
+    const confirmed = await settleSubmission(id)
+    if (confirmed !== undefined) clearSentDraft(confirmed)
+    return confirmed === text
+  }
+  const canQueue = !edit && !!session?.queue && !!last && (!!running || !!paused || session.queue.length > 0)
+  async function enqueue(text: string) {
+    if (inFlight.current || !session || !last) return
+    if (text === '/compact') return compact(true)
+    const inherited = inWorkTask ? last.events.find((e) => e.kind === 'work-start') : undefined
+    const selected = inWorkTask ? (model ?? inherited?.model) : model
+    const origin = active.current
+    inFlight.current = true
+    setSending(mode)
+    setError(undefined)
+    try {
+      await submitQueued(session.id, last.id, {
+        prompt: text,
+        model: selected,
+        reasoningEffort: model ? reasoningEffort : inherited?.reasoningEffort,
+      })
+      clearSentDraft(text)
+    } catch (reason) {
+      if (active.current === origin) setError(reason)
+    } finally {
+      inFlight.current = false
+      setSending(undefined)
+    }
+  }
   async function sendFollowUp(text: string) {
     if (text === '/compact') return compact(true)
     if (!running || inFlight.current) return
@@ -526,6 +576,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setSending(mode)
     setError(undefined)
     try {
+      if (await previouslyQueued(text)) return
       await api('sessions/' + id + '/runs/' + running.id + '/follow-up', { messageId, prompt: text })
       followUpAttempt.current = undefined
       clearSentDraft(text)
@@ -543,6 +594,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setError(undefined)
     const origin = active.current
     try {
+      if (!edit && (await previouslyQueued(text))) return
       const request: RunRequest = { prompt: text, model, reasoningEffort }
       if (edit && session) {
         const key = JSON.stringify([origin.id, edit.runId, request])
@@ -823,6 +875,31 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               </div>
             ) : undefined
           }
+          queue={
+            session?.queue?.length ? (
+              <MessageQueue
+                key={session.id}
+                items={session.queue}
+                run={running?.profile === 'model' ? running.id : undefined}
+                change={async (message, revision, action) => {
+                  const options =
+                    action.action === 'retry'
+                      ? {
+                          model:
+                            model ??
+                            (inWorkTask ? session.queue?.find((q) => q.id === message)?.model : null),
+                          reasoningEffort,
+                        }
+                      : undefined
+                  await api('sessions/' + session.id + '/queue/' + message, {
+                    ...action,
+                    revision,
+                    ...options,
+                  })
+                }}
+              />
+            ) : null
+          }
           composer={
             <Composer
               onFiles={(files) => void attach(files)}
@@ -858,7 +935,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               }}
               onCancelEdit={edit ? cancelEdit : undefined}
               editRemovesFollowing={!!edit && edit.runId !== last?.id}
-              disabled={blocked || !!paused}
+              disabled={blocked || (!!paused && !canQueue)}
+              onQueue={canQueue ? (text) => void enqueue(text) : undefined}
               workspaceControl={
                 (home || (mode === 'work' && !running && !paused)) && (
                   <>
@@ -1009,7 +1087,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               onInspect={inspect}
               work={inWorkTask}
               onEditPrompt={info?.chatEditing && mode === 'chat' ? editPrompt : undefined}
-              editDisabled={blocked || !!running}
+              editDisabled={blocked || !!running || !!session?.queue?.length}
               onApproval={async (approval, allow, always) => {
                 await api('sessions/' + session.id + '/approvals/' + approval, { allow, always })
               }}

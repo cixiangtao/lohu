@@ -2863,6 +2863,7 @@ test.concurrent('刷新后分别恢复会话与新建页草稿，保留附件和
   await page.goto('/?session=' + first)
   await expect(input).toHaveValue('第一份草稿')
   await expect(page.getByText('draft.txt', { exact: true })).toBeVisible()
+  await expect(page.locator('.ha-attachment-excerpt')).toHaveText('hello')
   const gate = new EventEmitter()
   const release = once(gate, 'release')
   const submitted = once(gate, 'submitted')
@@ -2887,4 +2888,115 @@ test.concurrent('刷新后分别恢复会话与新建页草稿，保留附件和
   await expect(input).toHaveValue('新 Work 草稿')
   await page.goto('/')
   await expect(input).toHaveValue('新 Chat 草稿')
+})
+
+test.concurrent('Work 队列刷新后可编辑、撤回或转为追加，关页后仍按序发送一次', async ({
+  page,
+  onTestFinished,
+}) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-browser-queue-'))
+  const gate = new EventEmitter()
+  const release = once(gate, 'release')
+  const runtime = await createRuntime({
+    directory,
+    database: ':memory:',
+    profile: 'model',
+    plugins: {
+      modelProvider: {
+        provide: ['modelProvider'],
+        apply(ctx) {
+          ctx.provide('modelProvider', {
+            current: () => ({
+              name: 'fixture',
+              service: {
+                async decide() {
+                  await release
+                  return { kind: 'answer', text: '已处理' }
+                },
+              },
+            }),
+          })
+        },
+      },
+    },
+  })
+  const id = crypto.randomUUID()
+  const job = runtime.createWork({ taskId: id, prompt: '工作正在进行' })
+  const server = webServer(runtime, 'apps/web/dist')
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    gate.emit('release')
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/?mode=work&session=' + id
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(url)
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  const queue = page.getByRole('region', { name: '下一轮队列' })
+  const enqueue = async (text: string) => {
+    await input.fill(text)
+    await page.getByRole('button', { name: '排到下一轮' }).click()
+    await expect(queue.getByText(text, { exact: true })).toBeVisible()
+  }
+  // The server commits the submission, but the first acknowledgment never reaches the browser.
+  await page.route(
+    '**/api/sessions/' + id + '/queue/*',
+    async (route) => {
+      await route.fetch()
+      await route.abort('failed')
+    },
+    { times: 1 },
+  )
+  await enqueue('排队草案')
+  await page.reload()
+  await expect(input).toHaveValue('')
+  await expect(queue.getByRole('listitem')).toHaveCount(1)
+  await queue.getByRole('button', { name: '编辑排队消息' }).click()
+  await queue.getByRole('textbox', { name: '编辑排队消息' }).fill('排队定稿')
+  await queue.getByRole('button', { name: '保存修改' }).click()
+  await expect(queue.getByText('排队定稿', { exact: true })).toBeVisible()
+  await enqueue('撤回这一项')
+  await enqueue('应在本轮补充')
+  const second = await page.context().newPage()
+  await second.goto(url)
+  const remote = second.getByRole('region', { name: '下一轮队列' })
+  await remote
+    .getByRole('listitem')
+    .filter({ hasText: '撤回这一项' })
+    .getByRole('button', { name: '移除排队消息' })
+    .click()
+  await expect(queue.getByRole('listitem')).toHaveCount(2)
+  await queue
+    .getByRole('listitem')
+    .filter({ hasText: '应在本轮补充' })
+    .getByRole('button', { name: '转为本轮追加' })
+    .click()
+  await expect(remote.getByRole('listitem')).toHaveCount(1)
+  await expect(queue.getByText('排队定稿', { exact: true })).toBeInViewport()
+  expect(
+    await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]),
+  ).toEqual([390, 844])
+  await enqueue('最后一项')
+  await second.close()
+  await page.close()
+  gate.emit('release')
+  await job.done
+  const read = () => runtime.sessions.get(id)!
+  await expect
+    .poll(() => read().runs.map((r) => [r.prompt, r.status]))
+    .toEqual([
+      ['工作正在进行', 'answer'],
+      ['排队定稿', 'answer'],
+      ['最后一项', 'answer'],
+    ])
+  expect(
+    read()
+      .runs[0].events.filter((e) => e.kind === 'follow-up')
+      .map((e) => e.text),
+  ).toEqual(['应在本轮补充'])
+  expect(read().queue).toEqual([])
 })

@@ -11,6 +11,8 @@ import type {
   Mode,
   ModelRunOptions,
   Run,
+  RunRequest,
+  QueueAction,
   Session,
   SessionScope,
   WorkAccess,
@@ -34,6 +36,7 @@ import {
   type ModelProvider,
   type ModelSelection,
   type Profile,
+  type QueueClaim,
   type SkillProvider,
   type ToolProvider,
   type ToolScope,
@@ -418,9 +421,11 @@ export async function createRuntime(config: RuntimeConfig) {
   const finishing = new Set<string>()
   const jobs = new Map<string, { controller: AbortController; done: Promise<void>; followUps: string[] }>()
   let closing = false
+  const queueStore = sessions.queue
   const goals = createWorkGoals(sessions, {
     closing: () => closing,
     start(session) {
+      if (drainQueue(session.id)) return
       const settings = session.runs.at(-1)?.events.find((e) => e.kind === 'work-start')
       start(
         session.id,
@@ -548,10 +553,13 @@ export async function createRuntime(config: RuntimeConfig) {
     ).finally(() => {
       finishing.delete(id)
       if (jobs.get(id)?.controller === controller) jobs.delete(id)
-      if (mode === 'work' && !closing)
-        setImmediate(() =>
-          goals.advance(sessionId, controller.signal.reason === goalPause ? 'goal-pause' : 'finish'),
-        )
+      if (!closing)
+        setImmediate(() => {
+          if (closing) return
+          if (mode === 'work')
+            goals.advance(sessionId, controller.signal.reason === goalPause ? 'goal-pause' : 'finish')
+          drainQueue(sessionId)
+        })
     })
     jobs.set(id, { controller, done, followUps })
     return { id, done }
@@ -631,6 +639,7 @@ export async function createRuntime(config: RuntimeConfig) {
     model?: string | null,
     options?: ModelRunOptions,
     expectedCursor?: number,
+    queued?: QueueClaim,
   ) {
     const snapshot = sessions.get(session)
     if (!snapshot) throw new LocalizedError({ code: 'SESSION_NOT_FOUND' })
@@ -639,7 +648,14 @@ export async function createRuntime(config: RuntimeConfig) {
     if (isWork(snapshot)) {
       if (!selected) throw new ModelUnavailable({ code: 'WORK_MODEL_REQUIRED' })
       const { history, instructions } = workContinuation(snapshot.runs)
-      const id = sessions.begin(session, 'model', prompt, workStart(selected), expectedCursor)
+      const id = sessions.begin(
+        session,
+        'model',
+        prompt,
+        workStart(selected),
+        queued ? snapshot.cursor : expectedCursor,
+        queued,
+      )
       const loop = modelLoop(
         toolScope('work', workspace, id, session, selected.name),
         (tools) =>
@@ -655,7 +671,14 @@ export async function createRuntime(config: RuntimeConfig) {
     if (!selected && (model || options?.reasoningEffort))
       throw new ModelUnavailable({ code: 'MODEL_UNAVAILABLE' })
     const history = transcript(snapshot.runs)
-    const id = sessions.begin(session, selected ? 'model' : defaultProfile, prompt)
+    const id = sessions.begin(
+      session,
+      selected ? 'model' : defaultProfile,
+      prompt,
+      undefined,
+      queued ? snapshot.cursor : expectedCursor,
+      queued,
+    )
     const loop = chatLoop(workspace, session, id, snapshot.runs, selected)
     return launch(session, id, loop, prompt, history)
   }
@@ -693,7 +716,95 @@ export async function createRuntime(config: RuntimeConfig) {
       throw new SessionBusy({ code: 'WORK_NOT_PAUSED' })
     return launch(session, runId, loop, run.prompt, context?.history ?? [], 'work')
   }
+  function followUp(session: string, id: string, messageId: string, text: string, queued?: QueueClaim) {
+    const run = sessions.get(session)?.runs.at(-1)
+    if (run?.id !== id) return false
+    const existing = run.events.find((event) => event.kind === 'follow-up' && event.messageId === messageId)
+    if (existing) return !queued && existing.text === text
+    const job = jobs.get(id)
+    if (
+      !job ||
+      finishing.has(id) ||
+      job.controller.signal.aborted ||
+      run.status !== 'running' ||
+      run.profile !== 'model'
+    )
+      return false
+    if (!text.trim() || text.length > 8000 || job.followUps.join('').length + text.length > 32_000)
+      throw new LocalizedError({ code: 'FOLLOW_UP_LIMIT' })
+    if (queued) queueStore!.steer(session, queued, id)
+    else sessions.append(id, { kind: 'follow-up', messageId, text })
+    job.followUps.push(text)
+    approvals?.supersede(session)
+    workflow?.supersede(session, id, text)
+    return true
+  }
+  // The store claims the FIFO head together with the new run, including when two hosts wake at once.
+  function drainQueue(session: string): boolean {
+    if (closing || !queueStore) return false
+    const item = queueStore.head(session)
+    if (!item) return false
+    const last = sessions.get(session)?.runs.at(-1)
+    if (!last || last.status === 'paused') return false
+    if (last.status === 'running' || item.problem) return true
+    try {
+      const job = start(
+        session,
+        item.prompt,
+        item.model,
+        { reasoningEffort: item.reasoningEffort },
+        undefined,
+        item,
+      )
+      void job.done.catch((error) => console.error('Queued turn failed to persist', error))
+    } catch (error) {
+      if (error instanceof SessionBusy) setImmediate(() => drainQueue(session))
+      else
+        queueStore.block(
+          session,
+          item,
+          error instanceof LocalizedError && error.notice ? error.notice : { code: 'QUEUE_START_FAILED' },
+        )
+    }
+    return true
+  }
+  function afterQueueChange(session: string) {
+    const snapshot = sessions.get(session)
+    const status = snapshot?.runs.at(-1)?.status
+    if (!status || status === 'running' || status === 'paused') return
+    if (snapshot?.mode === 'work') goals.advance(session, 'finish')
+    drainQueue(session)
+  }
+  function checkedPrompt(prompt: string) {
+    const text = prompt.trim()
+    if (!text || prompt.length > 8000)
+      throw new LocalizedError({ code: 'INVALID_PROMPT', params: { min: 1, max: 8000 } })
+    return text
+  }
+  const queue = queueStore && {
+    add(session: string, afterRun: string, id: string, request: RunRequest) {
+      queueStore.add(session, afterRun, id, { ...request, prompt: checkedPrompt(request.prompt) })
+      afterQueueChange(session)
+    },
+    change(session: string, claim: QueueClaim, change: QueueAction) {
+      if (change.action === 'steer') {
+        if (queueStore.wasSteered(session, claim, change.runId)) return
+        const item = sessions.get(session)?.queue?.find((q) => q.id === claim.id)
+        if (!item || item.revision !== claim.revision) throw new SessionBusy({ code: 'QUEUE_STALE' })
+        if (!followUp(session, change.runId, item.id, item.prompt, claim))
+          throw new SessionBusy({ code: 'FOLLOW_UP_STALE' })
+      } else {
+        queueStore.change(
+          session,
+          claim,
+          change.action === 'edit' ? { ...change, prompt: checkedPrompt(change.prompt) } : change,
+        )
+        afterQueueChange(session)
+      }
+    },
+  }
   for (const id of sessions.goalSessions?.() ?? []) goals.advance(id, 'startup')
+  for (const id of queueStore?.sessions() ?? []) drainQueue(id)
   return {
     get profile(): Profile {
       return selectModel() ? 'model' : defaultProfile
@@ -722,6 +833,7 @@ export async function createRuntime(config: RuntimeConfig) {
       return selectModel()?.name
     },
     sessions,
+    queue,
     projectHistory:
       projectFor &&
       ((sessionId: string) => {
@@ -816,7 +928,13 @@ export async function createRuntime(config: RuntimeConfig) {
         historyLookup: 'session',
       }).analysis
     },
-    start,
+    start: (
+      session: string,
+      prompt: string,
+      model?: string | null,
+      options?: ModelRunOptions,
+      expectedCursor?: number,
+    ) => start(session, prompt, model, options, expectedCursor),
     /** Replaces the edited turn in the current Chat and regenerates its answer. */
     editChat(
       sessionId: string,
@@ -876,30 +994,15 @@ export async function createRuntime(config: RuntimeConfig) {
     resumeWork,
     /** Ends a paused Work run without dispatching any remaining tools. */
     endPausedWork(session: string, run: string, cursor: number) {
-      return sessions.transitionWork?.(session, run, cursor, 'cancelled') ?? false
+      const ended = sessions.transitionWork?.(session, run, cursor, 'cancelled') ?? false
+      if (ended) {
+        goals.advance(session, 'finish')
+        drainQueue(session)
+      }
+      return ended
     },
-    followUp(session: string, id: string, messageId: string, text: string) {
-      const run = sessions.get(session)?.runs.at(-1)
-      if (run?.id !== id) return false
-      const existing = run.events.find((event) => event.kind === 'follow-up' && event.messageId === messageId)
-      if (existing) return existing.text === text
-      const job = jobs.get(id)
-      if (
-        !job ||
-        finishing.has(id) ||
-        job.controller.signal.aborted ||
-        run.status !== 'running' ||
-        run.profile !== 'model'
-      )
-        return false
-      if (!text.trim() || text.length > 8000 || job.followUps.join('').length + text.length > 32_000)
-        throw new LocalizedError({ code: 'FOLLOW_UP_LIMIT' })
-      sessions.append(id, { kind: 'follow-up', messageId, text })
-      job.followUps.push(text)
-      approvals?.supersede(session)
-      workflow?.supersede(session, id, text)
-      return true
-    },
+    followUp: (session: string, run: string, messageId: string, text: string) =>
+      followUp(session, run, messageId, text),
     cancel(run: string) {
       if (finishing.has(run)) return false
       const job = jobs.get(run)

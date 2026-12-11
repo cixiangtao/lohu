@@ -28,7 +28,7 @@ export function follow(runtime: Runtime, id: string, after: number, res: ServerR
                 JSON.stringify({
                   ...change,
                   event:
-                    change.event.kind === 'started'
+                    change.event.kind === 'started' || change.event.kind === 'queue-changed'
                       ? change.event
                       : { ...change.event, text: eventText(change.event, locale) },
                 }) +

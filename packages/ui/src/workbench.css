@@ -686,6 +686,48 @@
     white-space: normal;
   }
 
+  .ha-turn-queue {
+    width: 100%;
+    min-width: 0;
+    max-height: min(25dvh, 13rem);
+    overflow: auto;
+    padding: 4px 8px;
+    color: var(--foreground);
+    font-size: 13px;
+  }
+  .ha-turn-queue h3 {
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .ha-turn-queue ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .ha-turn-queue li + li {
+    border-top: 1px solid var(--border);
+  }
+  .ha-queue-row,
+  .ha-queue-actions {
+    @apply flex min-w-0 items-center gap-1;
+  }
+  .ha-queue-row > span {
+    @apply min-w-0 flex-1 truncate;
+  }
+  .ha-queue-actions {
+    flex-wrap: wrap;
+  }
+  .ha-queue-actions span {
+    overflow-wrap: anywhere;
+  }
+  .ha-turn-queue textarea {
+    max-height: 16dvh;
+  }
+  .ha-composer-dispatch {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
   .ha-composer-workspace {
     min-width: 0;
     padding: 4px 8px;

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { basename } from 'node:path'
 import { journal } from './feed.ts'
+import { openTurnQueue } from './turn-queue.ts'
 import { openProjectHistory } from './project-history.ts'
 import { openToolOutputs } from './tool-outputs.ts'
 import { interruptedWork } from './work-checkpoint.ts'
@@ -91,6 +92,11 @@ export const sqliteSessions = {
         origin_session TEXT NOT NULL REFERENCES sessions(id),
         origin_run TEXT NOT NULL REFERENCES runs(id)
       );
+      CREATE TABLE IF NOT EXISTS turn_queue (
+        id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), origin_run TEXT NOT NULL REFERENCES runs(id),
+        fingerprint TEXT NOT NULL, value TEXT, receipt TEXT
+      );
+      CREATE INDEX IF NOT EXISTS pending_turns ON turn_queue(session) WHERE value IS NOT NULL;
       CREATE TABLE IF NOT EXISTS chat_edits (
         session TEXT PRIMARY KEY REFERENCES sessions(id),
         source_run TEXT NOT NULL REFERENCES runs(id),
@@ -273,7 +279,9 @@ export const sqliteSessions = {
     `)
     const loadReview = db.prepare('SELECT snapshot FROM review_baselines WHERE run=?')
     const saveReview = db.prepare('INSERT OR IGNORE INTO review_baselines(run,snapshot) VALUES(?,?)')
+    const queue = openTurnQueue(db, (id) => updates.emit(id))
     const store: SessionStore = {
+      queue,
       projectHistory: openProjectHistory(db, getWorkspace, readRun),
       outputs,
       reviewBaselines: {
@@ -424,6 +432,7 @@ export const sqliteSessions = {
             workspaceId,
             workspace: getWorkspace(workspaceId),
             cursor: feed.cursor(id),
+            queue: queue.list(id),
             runs: rows.map(readRun),
           }
         } finally {
@@ -443,7 +452,7 @@ export const sqliteSessions = {
           .all()
           .map((row) => String(row.session))
       },
-      begin(session, profile, prompt, workStart, expectedCursor) {
+      begin(session, profile, prompt, workStart, expectedCursor, queued) {
         const id = crypto.randomUUID()
         db.exec('BEGIN IMMEDIATE')
         try {
@@ -451,6 +460,7 @@ export const sqliteSessions = {
             throw new SessionBusy({ code: 'WORK_GOAL_STALE' })
           if (lastRun.get(session)?.status === 'paused')
             throw new SessionBusy({ code: 'WORK_PAUSED_PENDING' })
+          queue.claim(session, queued, id)
           const result = insertRun.run(id, session, profile, prompt, process.pid, Date.now())
           if (!result.changes) throw new SessionBusy({ code: 'SESSION_BUSY' })
           if (workStart) writeTransition.run(id, JSON.stringify(workStart))
@@ -477,6 +487,7 @@ export const sqliteSessions = {
           if (!source || source.status === 'running')
             throw new SessionBusy({ code: 'CHAT_EDIT_SOURCE_INVALID' })
           if (lastRun.get(session)?.status === 'running') throw new SessionBusy({ code: 'SESSION_BUSY' })
+          queue.claim(session, undefined, editId)
           const result = insertRun.run(editId, session, profile, prompt, process.pid, Date.now())
           if (!result.changes) throw new SessionBusy({ code: 'SESSION_BUSY' })
           supersedeTurns.run(editId, session, Number(source.position), editId)
