@@ -42,6 +42,12 @@ npx @lohu/cli web
 
 Chat 和 Work 会在模型生成时逐段呈现 Markdown 正文，并显示模型发出的阶段说明。支持推理摘要的 Responses 模型可以在回复中提供可展开的「推理摘要」。刷新页面后，当前回复会从已接收的内容继续显示。[OpenAI 推理摘要](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries)
 
+### 搜索与读取网页
+
+配置 OpenAI 后，Chat 和 Work 可使用 `web_search` 查找最新资料，使用 `web_fetch` 核对原文，并在回答中引用来源。搜索使用同一 API Key 单独调用 OpenAI 的 `gpt-5-mini` 和 Web Search，会产生相应 API 用量。执行轨迹保存来源网址、摘要和读取结果。
+
+网页读取支持公开 HTTP(S) 文本和 HTML，最多跟随五次重定向、读取 2 MiB 并返回前 32,000 个字符。使用本地 TUN 代理且 DNS 返回 198.18.0.0/15 模拟地址时，可在启动服务前设置 `LOHU_WEB_FAKE_IP=1`，允许通过该代理读取 HTTPS 域名。
+
 ### 切换 Chat 和 Work
 
 顶栏的 Chat 和 Work 可以随时切换。选择 Work 后可以直接输入交付要求并发送。侧边栏显示当前模式的记录，也可以从那里新建任务。

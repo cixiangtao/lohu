@@ -18,7 +18,9 @@
     "@lohu/plugin-mcp": "workspace:*",
     "@lohu/plugin-openai": "workspace:*",
     "@lohu/plugin-skills": "workspace:*",
-    "@lohu/protocol": "workspace:*"
+    "@lohu/protocol": "workspace:*",
+    "cheerio": "^1.2.0",
+    "ipaddr.js": "^2.5.0"
   },
   "optionalDependencies": {
     "@trycua/cua-driver": "0.73.7"

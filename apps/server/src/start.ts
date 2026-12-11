@@ -3,7 +3,8 @@ import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createRuntime, type ToolScope } from '@lohu/core'
-import { openAIPlugin } from '@lohu/plugin-openai'
+import { webTools } from './web-tools.ts'
+import { openAIPlugin, searchWeb } from '@lohu/plugin-openai'
 import { skillsPlugin } from '@lohu/plugin-skills'
 import { openComputerAccess } from './computer-access.ts'
 import { openComputerUse } from './computer-use.ts'
@@ -48,6 +49,11 @@ export async function startLohuServer(options: ServerOptions) {
     skillsDirectory ?? [join(data, 'skills'), join(homedir(), '.agents', 'skills')],
     plugins.skillRoots,
   )
+  const web = webTools((query, signal) => {
+    const config = settings.active()
+    if (!config) throw new Error('Configure OpenAI in model settings to search the web')
+    return searchWeb(config.apiKey, query, signal)
+  })
   const runtime = await createRuntime({
     profile: 'scripted',
     toolApprovals: true,
@@ -71,6 +77,7 @@ export async function startLohuServer(options: ServerOptions) {
             forScope: (scope: ToolScope) => [
               ...(computer?.provider.forScope(scope) ?? []),
               ...mcp.controller.provider.forScope(scope),
+              web,
             ],
           })
         },

@@ -187,3 +187,37 @@ export async function listOpenAIModels(
     return failure({ code: 'OPENAI_MODELS_UNAVAILABLE' })
   }
 }
+
+/** Searches with the workbench credential and returns only sources identified by the search provider. */
+export async function searchWeb(apiKey: string, query: string, signal?: AbortSignal, transport?: Transport) {
+  const response = await clientFor(apiKey, 60_000, transport).responses.create(
+    {
+      model: 'gpt-5-mini',
+      store: false,
+      tools: [{ type: 'web_search' }],
+      tool_choice: 'required',
+      include: ['web_search_call.action.sources'],
+      input: query,
+    },
+    { signal },
+  )
+  if (response.status !== 'completed') throw new Error('Web search did not complete')
+  const snippets: string[] = []
+  const sources = new Map<string, string>()
+  for (const item of response.output) {
+    if (item.type === 'web_search_call' && item.action.type === 'search')
+      for (const source of item.action.sources ?? []) sources.set(source.url, source.url)
+    if (item.type === 'message')
+      for (const part of item.content) {
+        if (part.type === 'output_text') snippets.push(part.text)
+        if (part.type === 'output_text')
+          for (const citation of part.annotations) {
+            if (citation.type === 'url_citation') sources.set(citation.url, citation.title)
+          }
+      }
+  }
+  return {
+    summary: snippets.join('\n').slice(0, 8000),
+    sources: [...sources].slice(0, 30).map(([url, title]) => ({ url, title })),
+  }
+}
