@@ -55,10 +55,13 @@ export type ComputerAccess = 'ask' | 'full'
 
 /** Desktop grants cover only built-in desktop operations. */
 export type WorkAccess = 'ask' | 'desktop' | 'full'
+export type FileSandbox = 'read-only' | 'workspace' | 'full'
 
 /** Approval mode and extra directories granted to the built-in file tools of one Work task. */
 export interface WorkPermissions {
   access: WorkAccess
+  /** Older sessions use workspace confinement. Approval and filesystem scope are independent. */
+  sandbox?: FileSandbox
   writableDirectories: string[]
 }
 
@@ -72,6 +75,11 @@ export function isWorkPermissions(value: unknown): value is WorkPermissions {
     typeof value === 'object' &&
     'access' in value &&
     isWorkAccess(value.access) &&
+    (!('sandbox' in value) ||
+      value.sandbox === undefined ||
+      value.sandbox === 'read-only' ||
+      value.sandbox === 'workspace' ||
+      value.sandbox === 'full') &&
     'writableDirectories' in value &&
     Array.isArray(value.writableDirectories) &&
     value.writableDirectories.every((directory: unknown) => typeof directory === 'string')

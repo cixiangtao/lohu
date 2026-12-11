@@ -29,7 +29,11 @@ export function resolveWorkPermissions(
     }
     throw new WorkspaceError({ code: 'WORKSPACE_PATH_INVALID' })
   }
-  return { access: value.access, writableDirectories: [...roots] }
+  return {
+    access: value.access,
+    writableDirectories: [...roots],
+    ...(value.sandbox && value.sandbox !== 'workspace' && { sandbox: value.sandbox }),
+  }
 }
 
 /** Maps an absolute tool path to a directory granted by this session. */

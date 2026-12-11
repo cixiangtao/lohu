@@ -27,6 +27,11 @@ const messages = {
   COMPUTER_USE_APPROVED: ['已按桌面工具权限允许本次操作', 'Desktop operation approved by desktop access'],
   WORK_ACCESS_APPROVED: ['已按 Work 完全访问设置允许工具操作', 'Tool call approved by Work full access'],
   WORK_ACCESS_INVALID: ['Work 工具权限设置无效。', 'Invalid Work tool access setting.'],
+  WORK_READ_ONLY: ['此任务的文件权限为只读。', 'This task has read-only filesystem access.'],
+  SANDBOX_UNAVAILABLE: [
+    '此系统无法建立命令文件沙箱。请检查沙箱后端及系统权限。',
+    'The host could not establish a command filesystem sandbox. Check the sandbox backend and system permissions.',
+  ],
   WORK_PERMISSIONS_UPDATED: ['已设置任务权限', 'Task permissions set'],
   WORK_PERMISSIONS_STALE: [
     '此任务的权限已更新，请重新打开任务权限。',

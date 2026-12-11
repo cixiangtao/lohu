@@ -3,6 +3,7 @@ import { realpath } from 'node:fs/promises'
 import { objectOf } from '@lohu/plugin-mcp'
 import type { ToolScope, ToolService } from '@lohu/core'
 import { tool } from './tool-definition.ts'
+import { commandInvocation } from './command-sandbox.ts'
 
 const catalog = [
   tool('run_command', 'TOOL_RUN_COMMAND', { command: { type: 'string' }, background: { type: 'boolean' } }, [
@@ -27,7 +28,7 @@ interface Job {
 export function createCommandTools() {
   const jobs = new Map<string, Job>()
   const state = ({ id, command, status, exitCode }: Job) => ({ id, command, status, exitCode })
-  function forScope({ directory, mode, sessionId }: ToolScope): ToolService[] {
+  function forScope({ directory, mode, sessionId, permissions, watchPermissions }: ToolScope): ToolService[] {
     if (mode !== 'work') return []
     return [
       {
@@ -79,9 +80,23 @@ export function createCommandTools() {
             jobs.delete(oldest.id)
           }
           const windows = process.platform === 'win32'
-          const child = spawn(command, {
+          const grant = permissions?.()
+          const invocation = await commandInvocation(command, directory, grant)
+          signal?.throwIfAborted()
+          const changed = () => {
+            const current = permissions?.()
+            if (!current || !grant) return false
+            if (current.sandbox === 'full' || grant.sandbox === 'read-only') return false
+            return (
+              grant.sandbox === 'full' ||
+              current.sandbox === 'read-only' ||
+              grant.writableDirectories.some((root) => !current.writableDirectories.includes(root))
+            )
+          }
+          if (changed()) throw new Error('Task permissions changed before command dispatch')
+          const child = spawn(invocation.file, invocation.args, {
             cwd: directory,
-            shell: true,
+            shell: invocation.shell,
             detached: !windows,
             stdio: ['ignore', 'pipe', 'pipe'],
           })
@@ -113,6 +128,9 @@ export function createCommandTools() {
             },
           }
           jobs.set(job.id, job)
+          const unwatch = watchPermissions?.(() => {
+            if (changed()) job.stop()
+          })
           function append(text: string) {
             job.output = (job.output + text).slice(-32_000)
           }
@@ -125,6 +143,7 @@ export function createCommandTools() {
           const timer = setTimeout(job.stop, 30 * 60_000)
           signal?.addEventListener('abort', job.stop, { once: true })
           child.once('close', (code) => {
+            unwatch?.()
             job.exitCode = code
             if (job.status === 'running') job.status = code === 0 ? 'exited' : 'failed'
             signal?.removeEventListener('abort', job.stop)

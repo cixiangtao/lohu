@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
-import type { WorkPermissions } from '@lohu/protocol'
+import type { FileSandbox, WorkPermissions } from '@lohu/protocol'
 import { Field, FieldDescription, FieldLabel } from './components/field.js'
 import { Alert } from './layout.js'
 import { useLocale, workAccessLabels } from './locale.js'
@@ -21,6 +21,7 @@ export function WorkPermissionsControl({
   const id = useId()
   const [original, setOriginal] = useState<WorkPermissions>()
   const [access, setAccess] = useState(value.access)
+  const [sandbox, setSandbox] = useState<FileSandbox>(value.sandbox ?? 'workspace')
   const [paths, setPaths] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
@@ -33,6 +34,7 @@ export function WorkPermissionsControl({
       await onSave(
         {
           access,
+          sandbox,
           writableDirectories: paths
             .split('\n')
             .map((line) => line.trim())
@@ -55,6 +57,7 @@ export function WorkPermissionsControl({
         if (busy) return
         setOriginal(open ? value : undefined)
         setAccess(value.access)
+        setSandbox(value.sandbox ?? 'workspace')
         setPaths(value.writableDirectories.join('\n'))
         setError(undefined)
       }}
@@ -79,6 +82,16 @@ export function WorkPermissionsControl({
           options={workAccessOptions(t)}
           onChange={setAccess}
           disabled={busy}
+        />
+        <PreferenceSelect
+          label={t('filesystemScope')}
+          value={sandbox}
+          onChange={setSandbox}
+          disabled={busy}
+          options={(['read-only', 'workspace', 'full'] as const).map((value) => ({
+            value,
+            label: t(`sandbox.${value}`),
+          }))}
         />
         <Field>
           <FieldLabel htmlFor={id}>{t('writableDirectories')}</FieldLabel>

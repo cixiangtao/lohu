@@ -23,8 +23,12 @@ import {
   type WorkSource,
 } from '@lohu/protocol'
 
-function encodePermissions({ access, writableDirectories }: WorkPermissions) {
-  return JSON.stringify({ access, writableDirectories })
+function encodePermissions({ access, writableDirectories, sandbox }: WorkPermissions) {
+  return JSON.stringify({
+    access,
+    writableDirectories,
+    ...(sandbox && sandbox !== 'workspace' && { sandbox }),
+  })
 }
 
 function permissionsEvent(permissions: WorkPermissions): AgentEvent {

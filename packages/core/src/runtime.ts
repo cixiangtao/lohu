@@ -1,5 +1,5 @@
 import { realpath, stat } from 'node:fs/promises'
-import { basename, isAbsolute, resolve } from 'node:path'
+import { basename, isAbsolute, parse, resolve } from 'node:path'
 import { Context, type Component } from 'cordis'
 import { LocalizedError, runStatusForEvent } from '@lohu/protocol'
 import type {
@@ -220,6 +220,12 @@ export async function createRuntime(config: RuntimeConfig) {
     return {
       mode,
       directory: workspace?.directory ?? directory,
+      ...(mode === 'work' &&
+        sessionId &&
+        sessions.workPermissions && {
+          permissions: () => sessions.workPermissions?.get(sessionId),
+          watchPermissions: (listener: () => void) => sessions.subscribe(sessionId, listener),
+        }),
       runId,
       sessionId,
       model,
@@ -228,15 +234,16 @@ export async function createRuntime(config: RuntimeConfig) {
     }
   }
   function toolsFor(scope: ToolScope, skillTools?: ToolService, history = emptyHistory) {
-    const { mode, directory: root, sessionId } = scope
-    const policies = sessions.workPermissions
+    const { mode, directory: root, permissions } = scope
     const extraRoots =
-      mode === 'work' && sessionId && policies
-        ? () => policies.get(sessionId)?.writableDirectories ?? []
-        : undefined
+      permissions &&
+      (() => {
+        const grant = permissions()
+        return grant?.sandbox === 'full' ? [parse(root).root] : (grant?.writableDirectories ?? [])
+      })
     const readTools =
       plugins.tools || (root === directory && !extraRoots) ? tools : createWorkspaceTools(root, extraRoots)
-    const base = mode === 'work' ? workTools(root, readTools, extraRoots) : readTools
+    const base = mode === 'work' ? workTools(root, readTools, extraRoots, permissions) : readTools
     const contributions = [history, ...(toolProvider?.forScope(scope) ?? [])]
     return combineTools(base, skillTools ? [...contributions, skillTools] : contributions)
   }

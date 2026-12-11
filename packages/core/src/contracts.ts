@@ -77,6 +77,9 @@ export interface ToolService {
 /** The mode and resolved working directory for a tool contribution. */
 export interface ToolScope {
   mode: Mode
+  /** Returns the current grant at dispatch, including edits made during an approval. */
+  permissions?: () => WorkPermissions | undefined
+  watchPermissions?: (listener: () => void) => () => void
   directory: string
   /** Isolates tools with transient state when a new run starts. */
   runId?: string

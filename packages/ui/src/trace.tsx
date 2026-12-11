@@ -140,6 +140,8 @@ export function RunTimeline({ run }: { run?: Run }) {
             return (
               <li className="ha-step" key={i}>
                 {t('taskPermissions')} · {t(workAccessLabels[e.permissions.access])}
+                {' · '}
+                {t(`sandbox.${e.permissions.sandbox ?? 'workspace'}`)}
                 {e.permissions.writableDirectories.map((path) => (
                   <code key={path}>{path}</code>
                 ))}

@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises'
-import { LocalizedError, workArtifacts, workBrief } from '@lohu/protocol'
+import { LocalizedError, workArtifacts, workBrief, type WorkPermissions } from '@lohu/protocol'
 import type { AgentEvent, LoopService, ModelSelection, Run, ToolService } from '../contracts.ts'
 import { runNotice, transcript } from '../contracts.ts'
 import { prepareContext } from './context.ts'
@@ -20,6 +20,7 @@ export function workTools(
   directory: string,
   tools: ToolService,
   extraRoots?: () => readonly string[],
+  permissions?: () => WorkPermissions | undefined,
 ): ToolService {
   return {
     catalog: [
@@ -28,6 +29,7 @@ export function workTools(
     ],
     approval(call) {
       if (!documentTool(call.name)) return tools.approval?.(call)
+      if (permissions?.()?.sandbox === 'read-only') throw new LocalizedError({ code: 'WORK_READ_ONLY' })
       const args: unknown = JSON.parse(call.args)
       if (args && typeof args === 'object' && 'path' in args && typeof args.path === 'string')
         return {
@@ -39,6 +41,7 @@ export function workTools(
     async execute(call, signal, reportChange, reportImages) {
       const tool = documentTool(call.name)
       if (!tool) return tools.execute(call, signal, reportChange, reportImages)
+      if (permissions?.()?.sandbox === 'read-only') throw new LocalizedError({ code: 'WORK_READ_ONLY' })
       if ((await realpath(directory).catch(() => undefined)) !== directory)
         throw new LocalizedError({ code: 'WORKSPACE_DIRECTORY_UNAVAILABLE' })
       return tool.execute(directory, call.args, signal, reportChange, extraRoots?.() ?? [])
