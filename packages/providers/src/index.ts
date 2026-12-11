@@ -1,14 +1,16 @@
 import type { Component } from 'cordis'
 import type { ModelProvider } from '@lohu/core'
-import { legacyModelProvider, parseModelReference } from '@lohu/protocol'
+import { legacyModelProvider, modelReference, parseModelReference } from '@lohu/protocol'
 import type { ModelAdapter, ModelCredential } from './adapter.ts'
+import { anthropicProvider } from './anthropic/index.ts'
 import { openAIProvider } from './openai/index.ts'
 
 export type { ModelAdapter, ModelCredential, Transport } from './adapter.ts'
+export { anthropicProvider } from './anthropic/index.ts'
 export { openAIProvider, searchWeb } from './openai/index.ts'
 
 /** Built-in adapters in workbench display order. Hosts can supply their own registry. */
-export const modelAdapters: readonly ModelAdapter[] = [openAIProvider()]
+export const modelAdapters: readonly ModelAdapter[] = [openAIProvider(), anthropicProvider()]
 
 /** Captures the selected adapter and credential once per run, including its subsequent tool calls. */
 export function modelProviderPlugin(
@@ -21,12 +23,18 @@ export function modelProviderPlugin(
     apply(ctx) {
       const provider: ModelProvider = {
         current(requested, options) {
-          const name = requested ?? read(legacyModelProvider)?.defaultModel
+          let name = requested
+          if (name === undefined) {
+            const fallback = read(legacyModelProvider)?.defaultModel
+            if (!fallback) return
+            name = modelReference(legacyModelProvider, fallback)
+          }
           const ref = parseModelReference(name)
           if (!ref) return
           const adapter = adapters.find(({ id }) => id === ref.provider)
+          if (!adapter) return
           const config = read(ref.provider)
-          if (!adapter || !config) return
+          if (!config?.apiKey) return
           return {
             name,
             reasoningEffort: options?.reasoningEffort,

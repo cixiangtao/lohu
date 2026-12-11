@@ -105,6 +105,22 @@ const messages = {
   INVALID_API_KEY: ['API Key 格式无效。', 'Invalid API key format.'],
   API_KEY_REQUIRED: ['请填写此服务商的 API Key。', 'Enter an API key for this provider.'],
   INVALID_MODEL_PROVIDER: ['未知的模型服务商。', 'Unknown model provider.'],
+  PROVIDER_KEY_REJECTED: [
+    '{name} 拒绝了 API Key，请检查密钥。',
+    '{name} rejected the API key. Check your key and try again.',
+  ],
+  PROVIDER_MODELS_FORBIDDEN: [
+    '此 API Key 没有读取 {name} 模型列表的权限。',
+    'This API key cannot access the {name} model list.',
+  ],
+  PROVIDER_RATE_LIMITED: [
+    '{name} 暂时限制了请求，请稍后重试。',
+    '{name} rate-limited the request. Try again shortly.',
+  ],
+  PROVIDER_MODELS_UNAVAILABLE: [
+    '暂时无法读取 {name} 模型列表，请检查连接后重试。',
+    'The {name} model list is unavailable. Check your connection and try again.',
+  ],
   OPENAI_KEY_REJECTED: [
     'OpenAI 拒绝了 API Key，请检查密钥。',
     'OpenAI rejected the API key. Check your key and try again.',

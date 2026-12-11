@@ -37,7 +37,12 @@ export interface ToolImage {
 /** Bounds the number and total base64 length of tool images retained in one request. */
 export const toolImageLimits = { count: 4, base64Length: 8 * 1024 * 1024 }
 
-const imageMimeTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const imageMimeTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
+
+/** Media types accepted by the model-facing tool image pipeline. */
+export function isToolImageMimeType(value: string): value is (typeof imageMimeTypes)[number] {
+  return imageMimeTypes.some((mimeType) => mimeType === value)
+}
 
 /** Selects supported image parts within the model request's size and count limits. */
 export function selectToolImages(images: readonly ToolImage[]) {
@@ -46,7 +51,7 @@ export function selectToolImages(images: readonly ToolImage[]) {
   for (const image of images) {
     if (selected.length === toolImageLimits.count) break
     const { mimeType, data } = image
-    if (!imageMimeTypes.has(mimeType) || data.length > remaining || !/^[A-Za-z0-9+/]+={0,2}$/u.test(data))
+    if (!isToolImageMimeType(mimeType) || data.length > remaining || !/^[A-Za-z0-9+/]+={0,2}$/u.test(data))
       continue
     remaining -= data.length
     selected.push(image)

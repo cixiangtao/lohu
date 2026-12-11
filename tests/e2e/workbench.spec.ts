@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createRuntime, type LoopService, type ModelProvider, type ToolProvider } from '@lohu/core'
 import { webServer } from '@lohu/server'
-import { openAIProvider } from '@lohu/providers'
+import { anthropicProvider, openAIProvider } from '@lohu/providers'
 import type {
   ChatEditRequest,
   ContextPreviewRequest,
@@ -21,6 +21,8 @@ import type {
   WorkRequest,
 } from '@lohu/protocol'
 import { openModelSettings } from '../../apps/server/src/model-settings.ts'
+import { openSchedules } from '../../apps/server/src/schedules.ts'
+import { claudeResult } from '../fixtures/model-stream.ts'
 import { openPluginSettings } from '../../apps/server/src/plugin-settings.ts'
 import { openSkillSettings } from '../../apps/server/src/skill-settings.ts'
 import { openMcpSettings } from '../../apps/server/src/mcp-settings.ts'
@@ -1419,6 +1421,113 @@ test.concurrent('从插件设置导入并启用标准包，组件随启停生效
   await expect(pluginGuide).toHaveCount(0)
   await expect(globalGuide).toContainText('release-guide')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test.concurrent('从工作台配置 Anthropic，使用原生模型和同名自定义模型运行 Chat 与 Work', async ({
+  page,
+  onTestFinished,
+}) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-provider-ui-'))
+  const requests: { model: string; effort?: string }[] = []
+  const claude = anthropicProvider({
+    async fetch(input, init) {
+      const request = new Request(input, init)
+      expect(request.headers.get('authorization')).toBe('Bearer fixture-claude')
+      const url = new URL(request.url)
+      expect(url.origin).toBe('https://api.anthropic.com')
+      if (url.pathname === '/v1/models')
+        return Response.json({ data: [{ id: 'claude-sonnet-5-5' }], has_more: false })
+      expect(url.pathname).toBe('/v1/messages')
+      const body = await request.json()
+      requests.push({ model: body.model, effort: body.output_config?.effort })
+      return claudeResult([{ type: 'text', text: 'Claude 已完成 ' + body.model }])
+    },
+  })
+  const settings = await openModelSettings(join(directory, 'models.json'), [
+    openAIProvider({
+      fetch: () => {
+        throw new Error('Unexpected OpenAI request')
+      },
+    }),
+    claude,
+  ])
+  const runtime = await createRuntime({
+    profile: 'scripted',
+    directory,
+    database: ':memory:',
+    plugins: { modelProvider: settings.modelProvider },
+  })
+  const schedules = openSchedules(':memory:', runtime)
+  const host = webServer(runtime, join(process.cwd(), 'apps/web/dist'), settings, undefined, { schedules })
+  host.listen(0, '127.0.0.1')
+  await once(host, 'listening')
+  const url = 'http://127.0.0.1:' + (host.address() as AddressInfo).port
+  onTestFinished(async () => {
+    schedules.close()
+    host.close()
+    host.closeAllConnections()
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  await page.goto(url)
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  await dialog.getByRole('tab', { name: '模型接入' }).click()
+  await dialog.getByRole('button', { name: '配置 Anthropic' }).click()
+  await dialog.getByLabel('API Key').fill('fixture-claude')
+  await dialog.getByRole('button', { name: '测试连接' }).click()
+  await expect(dialog.getByText('连接成功，可以读取模型列表。')).toBeVisible()
+  await dialog.getByRole('button', { name: '保存连接' }).click()
+  await expect(dialog.getByText('Anthropic 连接已保存。')).toBeVisible()
+  await page.keyboard.press('Escape')
+  const picker = page.getByRole('button', { name: /选择模型，当前/ })
+  const menu = page.getByRole('dialog', { name: '模型', exact: true })
+  await picker.click()
+  await expect(menu.getByText('GPT-6.2 Astra')).toHaveCount(0)
+  await menu.getByRole('button', { name: 'Claude Sonnet 5.5' }).click()
+  await chooseSetting(page, page.getByRole('combobox', { name: /推理强度，当前/ }), '高')
+  await page.getByRole('textbox', { name: '任务内容' }).fill('使用 Claude')
+  await page.getByRole('button', { name: '发送任务' }).click()
+  await expect(page.getByText('Claude 已完成 claude-sonnet-5-5', { exact: true }).first()).toBeVisible()
+  expect(requests[0]).toEqual({ model: 'claude-sonnet-5-5', effort: 'high' })
+  const schedule = { prompt: 'Later', at: new Date(Date.now() + 3_600_000).toISOString() }
+  expect(
+    (
+      await page.request.post(url + '/api/schedules', {
+        data: { ...schedule, model: 'anthropic/claude-sonnet-5-5' },
+      })
+    ).status(),
+  ).toBe(201)
+  expect(
+    (
+      await page.request.post(url + '/api/schedules', {
+        data: { ...schedule, model: 'openai/claude-sonnet-5-5' },
+      })
+    ).status(),
+  ).toBe(400)
+  expect(
+    (
+      await page.request.post(url + '/api/model-settings', {
+        data: { provider: 'openai', apiKey: 'fixture-openai' },
+      })
+    ).ok(),
+  ).toBe(true)
+  await page.goto(url + '/?mode=work')
+  await expect(picker).toContainText('Claude Sonnet 5.5')
+  await picker.click()
+  await menu.getByRole('button', { name: '其他模型 ID' }).click()
+  const field = menu.getByRole('combobox', { name: '模型服务商' })
+  await chooseSetting(page, field, 'OpenAI')
+  await expect(menu.getByLabel('OpenAI 模型 ID')).toBeVisible()
+  await chooseSetting(page, field, 'Anthropic')
+  await menu.getByLabel('Anthropic 模型 ID').fill('gpt-6.2-astra')
+  await menu.getByRole('button', { name: '使用模型' }).click()
+  await page.getByRole('textbox', { name: '任务内容' }).fill('通过选定的服务商完成工作')
+  await page.getByRole('button', { name: '发送任务' }).click()
+  await expect.poll(() => requests.at(-1)).toEqual({ model: 'gpt-6.2-astra', effort: undefined })
+  await expect.poll(() => runtime.sessions.list().find(({ mode }) => mode === 'work')?.status).toBe('answer')
+  await page.reload()
+  await expect(picker).toContainText('anthropic/gpt-6.2-astra')
 })
 
 test.concurrent('从设置列表管理连接，并在手机上挑选近期模型和推理档位', async ({ page }) => {

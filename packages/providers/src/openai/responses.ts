@@ -8,7 +8,8 @@ import type {
 } from 'openai/resources/responses/responses'
 import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems'
 import type { Message, ModelService, ReasoningEffort, ToolDescription } from '@lohu/core'
-import { combineInstructions, contextAnalyzer } from './context.ts'
+import { combineInstructions } from '../adapter.ts'
+import { contextAnalyzer } from './context.ts'
 
 // Image tokens are estimated separately from the base64 transport encoding.
 const highDetailImageTokens = 4096

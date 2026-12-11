@@ -140,6 +140,16 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const composerInput = useRef<HTMLTextAreaElement>(null)
   const focusComposer = useRef(false)
   const navigationToggle = useRef<HTMLButtonElement>(null)
+  // Saves return the full runtime configuration. Apply snapshots in submission order across rows.
+  const modelSaves = useRef(Promise.resolve())
+  function saveModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal) {
+    const save = modelSaves.current.then(async () => {
+      const updated = await api<RuntimeInfo>('model-settings', draft, signal)
+      if (!signal.aborted) setInfo(updated)
+    })
+    modelSaves.current = save.catch(() => {})
+    return save
+  }
   const loadModelSettings = useCallback(async (signal: AbortSignal, id: string) => {
     const saved = await api<ModelSettings>(
       'model-settings?provider=' + encodeURIComponent(id),
@@ -894,10 +904,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           keyUrl,
           load: loadModelSettings,
           test: testModelSettings,
-          save: async (draft, signal) => {
-            const updated = await api<RuntimeInfo>('model-settings', draft, signal)
-            if (!signal.aborted) setInfo(updated)
-          },
+          save: saveModelSettings,
         }))}
       />
     </ThemeScope>

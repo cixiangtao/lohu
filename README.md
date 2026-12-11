@@ -32,25 +32,25 @@ npx @lohu/cli web
 
 直接请求本地 API 时，可以发送 `Accept-Language: en` 或 `Accept-Language: zh-CN`，默认返回简体中文。Lohu 自身的错误包含供程序识别的 `code`、可选的 `params`，以及本地化的 `error` 文案。会话快照和事件流也会按请求语言返回 Lohu 生成的运行提示。
 
-### 使用 OpenAI
+### 接入模型服务商
 
-1. 打开侧栏底部「设置」，在「模型接入」列表中配置 OpenAI。填写 API Key 后，可用「测试连接」检查密钥，再点击「保存连接」。已配置的连接可以从同一列表管理。
-2. 在输入框左下角选择模型。工作台提供从 GPT-6.2 Sol 到 GPT-5.6 Luna 的八个近期预设，可按名称或 ID 搜索。也可以通过「其他模型 ID」使用账号有权访问、支持函数调用的模型。[OpenAI 模型目录](https://developers.openai.com/api/docs/models)
-3. 在模型旁边选择推理强度。预设仅显示模型支持的档位，选「默认」时由 OpenAI 决定档位。浏览器按模型记住选择，提交任务时固定本轮的模型和强度。
+1. 打开「设置 → 模型接入」，选择 OpenAI 或 Anthropic，填写该服务商的 API Key。点击「测试连接」可检查模型列表访问权限，再点击「保存连接」。两家的密钥可以同时保存。
+2. 在输入框左下角选择本轮模型。菜单列出已配置服务商的预设，包括 OpenAI 的 GPT 系列和 Anthropic 的 Claude 系列。使用其他支持工具调用的模型时，在「其他模型 ID」中选择服务商并填写原始 ID。[OpenAI 模型目录](https://developers.openai.com/api/docs/models) · [Claude 模型目录](https://platform.claude.com/docs/en/models/overview)
+3. 在模型旁边选择推理强度。菜单显示该预设支持的档位，「默认」沿用服务商的设置。浏览器按服务商和模型记住选择。
 
-密钥保存在本机数据目录的 `.model-settings.json`，设置接口只向网页返回配置状态。模型菜单读取[服务商适配器提供的内置预设](packages/providers/src/openai/models.ts)。候选顺序参考 Codex，推理档位依据公开 API 文档，账号的实际访问权限由 OpenAI 决定。使用 OpenAI 时，请求会包含当前任务、此前成功完成的对话轮次和本轮相关工具结果。[Codex 模型管理源码](https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/manager.rs)
+密钥按服务商保存在本机数据目录的 `.model-settings.json`。工作台从本机服务读取连接状态和内置模型预设，打开菜单无需访问远端。旧版保存的 OpenAI 密钥、默认模型和浏览器选择继续可用。发送任务后，所选服务商会收到当前提问、相关对话历史和工具结果。本轮的后续工具调用继续使用启动时选定的服务商、模型和密钥。
 
 Chat 和 Work 会在模型生成时逐段呈现 Markdown 正文，并显示模型发出的阶段说明。收到 Responses 模型的推理摘要时，对话会自动展开摘要并逐段更新，也可以手动收起。若本轮只收到推理用量，回答上方会说明这一点。刷新页面后，当前回复会从已接收的内容继续显示。[OpenAI 推理摘要](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries)
 
 ### 搜索与读取网页
 
-配置 OpenAI 后，Chat 和 Work 可使用 `web_search` 查找最新资料，使用 `web_fetch` 核对原文，并在回答中引用来源。搜索使用同一 API Key 单独调用 OpenAI 的 `gpt-5-mini` 和 Web Search，会产生相应 API 用量。执行轨迹保存来源网址、摘要和读取结果。
+Chat 和 Work 可使用 `web_fetch` 核对原文。配置 OpenAI 后，两种模式还可使用 `web_search` 查找最新资料。即使本轮选择 Claude，搜索也会单独使用已保存的 OpenAI 密钥调用 `gpt-5-mini` 和 Web Search，产生相应 API 用量。执行轨迹保存来源网址、摘要和读取结果。
 
 网页读取支持公开 HTTP(S) 文本和 HTML，最多跟随五次重定向、读取 2 MiB 并返回前 32,000 个字符。使用本地 TUN 代理且 DNS 返回 198.18.0.0/15 模拟地址时，工作台会请求确认通过代理读取指定 HTTPS 站点。信任本机代理时，也可在启动服务前设置 `LOHU_WEB_FAKE_IP=1`。
 
 ### 附件与会话引用
 
-点击输入框的回形针、将文件拖到输入区域，或直接粘贴截图，可将附件加入当前草稿。用 `@` 选择其他会话，可引用选择时的提问和最终回答。Chat 和 Work 使用 `read_attachment` 读取这些资料。单文件上限 5 MiB，图片识别使用支持图像的 Responses 模型，其他二进制文件可交给 Work 中的命令处理。附件保存在本机数据目录的 `attachments/` 内。
+点击输入框的回形针、将文件拖到输入区域，或直接粘贴截图，可将附件加入当前草稿。用 `@` 选择其他会话，可引用选择时的提问和最终回答。Chat 和 Work 使用 `read_attachment` 读取这些资料。单文件上限 5 MiB，图片识别使用支持图像的 OpenAI Responses 或 Anthropic Messages 模型，其他二进制文件可交给 Work 中的命令处理。附件保存在本机数据目录的 `attachments/` 内。
 
 ### 切换 Chat 和 Work
 
@@ -129,7 +129,7 @@ Streamable HTTP 用 `url` 和可选 `headers`。本地 stdio 用 `command`、`ar
 
 MCP 规范定义传输和消息协议，本机连接的配置路径和字段由各客户端管理。Lohu 当前使用官方 TypeScript SDK v1，支持 `2025-11-25` 及 SDK 可协商的更早协议版本。插件包内的连接使用 Agent Plugins 1.0 的便携配置格式。[MCP 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [官方 SDK 版本说明](https://ts.sdk.modelcontextprotocol.io/)
 
-选择模型后，可以直接要求它通过某个 MCP 服务处理任务。「可用工具」显示 `mcp_search_tools` 和 `mcp_call_tool`。Lohu 按服务搜索工具定义，再转发实际调用。客户端在首次搜索或调用时连接，后续复用，Lohu 退出时关闭连接。工具结果支持文本和结构化 JSON。使用 OpenAI Responses 模型时，本轮工具返回的图片也可以交给模型。HTTP 鉴权可配置请求头。
+选择模型后，可以直接要求它通过某个 MCP 服务处理任务。「可用工具」显示 `mcp_search_tools` 和 `mcp_call_tool`。Lohu 按服务搜索工具定义，再转发实际调用。客户端在首次搜索或调用时连接，后续复用，Lohu 退出时关闭连接。工具结果支持文本和结构化 JSON。使用支持图像的 OpenAI Responses 或 Anthropic Messages 模型时，本轮工具返回的图片也可以交给模型。HTTP 鉴权可配置请求头。
 
 ### 在 Work 中运行验证命令
 
@@ -141,7 +141,7 @@ Lohu 的依赖包含 Cua Driver SDK。安装依赖并启动 Lohu 后，打开 Wo
 
 在 macOS 上，去「系统设置 → 隐私与安全性」，为启动 Lohu 的宿主应用（例如终端或 IDE）开启「辅助功能」和「屏幕与系统音频录制」，再重启相应应用和 Lohu。可以在 Work 中用 `computer_check_permissions` 查看系统识别的宿主及权限状态。 [进程内权限归属](https://cua.ai/docs/cua-driver/guides/use-the-sdk)
 
-打开本机计算器，在 Work 中选 GPT-6.2 Astra 或 Sol，输入「使用 Lohu 的桌面工具读取计算器窗口截图，告诉我显示区里的数字」，检查调用的目标窗口并确认。截图作为工具结果发给所选的 OpenAI 模型。Lohu 在当前一轮中保留最近的截图，执行轨迹保存文字和图片数量。使用 Chat Completions 的模型可以读取工具的文字结果。
+打开本机计算器，在 Work 中选 GPT-6.2 Astra 或 Sol，输入「使用 Lohu 的桌面工具读取计算器窗口截图，告诉我显示区里的数字」，检查调用的目标窗口并确认。截图作为工具结果发给所选模型。Lohu 在当前一轮中保留最近的截图，执行轨迹保存文字和图片数量。使用 Chat Completions 的模型可以读取工具的文字结果。
 
 桌面操作默认每次询问。需要连续操作时，可以在确认卡片里点「始终允许桌面操作」，或在「设置 → 通用 → 桌面操作权限」选择「完全访问」。授权保存在本机，重启后仍适用于所有 Work 任务的内置桌面工具。切回「每次询问」即可撤销。文件写入和外部 MCP 调用仍各自确认。
 
@@ -200,6 +200,7 @@ flowchart TB
     Packages -->|"附带的 MCP 连接"| MCP
     Packages -->|"附带的 Skills"| Skills
     Adapter -->|"Responses 或 Chat Completions"| OpenAI["OpenAI API"]
+    Adapter -->|"Messages"| Anthropic["Anthropic API"]
     MCP <-->|"stdio 或 Streamable HTTP"| External["MCP Server"]
     Tools -->|"读取资料、创建 Work 交付文件"| Workspace["本地工作区"]
 ```
@@ -208,11 +209,11 @@ flowchart TB
 
 发送前可在输入区打开上下文分析，查看首次模型请求的估算 Token 数、各项输入来源和已知模型窗口。每次模型请求最多分配 96,000 个估算输入 Token，模型窗口已知时同时受窗口 80% 限制，其中历史最多使用 32,000 个估算 Token。较早的轮次超出预算时，Lohu 保留近期轮次，并在剩余预算内摘录较早的提问和回答。较长的工具结果保留首尾供模型参考，完整内容仍保存在执行轨迹里。
 
-执行轨迹会显示发生过的上下文调整，包括保留或省略了多少轮、留下的摘录和截短的工具结果。Work 的进度摘要请求也计入本段执行预算。OpenAI 返回用量时，轨迹同时展示每次请求实际使用的输入和输出 Token，以及接口提供的缓存和推理细分。输入预览仍是本地估算。
+执行轨迹会显示发生过的上下文调整，包括保留或省略了多少轮、留下的摘录和截短的工具结果。Work 的进度摘要请求也计入本段执行预算。服务商返回用量时，轨迹同时展示每次请求实际使用的输入和输出 Token，以及接口提供的缓存和推理细分。输入预览仍是本地估算。
 
 1. **提交与订阅。** 网页通过 HTTP 提交任务，并通过 SSE 接收运行事件。服务端先持久化事件，浏览器重连时按事件游标补齐缺失记录。
 2. **决策与执行。** 在模型模式下，所选服务商的适配器把模型响应转换为工具请求或回答。模型请求工具时，运行循环执行调用、记录参数和结果，再把结果交回模型。
-3. **结束或暂停。** OpenAI 返回完成状态和非空的最终文本，且当前没有工具请求时，适配器交回最终回答。OpenAI 模型请求遇到可重试错误时最多重试两次。Work 按执行预算和工具调用结果决定何时暂停，Chat 在连续八次模型决策后还需要执行时以错误结束。同一会话一次只执行一个任务，也可以取消当前任务。
+3. **结束或暂停。** 模型返回完成状态和非空的最终文本，且当前没有工具请求时，适配器交回最终回答。两个内置适配器均允许 SDK 对可重试的模型请求重试两次。Work 按执行预算和工具调用结果决定何时暂停，Chat 在连续八次模型决策后还需要执行时以错误结束。同一会话一次只执行一个任务，也可以取消当前任务。
 
 ### 仓库结构
 
@@ -235,7 +236,7 @@ flowchart TB
 - `sessions`、`tools`、`loop` 分别替换会话存储、工具集和运行循环。默认实现使用 SQLite、只读工作区工具和固定测试循环。
 - `toolProvider` 可通过 Cordis 增量提供工具。组件提供 `toolProvider` 服务，`forScope({ mode, directory, workspaceId })` 返回当前任务能使用的 `ToolService` 列表。工具按返回顺序合并，基础工具和较早的来源优先处理同名调用。内置模型循环、上下文预览和「可用工具」共用工作区与模式解析。标准包的 MCP 连接由同一个 MCP 工具提供器装配。
 - `skillProvider` 随工作区解析可用 Skill，提供名称和简介、显式选择的指令以及 `read_skill` 工具。内置模型循环和上下文预览使用同一套加载规则。
-- `modelProvider` 按模型 ID 和生成设置提供本轮的 `ModelService`。在 `@lohu/providers` 实现 `ModelAdapter` 的 `createModel` 和 `listModels`，声明服务商 ID、名称及模型预设，再加入 `modelAdapters`。工作台会按注册信息显示连接和模型。使用 `model` 也可以为模型模式注入单个模型服务。[OpenAI 适配器](packages/providers/src/openai/index.ts)
+- `modelProvider` 按模型 ID 和生成设置提供本轮的 `ModelService`。在 `@lohu/providers` 实现 `ModelAdapter` 的 `createModel` 和 `listModels`，声明服务商 ID、名称及模型预设，再加入 `modelAdapters`。工作台会按注册信息显示连接和模型。使用 `model` 也可以为模型模式注入单个模型服务。[服务商注册入口](packages/providers/src/index.ts) · [OpenAI 适配器](packages/providers/src/openai/index.ts) · [Anthropic 适配器](packages/providers/src/anthropic/index.ts)
 
 安装依赖后，将下面的示例保存为仓库根目录的 `example.ts`，运行 `node example.ts` 即可查看一轮任务的完整事件。
 
@@ -275,7 +276,7 @@ try {
 
 | 端点                                                           | 用途                                                        |
 | -------------------------------------------------------------- | ----------------------------------------------------------- |
-| `GET /api/config`                                              | 读取循环、模型设置状态、工作区及工具说明                    |
+| `GET /api/config`                                              | 读取循环、服务商列表 `modelProviders`、工作区及工具说明     |
 | `GET /api/tools`                                               | 按 `mode` 和可选 `sessionId` 或 `workspaceId` 读取工具列表  |
 | `POST /api/workspaces`                                         | 用 `directory` 登记本机目录并返回工作区 ID                  |
 | `POST /api/workspaces/pick`                                    | 用 macOS 选择器登记工作区，取消时返回 `null`                |
@@ -297,7 +298,7 @@ try {
 | `POST /api/sessions/:id/runs/:runId/cancel`                    | 取消正在执行的任务                                          |
 | `POST /api/sessions/:id/approvals/:approvalId`                 | 用 `allow` 决定一条待处理的工具确认                         |
 
-POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `model`。模型引用使用 `provider/model-id`；兼容旧客户端的无前缀 ID 继续选择 OpenAI。`null` 启用本地测试模式，省略则使用运行时默认值。模型模式可选传入 `reasoningEffort`，例如 `high`，档位需与所选模型兼容。
+POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `model`。模型引用使用 `provider/model-id`，例如 `anthropic/claude-sonnet-5-5`。旧客户端的无前缀 ID 继续选择 OpenAI。`null` 启用本地测试模式，省略则使用运行时默认值。模型模式可选传入 `reasoningEffort`，例如 `high`，档位需与所选模型兼容。
 
 `POST /api/sessions` 和 `POST /api/work` 可接收 `workspaceId`。省略时使用 `GET /api/config` 中的默认工作区策略 `managedWorkspaces`。默认自动分配开启时，`GET /api/sessions/:id` 会在 `workspace` 中返回实际目录。从会话交接时，任务继承源会话的 `workspaceId`。
 
@@ -341,7 +342,7 @@ corepack pnpm exec playwright install chromium
 corepack pnpm test:e2e                 # Vitest 运行 Playwright 桌面和移动视口测试
 ```
 
-测试使用固定循环和模型替身，运行时无需 OpenAI API Key。浏览器测试使用独立的临时数据库。本机已安装 Chrome 时，可用 `PLAYWRIGHT_CHANNEL=chrome corepack pnpm test:e2e` 运行。
+测试使用固定循环和模型替身，运行时无需真实的模型 API Key。浏览器测试使用独立的临时数据库。本机已安装 Chrome 时，可用 `PLAYWRIGHT_CHANNEL=chrome corepack pnpm test:e2e` 运行。
 
 ## 设计参考
 

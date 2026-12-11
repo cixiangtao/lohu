@@ -1,4 +1,5 @@
 export { createRuntime, type Runtime, type RuntimeConfig } from './runtime.ts'
+export { estimateContextByBytes } from './plugins/context.ts'
 export { ModelUnavailable, SessionBusy, ToolOutcomeUnknown, WorkspaceError } from './contracts.ts'
 export type { AgentEvent, ContextAnalysis, ModelRunOptions, ReasoningEffort } from '@lohu/protocol'
 export type { Mode } from '@lohu/protocol'
@@ -6,6 +7,7 @@ export type { WorkExecutionLimits } from './plugins/work-budget.ts'
 
 export {
   service,
+  isToolImageMimeType,
   selectToolImages,
   toolImageLimits,
   type LoopService,

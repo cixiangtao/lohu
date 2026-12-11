@@ -19,10 +19,8 @@ function total(tokens: ContextAnalysis['tokens']) {
   return Object.values(tokens).reduce((sum, count) => sum + count, 0)
 }
 
-function estimate(model: ModelService, input: ModelContextInput): ContextAnalysis {
-  if (model.analyzeContext) return model.analyzeContext(input)
-
-  // Providers without a tokenizer use a conservative UTF-8 byte estimate.
+/** Conservative local input estimate for providers without a local tokenizer. */
+export function estimateContextByBytes(input: ModelContextInput): ContextAnalysis {
   const tokens = {
     instructions: Buffer.byteLength(input.taskInstructions ?? ''),
     toolDefinitions: input.tools.length ? Buffer.byteLength(JSON.stringify(input.tools)) : 0,
@@ -39,6 +37,10 @@ function estimate(model: ModelService, input: ModelContextInput): ContextAnalysi
     } else tokens[category] += Buffer.byteLength(JSON.stringify(message))
   }
   return { contextWindow: null, tokens }
+}
+
+function estimate(model: ModelService, input: ModelContextInput): ContextAnalysis {
+  return model.analyzeContext?.(input) ?? estimateContextByBytes(input)
 }
 
 /** Bounds a text excerpt while retaining its beginning and ending. */

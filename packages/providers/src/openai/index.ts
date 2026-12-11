@@ -5,10 +5,10 @@ import type {
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions'
 import type { Message, ModelService, ReasoningEffort, ToolDescription } from '@lohu/core'
-import { instructions, type ModelAdapter, type Transport } from '../adapter.ts'
+import { combineInstructions, instructions, type ModelAdapter, type Transport } from '../adapter.ts'
 import { openAIModels } from './models.ts'
 import { responsesModel } from './responses.ts'
-import { combineInstructions, contextAnalyzer } from './context.ts'
+import { contextAnalyzer } from './context.ts'
 
 // Use Responses for tool calling with the current GPT-6 and GPT-5.6 Luna presets.
 const responsesFamily = /^(?:ft:)?gpt-(?:6|5\.6-luna)(?:[.:-]|$)/
@@ -32,7 +32,7 @@ function serialize(message: Message): ChatCompletionMessageParam {
   if (message.role === 'tool') {
     const { id, text, images } = message
     const content = images?.length
-      ? `${text}\n[Tool images require a Responses model in Lohu, such as GPT-6.2.]`
+      ? `${text}\n[Use a model with tool image support to inspect these images.]`
       : text
     return { role: 'tool', tool_call_id: id, content }
   }

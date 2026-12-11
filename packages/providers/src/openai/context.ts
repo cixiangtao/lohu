@@ -1,5 +1,6 @@
 import { countTokens } from 'gpt-tokenizer/encoding/o200k_base'
 import type { ContextAnalysis, Message, ModelContextInput, ToolDescription } from '@lohu/core'
+import { combineInstructions } from '../adapter.ts'
 
 // Published API context windows for the curated model aliases.
 // https://developers.openai.com/api/docs/models
@@ -18,11 +19,6 @@ const longContextModels = new Set([
 const tokenOptions = { disallowedSpecial: new Set<string>() }
 const textTokens = (text: string) => countTokens(text, tokenOptions)
 const payloadTokens = (payload: unknown) => textTokens(JSON.stringify(payload))
-
-/** Appends the scoped instruction block using the same representation as the preview. */
-export function combineInstructions(base: string, scoped?: string) {
-  return scoped ? base + '\n\n' + scoped : base
-}
 
 /** Estimates visible input locally from the adapter's own message and tool representations. */
 export function contextAnalyzer(
