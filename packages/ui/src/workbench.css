@@ -2655,12 +2655,49 @@
   }
 }
 
-.ha-reference-select {
-  width: 2.5rem;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
+.ha-compose-form {
+  position: relative;
+}
+.ha-reference-menu {
+  position: absolute;
+  z-index: 5;
+  inset-inline: 0;
+  bottom: calc(100% + 4px);
+  max-height: min(28dvh, 14rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--popover-foreground);
+  background: var(--popover);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+.ha-reference-menu output {
+  display: block;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.ha-reference-menu table {
+  width: 100%;
+  table-layout: fixed;
+}
+.ha-reference-row td:last-child {
+  width: 2rem;
+}
+.ha-reference-row td:first-child button {
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+}
+.ha-reference-row[aria-selected='true'] td:first-child button {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.ha-reference-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ha-schedules {

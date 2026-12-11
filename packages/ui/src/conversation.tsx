@@ -1,7 +1,8 @@
 import { CompactSummary } from './context-preview.js'
 import { RoundChanges } from './file-changes.js'
 import { copyFor, useLocale } from './locale.js'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
+import { useComposerReferences, type ComposerReferences } from './composer-references.js'
 import { cn } from 'cn'
 import {
   ArrowUp,
@@ -101,6 +102,7 @@ export function Composer({
   editRemovesFollowing,
   onFiles,
   references,
+  referenceSource,
   attaching,
 }: {
   value: string
@@ -123,12 +125,25 @@ export function Composer({
   editRemovesFollowing?: boolean
   onFiles?: (files: File[]) => void
   references?: ReactNode
+  referenceSource?: ComposerReferences
   attaching?: boolean
 }) {
   const { locale, t } = useLocale()
   const { text, attachments } = splitAttachmentPrompt(value)
   const editHelp = useId()
   const fileInput = useRef<HTMLInputElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  useImperativeHandle(inputRef, () => input.current!, [])
+  const maxLength = attachments.length ? Math.max(0, 7999 - attachmentPrompt('', attachments).length) : 8000
+  const updateText = (next: string) => onChange(attachmentPrompt(next, attachments))
+  const mention = useComposerReferences({
+    source: referenceSource,
+    input,
+    text,
+    update: updateText,
+    maxLength,
+    disabled,
+  })
   const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : onQueue ? 'enqueue' : 'sendTask')
   const mode = model || (profile ? profileText(profile, locale) : undefined)
   const send = () => {
@@ -136,11 +151,14 @@ export function Composer({
   }
   return (
     <form
+      className="ha-compose-form"
       onSubmit={(e) => {
         e.preventDefault()
         send()
       }}
     >
+      {mention.menu}
+      {mention.notice}
       <InputGroup className="ha-composer">
         {onCancelEdit && (
           <InputGroupAddon align="block-start" className="ha-composer-edit">
@@ -188,14 +206,24 @@ export function Composer({
               if (!disabled) onFiles(Array.from(e.clipboardData.files))
             }
           }}
-          ref={inputRef}
+          ref={input}
+          aria-autocomplete={referenceSource ? 'list' : undefined}
+          aria-controls={mention.controls}
+          aria-activedescendant={mention.selected}
           aria-label={t('taskContent')}
           aria-describedby={onCancelEdit ? editHelp : undefined}
           value={text}
           placeholder={placeholder ?? t('defaultPrompt')}
-          maxLength={attachments.length ? Math.max(0, 7999 - attachmentPrompt('', attachments).length) : 8000}
-          onChange={(e) => onChange(attachmentPrompt(e.target.value, attachments))}
+          maxLength={maxLength}
+          onChange={(e) => {
+            updateText(e.target.value)
+            mention.track(e.currentTarget)
+          }}
+          onSelect={(e) => mention.track(e.currentTarget)}
+          onBlur={mention.dismiss}
+          aria-haspopup={referenceSource ? 'grid' : undefined}
           onKeyDown={(e) => {
+            if (mention.onKeyDown(e)) return
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
               e.preventDefault()
               send()
@@ -259,6 +287,7 @@ export function Composer({
             )}
             {attaching && <output>{t('uploading')}</output>}
             {references}
+            {mention.trigger}
             {permissionsControl}
             {contextControl}
             {running ? (

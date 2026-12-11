@@ -290,6 +290,23 @@ export function webServer(
         return res.end()
       }
       if (method === 'GET' && path === '/api/config') return send(res, 200, config(locale))
+      if (method === 'GET' && path === '/api/file-references') {
+        const params = new URL(req.url!, 'http://localhost').searchParams
+        const sessionId = params.get('sessionId') ?? undefined
+        const workspaceId = params.get('workspaceId') ?? undefined
+        if ((sessionId !== undefined && !isId(sessionId)) || (sessionId && workspaceId !== undefined))
+          return fail(400, 'INVALID_SESSION_SELECTION')
+        if (workspaceId !== undefined && !isId(workspaceId)) return fail(400, 'INVALID_WORKSPACE_SELECTION')
+        const controller = new AbortController()
+        res.once('close', () => controller.abort())
+        const items = await runtime.fileReferences(
+          { sessionId, workspaceId },
+          params.get('query') ?? '',
+          controller.signal,
+        )
+        if (!res.destroyed) send(res, 200, items)
+        return
+      }
       if (method === 'GET' && path === '/api/computer-access' && runtime.computerAccess)
         return send(res, 200, { access: runtime.computerAccess })
       if (method === 'GET' && path === '/api/work-access' && runtime.workAccess)

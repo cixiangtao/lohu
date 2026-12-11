@@ -526,6 +526,12 @@ export interface WorkspaceEntry {
   kind: 'directory' | 'file'
 }
 
+/** A name relative to the working directory used by the conversation's file tools. */
+export interface WorkspaceFileReference {
+  path: string
+  kind: WorkspaceEntry['kind']
+}
+
 export interface WorkspacePreview {
   kind: 'text' | 'markdown' | 'html' | 'image' | 'pdf' | 'binary'
   revision: string

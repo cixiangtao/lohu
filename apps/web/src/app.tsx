@@ -23,6 +23,7 @@ import type {
   WorkPermissions,
   Workspace,
   WorkspaceEntry,
+  WorkspaceFileReference,
   WorkspacePreview,
   WorkRequest,
 } from '@lohu/protocol'
@@ -713,6 +714,15 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       api<WorkspaceEntry[]>('sessions/' + id + '/files?' + new URLSearchParams({ path }), undefined, signal),
     [id],
   )
+  const listReferences = useCallback(
+    (query: string, signal: AbortSignal) => {
+      const params = new URLSearchParams({ query })
+      if (id) params.set('sessionId', id)
+      else if (draftWorkspaceId) params.set('workspaceId', draftWorkspaceId)
+      return api<WorkspaceFileReference[]>('file-references?' + params, undefined, signal)
+    },
+    [id, draftWorkspaceId],
+  )
   const readPreview = useCallback(
     (path: string, offset: number, revision: string | undefined, signal: AbortSignal) => {
       const query = new URLSearchParams({ path, offset: String(offset) })
@@ -904,27 +914,12 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
             <Composer
               onFiles={(files) => void attach(files)}
               attaching={attaching}
-              references={
-                items.some((item) => item.id !== id) && (
-                  <select
-                    className="ha-reference-select"
-                    aria-label={t('referenceSession')}
-                    title={t('referenceSession')}
-                    value=""
-                    disabled={blocked}
-                    onChange={(e) => void attach(e.target.value)}
-                  >
-                    <option value="">@</option>
-                    {items
-                      .filter((item) => item.id !== id)
-                      .map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.title}
-                        </option>
-                      ))}
-                  </select>
-                )
-              }
+              referenceSource={{
+                scope: id ?? mode + '/' + draftWorkspaceId,
+                files: listReferences,
+                sessions: items.filter((item) => item.id !== id),
+                selectSession: (other) => void attach(other),
+              }}
               inputRef={composerInput}
               value={edit?.text ?? draft}
               placeholder={inWorkTask ? t('workFollowUp') : mode === 'work' ? t('workPrompt') : undefined}

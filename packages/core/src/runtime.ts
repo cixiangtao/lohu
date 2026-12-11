@@ -43,6 +43,7 @@ import {
   type ToolService,
 } from './contracts.ts'
 import { sqliteSessions } from './plugins/sessions.ts'
+import { findFileReferences } from './plugins/file-references.ts'
 import { createWorkspaceTools, workspaceTools } from './plugins/tools.ts'
 import { createModelLoop, createScriptedLoop, scriptedLoop } from './plugins/loops.ts'
 import { createWorkLoop, workContinuation, workInstructions, workPrompt, workTools } from './plugins/work.ts'
@@ -846,6 +847,19 @@ export async function createRuntime(config: RuntimeConfig) {
             readProjectHistory(project, peer, run, event, offset, sessions.outputs),
         }
       }),
+    async fileReferences(
+      scope: Pick<SessionScope, 'sessionId' | 'workspaceId'>,
+      query: string,
+      signal: AbortSignal,
+    ) {
+      const session = scope.sessionId ? sessions.get(scope.sessionId) : undefined
+      if (scope.sessionId && !session) throw new LocalizedError({ code: 'SESSION_NOT_FOUND' })
+      const workspace = workspaceFor(session ? session.workspaceId : scope.workspaceId)
+      if (!session && workspace?.parentId) throw new WorkspaceError({ code: 'WORKSPACE_NOT_FOUND' })
+      // New managed sessions receive an empty directory only when their first message is sent.
+      if (!session && managedRoot && workspace?.id === workspaces?.defaultWorkspace.id) return []
+      return findFileReferences(workspace?.directory ?? directory, query, signal)
+    },
     fileScope(id: string) {
       const session = sessions.get(id)
       if (!session) return

@@ -135,3 +135,38 @@ test('预览按 UTF-8 字节分页，拒绝混读不同版本并保留原件下�
   })
   expect(await (await request('preview', 'opaque.bin')).json()).toMatchObject({ kind: 'binary', size: 3 })
 })
+
+test('引用候选只列出将要使用的工作区，默认新建的独立目录保持空白', async ({ onTestFinished }) => {
+  const root = await mkdtemp(join(tmpdir(), 'lohu-file-refs-'))
+  const project = join(root, 'chosen')
+  await mkdir(join(project, '参考 文本'), { recursive: true })
+  await writeFile(join(project, '参考 文本', '验收 清单.md'), 'content')
+  await mkdir(join(project, 'dist'))
+  await writeFile(join(project, 'dist', '另一份清单'), '')
+  const runtime = await createRuntime({
+    directory: project,
+    managedWorkspaceRoot: join(root, 'managed'),
+    database: ':memory:',
+    profile: 'scripted',
+  })
+  onTestFinished(async () => {
+    await runtime.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const signal = new AbortController().signal
+  const workspaceId = (await runtime.workspaces!.add(project)).id
+  const sessionId = runtime.createSession()
+  expect(await runtime.fileReferences({}, '', signal)).toEqual([])
+  expect(await runtime.fileReferences({ sessionId }, '清单', signal)).toEqual([])
+  expect(await runtime.fileReferences({ workspaceId }, '', signal)).toEqual([
+    { path: '参考 文本', kind: 'directory' },
+  ])
+  const found = [{ path: '参考 文本/验收 清单.md', kind: 'file' }]
+  expect(await runtime.fileReferences({ workspaceId }, '清单', signal)).toEqual(found)
+  expect(
+    await runtime.fileReferences({ sessionId: runtime.createSession(workspaceId) }, '参考 文本/验', signal),
+  ).toEqual(found)
+  await expect(
+    runtime.fileReferences({ workspaceId: runtime.sessions.get(sessionId)!.workspaceId }, '', signal),
+  ).rejects.toThrow()
+})

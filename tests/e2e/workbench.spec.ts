@@ -2513,7 +2513,11 @@ test('附件、会话引用和定时任务管理可从工作台直接操作', as
   await expect(
     cards.locator('[data-kind="file"]').filter({ hasText: 'report.pdf' }).locator('svg').first(),
   ).toBeVisible()
-  await page.getByRole('combobox', { name: '引用会话' }).selectOption(source.id)
+  await page.getByRole('button', { name: '引用文件或会话' }).click()
+  await page
+    .getByRole('grid', { name: '引用候选' })
+    .getByRole('button', { name: '列出目录', exact: true })
+    .click()
   await expect(
     cards.locator('[data-kind="session"]').getByText('列出目录', { exact: true }).first(),
   ).toBeVisible()
@@ -2999,4 +3003,109 @@ test.concurrent('Work 队列刷新后可编辑、撤回或转为追加，关页�
       .map((e) => e.text),
   ).toEqual(['应在本轮补充'])
   expect(read().queue).toEqual([])
+})
+
+test('从 @ 目录下钻引用带空格的文件，Chat 读取后将剪贴板里的路径交给 Work 排队修改', async ({
+  page,
+  onTestFinished,
+}) => {
+  const root = await mkdtemp(join(tmpdir(), 'lohu-ref-browser-'))
+  const directory = join(root, 'project')
+  const path = '素材 目录/最终 方案.md'
+  await mkdir(join(directory, '素材 目录'), { recursive: true })
+  await writeFile(join(directory, path), '文档版本 v1')
+  const gate = new EventEmitter()
+  const release = once(gate, 'release')
+  const settings = await openModelSettings(join(root, 'models.json'))
+  await settings.save({ apiKey: 'fixture' })
+  const provider: ModelProvider = {
+    current: () => ({
+      name: 'gpt-6.2-sol',
+      service: {
+        async decide(messages) {
+          const last = messages.at(-1)!
+          if (last.role === 'tool') return { kind: 'answer', text: last.text }
+          const typed = messages.findLast((m) => m.role === 'user')!.text
+          const ref = /@"([^"]+)"/u.exec(typed)?.[1]
+          if (!ref) {
+            await release
+            return { kind: 'answer', text: '首轮完成' }
+          }
+          const edit = typed.includes('更新')
+          return {
+            kind: 'tools',
+            text: '',
+            calls: [
+              {
+                id: crypto.randomUUID(),
+                name: edit ? 'edit_file' : 'read_file',
+                args: JSON.stringify(edit ? { path: ref, old_text: 'v1', new_text: 'v2' } : { path: ref }),
+              },
+            ],
+          }
+        },
+      },
+    }),
+  }
+  const runtime = await createRuntime({
+    directory,
+    database: ':memory:',
+    profile: 'model',
+    plugins: {
+      modelProvider: { provide: ['modelProvider'], apply: (ctx) => ctx.provide('modelProvider', provider) },
+    },
+  })
+  const server = webServer(runtime, 'apps/web/dist', settings)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    gate.emit('release')
+    server.closeAllConnections()
+    await new Promise<void>((done) => server.close(() => done()))
+    await runtime.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  await page.addInitScript(() => localStorage.setItem('hala.model', 'gpt-6.2-sol'))
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(origin)
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  const options = page.getByRole('grid', { name: '引用候选' })
+  await input.fill('user@example.org')
+  await expect(options).toHaveCount(0)
+  await input.fill('@素材')
+  await expect(options.getByRole('button', { name: '素材 目录/' })).toBeVisible()
+  await input.press('Enter')
+  await expect(input).toHaveValue('@"素材 目录/" ')
+  await input.fill('@"素材')
+  await expect(options.getByRole('button', { name: '素材 目录/' })).toBeVisible()
+  await input.press('Tab')
+  await expect(input).toHaveValue('@"素材 目录/')
+  await expect(options.getByRole('button', { name: path })).toBeInViewport()
+  await input.press('Enter')
+  const reference = '@"' + path + '"'
+  await expect(input).toHaveValue(reference + ' ')
+  await input.press('ControlOrMeta+a')
+  await input.press('ControlOrMeta+c')
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(reference + ' ')
+  await input.fill('读取 ' + reference)
+  await input.press('Enter')
+  await expect(page.locator('.ha-answer').last()).toHaveText('文档版本 v1')
+  const taskId = crypto.randomUUID()
+  const first = runtime.createWork({ taskId, prompt: '等待下一项任务' })
+  await page.goto(origin + '/?mode=work&session=' + taskId)
+  await input.fill('更新 ')
+  await input.press('End')
+  await input.press('ControlOrMeta+v')
+  await expect(input).toHaveValue('更新 ' + reference + ' ')
+  await page.getByRole('button', { name: '排到下一轮' }).click()
+  await expect(page.getByRole('region', { name: '下一轮队列' })).toContainText(reference)
+  gate.emit('release')
+  await first.done
+  await expect.poll(() => readFile(join(directory, path), 'utf8')).toBe('文档版本 v2')
+  await expect.poll(() => runtime.sessions.get(taskId)?.runs.at(-1)?.status).toBe('answer')
+  expect(
+    await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]),
+  ).toEqual([390, 844])
 })
