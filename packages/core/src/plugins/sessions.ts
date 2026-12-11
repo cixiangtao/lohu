@@ -13,7 +13,7 @@ import {
   type Run,
   type SessionStore,
 } from '../contracts.ts'
-import { runStatusForEvent, type Workspace, type WorkSource } from '@lohu/protocol'
+import { attachmentPromptTitle, runStatusForEvent, type Workspace, type WorkSource } from '@lohu/protocol'
 
 function workSource(row: { origin_session?: unknown; origin_run?: unknown }): WorkSource | undefined {
   if (typeof row.origin_session === 'string' && typeof row.origin_run === 'string')
@@ -244,8 +244,8 @@ export const sqliteSessions = {
         return db
           .prepare(`
           SELECT s.id, s.mode, s.workspace_id, w.origin_session, w.origin_run,
-            coalesce(substr(edited.prompt,1,80),
-              (SELECT substr(prompt,1,80) FROM runs WHERE session=s.id AND superseded_by IS NULL
+            coalesce(edited.prompt,
+              (SELECT prompt FROM runs WHERE session=s.id AND superseded_by IS NULL
                 ORDER BY rowid LIMIT 1)) AS title,
             (SELECT count(*) FROM runs WHERE session=s.id AND superseded_by IS NULL) AS count,
             (SELECT status FROM runs WHERE session=s.id AND superseded_by IS NULL
@@ -264,7 +264,9 @@ export const sqliteSessions = {
             work: workSource(row),
             workspaceId: String(row.workspace_id ?? defaultWorkspace.id),
             updatedAt: typeof row.updated_at === 'number' ? row.updated_at : undefined,
-            title: String(row.title),
+            title: Array.from(attachmentPromptTitle(String(row.title)))
+              .slice(0, 80)
+              .join(''),
             count: Number(row.count),
             status: row.status as Run['status'],
           }))

@@ -1,7 +1,8 @@
 import { useLocale } from './locale.js'
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ChevronRight, FileText } from 'lucide-react'
-import { workBrief, type Run, type AgentEvent, type ToolRequest } from '@lohu/protocol'
+import { splitAttachmentPrompt, workBrief, type Run, type AgentEvent, type ToolRequest } from '@lohu/protocol'
+import { AttachmentList } from './attachment-preview.js'
 import { Markdown } from './markdown.js'
 import { Button, Dialog } from './primitives.js'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs.js'
@@ -37,7 +38,13 @@ export function WorkTask({ runs, sourceHref }: { runs: readonly Run[]; sourceHre
   const { t } = useLocale()
   const first = runs[0]
   if (!first) return null
-  const brief = workBrief(first)
+  const brief = splitAttachmentPrompt(workBrief(first))
+  const attachments = [
+    ...brief.attachments,
+    ...splitAttachmentPrompt(first.prompt).attachments.filter(
+      (ref) => !brief.attachments.some(({ id }) => id === ref.id),
+    ),
+  ]
   return (
     <section className="ha-work-task">
       <header className="ha-work-header">
@@ -49,10 +56,11 @@ export function WorkTask({ runs, sourceHref }: { runs: readonly Run[]; sourceHre
         )}
         <h1>{t('workTask')}</h1>
       </header>
-      {brief && (
+      {(brief.text || attachments.length > 0) && (
         <section>
           <h2>{t('taskBrief')}</h2>
-          <Markdown>{brief}</Markdown>
+          {brief.text && <Markdown>{brief.text}</Markdown>}
+          <AttachmentList attachments={attachments} />
         </section>
       )}
       <FileDeliveries runs={runs} />

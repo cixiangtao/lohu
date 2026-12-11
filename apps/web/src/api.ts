@@ -4,6 +4,7 @@ import {
   preferredLocale,
   runStatusForEvent,
   type ApiErrorBody,
+  type AttachmentPreview,
   type Change,
   type Run,
   type Session,
@@ -26,6 +27,12 @@ export async function api<T>(route: string, body?: unknown, signal?: AbortSignal
   }
   return response.json() as Promise<T>
 }
+export async function loadAttachmentPreview(id: string, signal: AbortSignal) {
+  const route = 'attachments/' + encodeURIComponent(id)
+  const preview = await api<AttachmentPreview>(route + '/preview', undefined, signal)
+  return preview.kind === 'image' ? { kind: 'image' as const, url: '/api/' + route + '/image' } : preview
+}
+
 export function applyChange(session: Session, change: Change): Session {
   if (change.sequence <= session.cursor) return session
   const { event, runId } = change

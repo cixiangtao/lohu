@@ -277,6 +277,21 @@ export function webServer(
           return fail(400, 'INVALID_EVENT_CURSOR')
         return follow(runtime, feed[1], after, res, locale)
       }
+      const attachment = /^\/api\/attachments\/([a-f0-9-]{36})\/(preview|image)$/.exec(path)
+      if (method === 'GET' && attachment && extensions.attachments) {
+        if (attachment[2] === 'preview')
+          return send(res, 200, await extensions.attachments.preview(attachment[1]))
+        const { mime, bytes } = await extensions.attachments.image(attachment[1])
+        res.writeHead(200, {
+          'Content-Type': mime,
+          'Content-Length': bytes.length,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+          'Cross-Origin-Resource-Policy': 'same-origin',
+        })
+        return res.end(bytes)
+      }
       if (method === 'POST' && path === '/api/attachments' && extensions.attachments) {
         if (
           req.headers['content-type'] !== 'application/octet-stream' ||

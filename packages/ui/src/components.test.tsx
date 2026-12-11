@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Button, Dialog, ThemeScope } from './primitives.js'
+import { type Run, attachmentPrompt } from '@lohu/protocol'
+import { WorkTask } from './work.js'
 import { Composer } from './conversation.js'
 import { Markdown } from './markdown.js'
 import { LocaleScope } from './locale.js'
@@ -137,4 +139,21 @@ it('formats compact Token usage with the exact count and localized units', () =>
   expect(within(screen.getByTitle('12,500 tokens')).getByText('12.5K tokens')).toBeTruthy()
   expect(screen.getByText('1 token')).toBeTruthy()
   expect(screen.getByText('0 tokens')).toBeTruthy()
+})
+
+it('keeps source attachments visible when a prepared Work brief omits their handles', () => {
+  const name = 'review-notes.txt'
+  const prompt = attachmentPrompt('整理记录', [{ id: crypto.randomUUID(), name }])
+  const run: Run = {
+    id: 'work',
+    profile: 'model',
+    status: 'answer',
+    prompt,
+    events: [{ kind: 'brief', text: '整理本周记录' }],
+  }
+  const view = render(<WorkTask runs={[run]} />)
+  expect(within(screen.getByRole('list', { name: '附件' })).getByText(name)).toBeTruthy()
+  view.rerender(<WorkTask runs={[{ ...run, events: [{ kind: 'brief', text: prompt }] }]} />)
+  expect(within(screen.getByRole('list', { name: '附件' })).getAllByRole('listitem')).toHaveLength(1)
+  expect(screen.queryByText(/\(attachment /)).toBeNull()
 })

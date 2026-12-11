@@ -21,8 +21,16 @@ import type {
   Workspace,
   WorkRequest,
 } from '@lohu/protocol'
-import { isReasoningEffort, LocalizedError, runStatusForEvent, type Locale } from '@lohu/protocol'
 import {
+  attachmentPrompt,
+  attachmentPromptTitle,
+  isReasoningEffort,
+  LocalizedError,
+  runStatusForEvent,
+  type Locale,
+} from '@lohu/protocol'
+import {
+  AttachmentPreviewContext,
   ThemeScope,
   parseHexColor,
   themeAccents,
@@ -56,7 +64,7 @@ import {
 } from '@lohu/ui'
 import '@lohu/ui/styles.css'
 import { Schedules } from './schedules'
-import { api, applyChange } from './api'
+import { api, applyChange, loadAttachmentPreview } from './api'
 import { openAIModels } from './model-catalog'
 import { useContextPreview } from './context-preview'
 import { loadLocale, saveLocale, setDocumentLocale } from './locale'
@@ -113,13 +121,15 @@ function App() {
   const [locale, setLocale] = useState(initialLocale)
   return (
     <LocaleScope locale={locale}>
-      <Workbench
-        onLocaleChange={(next) => {
-          saveLocale(next)
-          setDocumentLocale(next)
-          setLocale(next)
-        }}
-      />
+      <AttachmentPreviewContext.Provider value={loadAttachmentPreview}>
+        <Workbench
+          onLocaleChange={(next) => {
+            saveLocale(next)
+            setDocumentLocale(next)
+            setLocale(next)
+          }}
+        />
+      </AttachmentPreviewContext.Provider>
     </LocaleScope>
   )
 }
@@ -342,8 +352,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setAttaching(true)
     setError(undefined)
     const append = (name: string, identifier: string) => {
-      const ref = '[' + name + '] (attachment ' + identifier + ')'
-      const add = (value: string) => (value ? value + '\n' + ref : ref)
+      const add = (value: string) => attachmentPrompt(value, [{ name, id: identifier }])
       if (edit)
         setEdit((previous) =>
           previous?.runId === edit.runId ? { ...previous, text: add(previous.text) } : previous,
@@ -607,7 +616,11 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         title={
           home
             ? t(mode === 'work' ? 'newTask' : 'newConversation')
-            : (session?.title ?? session?.runs[0]?.prompt ?? t(mode === 'work' ? 'workTask' : 'conversation'))
+            : attachmentPromptTitle(
+                session?.title ??
+                  session?.runs[0]?.prompt ??
+                  t(mode === 'work' ? 'workTask' : 'conversation'),
+              )
         }
         navOpen={navOpen}
         onNavChange={setNav}

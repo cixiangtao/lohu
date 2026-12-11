@@ -1819,23 +1819,41 @@ test('附件、会话引用和定时任务管理可从工作台直接操作', as
     .locator('input[type="file"]')
     .setInputFiles({ name: 'brief.txt', mimeType: 'text/plain', buffer: Buffer.from('project material') })
   const composer = page.getByRole('textbox', { name: '任务内容' })
-  await expect(composer).toHaveValue(/brief\.txt.*attachment/)
+  const cards = page.locator('.ha-composer').getByRole('list', { name: '附件' })
+  await expect(cards.getByText('project material')).toBeVisible()
+  await expect(composer).toHaveValue('')
   await composer.evaluate((element) => {
     const clipboardData = new DataTransfer()
-    clipboardData.items.add(
-      new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])], 'pasted.png', { type: 'image/png' }),
+    const png = Uint8Array.from(
+      atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBz8AAAAASUVORK5CYII='),
+      (ch) => ch.charCodeAt(0),
     )
+    clipboardData.items.add(new File([png], 'pasted.png', { type: 'image/png' }))
     element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }))
   })
-  await expect(composer).toHaveValue(/pasted\.png/)
+  await cards.getByRole('button', { name: '查看图片 pasted.png' }).click()
+  const fullImage = page.getByRole('dialog', { name: 'pasted.png' }).getByRole('img', { name: 'pasted.png' })
+  await expect(fullImage).toBeVisible()
+  expect(await fullImage.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
+  await page.keyboard.press('Escape')
   await composer.evaluate((element) => {
     const dataTransfer = new DataTransfer()
     dataTransfer.items.add(new File(['dropped notes'], 'dropped.txt', { type: 'text/plain' }))
     element.dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer }))
   })
-  await expect(composer).toHaveValue(/dropped\.txt/)
+  await expect(cards.getByText('dropped notes')).toBeVisible()
+  await cards.getByRole('button', { name: '移除 dropped.txt' }).click()
+  await expect(cards.getByText('dropped.txt')).toHaveCount(0)
+  await page
+    .locator('input[type="file"]')
+    .setInputFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') })
+  await expect(
+    cards.locator('[data-kind="file"]').filter({ hasText: 'report.pdf' }).locator('svg').first(),
+  ).toBeVisible()
   await page.getByRole('combobox', { name: '引用会话' }).selectOption(source.id)
-  await expect(composer).toHaveValue(/列出目录.*attachment/)
+  await expect(
+    cards.locator('[data-kind="session"]').getByText('列出目录', { exact: true }).first(),
+  ).toBeVisible()
   await page.getByRole('button', { name: '定时任务', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '定时任务' })
   await dialog.getByLabel('执行要求').fill('生成本周摘要')
@@ -1847,6 +1865,28 @@ test('附件、会话引用和定时任务管理可从工作台直接操作', as
   await expect(dialog.getByText(/下次执行/)).toBeVisible()
   await dialog.getByRole('button', { name: '删除', exact: true }).click()
   await expect(dialog.getByText('生成本周摘要', { exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: /选择模型，当前/ }).click()
+  await page.getByRole('button', { name: '本地测试模式', exact: true }).click()
+  const runRequest = page.waitForRequest(
+    (request) => request.url().endsWith('/runs') && request.method() === 'POST',
+  )
+  await page.getByRole('button', { name: '发送任务', exact: true }).click()
+  const payload = (await runRequest).postDataJSON() as RunRequest
+  expect(payload.prompt).toContain('[brief.txt] (attachment ')
+  expect(payload.prompt).not.toContain('dropped.txt')
+  const sent = page.locator('.ha-question').getByRole('list', { name: '附件' })
+  await expect(sent.getByText('project material')).toBeVisible()
+  await page.reload()
+  await expect(sent.getByRole('button', { name: '查看图片 pasted.png' })).toBeVisible()
+  await expect(page.locator('.ha-bar-title')).not.toContainText('(attachment ')
+  await page.getByRole('button', { name: '重新编辑提问' }).click()
+  await expect(cards.getByText('project material')).toBeVisible()
+  await expect(composer).toHaveValue('')
+  await composer.fill('请阅读附件')
+  await cards.getByRole('button', { name: '移除 brief.txt' }).click()
+  await expect(composer).toHaveValue('请阅读附件')
+  await expect(cards.getByText('project material')).toHaveCount(0)
 })
 
 test('Work 审批期间可以追加要求并撤回待执行的文件写入', async ({ page, onTestFinished }) => {

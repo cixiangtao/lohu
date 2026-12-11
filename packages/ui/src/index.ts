@@ -8,6 +8,7 @@ export {
   type ThemeAccentChoice,
 } from './theme.js'
 export { LocaleScope, copyFor, useLocale } from './locale.js'
+export { AttachmentPreviewContext } from './attachment-preview.js'
 export * from './conversation.js'
 export * from './layout.js'
 export * from './trace.js'

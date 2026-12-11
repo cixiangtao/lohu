@@ -15,7 +15,17 @@ import {
   Square,
   Terminal,
 } from 'lucide-react'
-import { defaultLocale, eventText, type Locale, type Mode, type Profile, type Run } from '@lohu/protocol'
+import {
+  attachmentPrompt,
+  splitAttachmentPrompt,
+  defaultLocale,
+  eventText,
+  type Locale,
+  type Mode,
+  type Profile,
+  type Run,
+} from '@lohu/protocol'
+import { AttachmentList } from './attachment-preview.js'
 import { Markdown } from './markdown.js'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from './components/input-group.js'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
@@ -105,6 +115,7 @@ export function Composer({
   attaching?: boolean
 }) {
   const { locale, t } = useLocale()
+  const { text, attachments } = splitAttachmentPrompt(value)
   const editHelp = useId()
   const fileInput = useRef<HTMLInputElement>(null)
   const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : 'sendTask')
@@ -134,6 +145,22 @@ export function Composer({
             </Button>
           </InputGroupAddon>
         )}
+        {attachments.length > 0 && (
+          <InputGroupAddon align="block-start" className="ha-composer-attachments">
+            <AttachmentList
+              attachments={attachments}
+              disabled={disabled}
+              onRemove={(index) =>
+                onChange(
+                  attachmentPrompt(
+                    text,
+                    attachments.filter((_, i) => i !== index),
+                  ),
+                )
+              }
+            />
+          </InputGroupAddon>
+        )}
         <InputGroupTextarea
           onDragOver={(e) => {
             if (onFiles && e.dataTransfer.types.includes('Files')) e.preventDefault()
@@ -153,10 +180,10 @@ export function Composer({
           ref={inputRef}
           aria-label={t('taskContent')}
           aria-describedby={onCancelEdit ? editHelp : undefined}
-          value={value}
+          value={text}
           placeholder={placeholder ?? t('defaultPrompt')}
-          maxLength={8000}
-          onChange={(e) => onChange(e.target.value)}
+          maxLength={attachments.length ? Math.max(0, 7999 - attachmentPrompt('', attachments).length) : 8000}
+          onChange={(e) => onChange(attachmentPrompt(e.target.value, attachments))}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
               e.preventDefault()
@@ -324,6 +351,16 @@ function CopyMessage({ text, label }: { text: string; label: string }) {
   )
 }
 
+function UserPrompt({ prompt }: { prompt: string }) {
+  const { text, attachments } = splitAttachmentPrompt(prompt)
+  return (
+    <>
+      {text && <p>{text}</p>}
+      <AttachmentList attachments={attachments} />
+    </>
+  )
+}
+
 export function MessageList({
   runs,
   selected,
@@ -388,7 +425,7 @@ export function MessageList({
             {(!work || index > 0) && (
               <div>
                 <div className="ha-question">
-                  <p>{run.prompt}</p>
+                  <UserPrompt prompt={run.prompt} />
                 </div>
                 <div className="ha-message-actions ha-question-actions">
                   <CopyMessage text={run.prompt} label={t('copyPrompt')} />
@@ -412,7 +449,7 @@ export function MessageList({
               .filter((event) => event.kind === 'follow-up')
               .map((event) => (
                 <div key={event.messageId} className="ha-question">
-                  <p>{event.text}</p>
+                  <UserPrompt prompt={event.text} />
                 </div>
               ))}
             <div className="ha-response">
