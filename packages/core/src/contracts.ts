@@ -19,7 +19,7 @@ import type {
 } from '@lohu/protocol'
 export type { Profile, ToolRequest, Run, Session, AgentEvent } from '@lohu/protocol'
 import type { Context } from 'cordis'
-import { LocalizedError, messageText, type MessageReference } from '@lohu/protocol'
+import { effectivePrompt, LocalizedError, messageText, type MessageReference } from '@lohu/protocol'
 
 export interface ToolDescription {
   name: string
@@ -148,6 +148,7 @@ export interface LoopInput {
   history: Message[]
   signal: AbortSignal
   contextInstructions?: string
+  followUps?: readonly string[]
   authorize?: (call: ToolRequest, target: ToolApprovalTarget) => Promise<boolean>
 }
 export interface LoopService {
@@ -231,7 +232,7 @@ export function service<K extends keyof Services>(ctx: Context, key: K): Service
 export function transcript(runs: Run[]): Message[] {
   const messages: Message[] = []
   for (const run of runs.filter((run) => run.status === 'answer')) {
-    messages.push({ role: 'user', text: run.prompt })
+    messages.push({ role: 'user', text: effectivePrompt(run) })
     const progress = run.events.findLast((event) => event.kind === 'work-summary')
     if (progress) messages.push(savedWorkProgress(progress.summary))
     const summarizedThrough = progress?.throughRequest ?? 0

@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises'
-import { LocalizedError, workArtifacts, workBrief, type ModelUsage } from '@lohu/protocol'
+import { effectivePrompt, LocalizedError, workArtifacts, workBrief, type ModelUsage } from '@lohu/protocol'
 import type { AgentEvent, LoopService, ModelSelection, Run, ToolService } from '../contracts.ts'
 import { runNotice, transcript } from '../contracts.ts'
 import { contextOverflow, prepareContext } from './context.ts'
@@ -59,7 +59,7 @@ function chatContext(source: Run[]) {
         : [],
     )
     const turn = JSON.stringify({
-      user: excerpt(run.prompt, 8000),
+      user: excerpt(effectivePrompt(run), 8000),
       assistant: excerpt(run.events.findLast((event) => event.kind === 'answer')?.text ?? '', 4000),
       files: [...new Set(files)].slice(0, 8),
     })
@@ -183,7 +183,7 @@ export function createWorkLoop(
             saved = true
             return { ...event, artifact: event.change?.path ?? event.text }
           }
-          failedWrite = true
+          if (event.notice?.code !== 'TOOL_SUPERSEDED') failedWrite = true
         }
         return event
       }

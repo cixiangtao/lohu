@@ -52,6 +52,7 @@ export interface ModelOutputDelta {
 
 /** Tool request batches keep the exact pairing needed to reconstruct model history. */
 export type AgentEvent = (
+  | { kind: 'follow-up'; messageId: string; text: string }
   | { kind: 'step'; text: string }
   | ({ kind: 'model-output' } & ModelOutputDelta)
   | { kind: 'work-start'; text: string; model?: string; reasoningEffort?: ReasoningEffort }
@@ -85,6 +86,13 @@ export interface Run {
   prompt: string
   status: 'running' | 'answer' | 'error' | 'cancelled' | 'paused'
   events: AgentEvent[]
+}
+
+export function effectivePrompt(run: Run): string {
+  return [
+    run.prompt,
+    ...run.events.filter((event) => event.kind === 'follow-up').map((event) => event.text),
+  ].join('\n\n')
 }
 
 /** Resolves the status change recorded by an event, if it changes the run lifecycle. */

@@ -106,16 +106,19 @@ async function* execute(
   signal: AbortSignal,
   authorize?: LoopInput['authorize'],
   budget?: WorkBudget,
+  superseded?: () => boolean,
 ): AsyncGenerator<AgentEvent, ToolExecution> {
   try {
     if (authorize) {
       const target = tools.approval?.(call)
-      if (target && !(await authorize(call, target))) throw new LocalizedError({ code: 'TOOL_DECLINED' })
+      if (target && !(await authorize(call, target)))
+        throw new LocalizedError({ code: superseded?.() ? 'TOOL_SUPERSEDED' : 'TOOL_DECLINED' })
     }
     if (budget) yield { kind: 'tool-started', callId: call.id, text: '' }
     signal.throwIfAborted()
     let change: WorkFileChange | undefined
     let images: ToolImage[] | undefined
+    if (superseded?.()) throw new LocalizedError({ code: 'TOOL_SUPERSEDED' })
     const invoke = () =>
       tools.execute(
         call,
@@ -127,6 +130,10 @@ async function* execute(
     return { event: { kind: 'result', id: call.id, text, failed: false, change }, images }
   } catch (error) {
     signal.throwIfAborted()
+    if (error instanceof LocalizedError && error.notice?.code === 'TOOL_SUPERSEDED')
+      return {
+        event: { kind: 'result', id: call.id, text: error.message, notice: error.notice, failed: true },
+      }
     if (budget && error instanceof ToolOutcomeUnknown) throw error
     const detail =
       error instanceof LocalizedError && error.notice
@@ -149,13 +156,15 @@ export function createModelLoop(
   }: { executionBudget?: WorkBudget; checkpoint?: ReturnType<typeof workCheckpoint> } = {},
 ): LoopService {
   return {
-    async *run({ prompt, history, signal, contextInstructions, authorize }) {
+    async *run({ prompt, history, signal, contextInstructions, authorize, followUps = [] }) {
       const active: Message[] = [...(checkpoint?.messages ?? [])]
       const uncertain = [...(checkpoint?.uncertain ?? [])]
       const artifacts = new Set(checkpoint?.artifacts)
       let summary = checkpoint?.summary
       let lastBatch: CompletedCall[] | undefined
       let consecutive = 0
+      let seen = followUps.length
+      const revised = () => seen !== followUps.length
       async function* runCalls(calls: PendingTool[]) {
         const completed: CompletedCall[] = []
         for (const { call, started, declined } of calls) {
@@ -164,13 +173,15 @@ export function createModelLoop(
           if (reason) return reason
           const skip = started || uncertain.some((previous) => matchesToolCall(previous, call))
           let execution: ToolExecution
-          if (skip || declined) {
+          if (skip || declined || revised()) {
             if (started) uncertain.push(call)
-            const notice: MessageReference = { code: skip ? 'TOOL_OUTCOME_UNKNOWN' : 'TOOL_DECLINED' }
+            const notice: MessageReference = {
+              code: skip ? 'TOOL_OUTCOME_UNKNOWN' : revised() ? 'TOOL_SUPERSEDED' : 'TOOL_DECLINED',
+            }
             execution = {
               event: { kind: 'result', id: call.id, text: messageText(notice), notice, failed: true },
             }
-          } else execution = yield* execute(tools, call, signal, authorize, executionBudget)
+          } else execution = yield* execute(tools, call, signal, authorize, executionBudget, revised)
           const { event, images } = execution
           if (executionBudget) completed.push({ call, event, images })
           const path = !event.failed && (event.change?.path ?? event.artifact)
@@ -209,7 +220,7 @@ export function createModelLoop(
             preserveActiveResults: summary !== undefined,
           },
         )
-      for (let offset = 1; executionBudget || offset <= maxChatRequests; offset++) {
+      for (let offset = 1; executionBudget || offset <= maxChatRequests + followUps.length; offset++) {
         const step = previousRequests + offset
         signal.throwIfAborted()
         const reached = executionBudget?.pauseReason()
@@ -217,6 +228,8 @@ export function createModelLoop(
           yield runNotice('paused', reached)
           return
         }
+        seen = followUps.length
+        contextInput.prompt = [prompt, ...followUps].join('\n\n')
         let prepared = prepare()
         while (executionBudget) {
           const cut = workSummaryPrefix(active, prepared.budget, prepared.clippedActiveResults)
@@ -276,6 +289,7 @@ export function createModelLoop(
           if (usage) yield { kind: 'usage', text: '', phase: 'run', request: step, model: name, usage }
         }
         signal.throwIfAborted()
+        if (revised()) continue
         if (decision.kind === 'answer') {
           yield decision
           return

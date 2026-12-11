@@ -9,6 +9,7 @@ import {
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 
 const copy = {
+  sendFollowUp: ['追加要求', 'Send follow-up'],
   attachFiles: ['添加文件', 'Attach files'],
   referenceSession: ['引用会话', 'Reference session'],
   uploading: ['正在添加…', 'Attaching…'],

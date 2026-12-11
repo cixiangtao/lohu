@@ -90,6 +90,10 @@ export function createToolApprovals(sessions: SessionStore, computerAccess?: Com
         }
       })
     },
+    supersede(session: string) {
+      for (const approval of pending.values())
+        if (approval.session === session) approval.decide(false, 'TOOL_SUPERSEDED')
+    },
     decide(session: string, id: string, allow: boolean) {
       const approval = pending.get(id)
       if (!approval || approval.session !== session || approval.deciding) return false

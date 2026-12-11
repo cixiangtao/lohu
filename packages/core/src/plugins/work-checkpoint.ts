@@ -29,6 +29,8 @@ export function workCheckpoint(events: readonly AgentEvent[]) {
       const tool = pending.get(event.callId)
       if (tool) tool.started = true
     }
+    if (event.kind === 'follow-up')
+      for (const tool of pending.values()) if (!tool.started) tool.declined = true
     if (event.kind === 'approval') approvals.set(event.approval.id, event.approval.callId)
     if (event.kind === 'approval-decision' && !event.allow) {
       const callId = approvals.get(event.approvalId)

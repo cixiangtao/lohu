@@ -77,6 +77,7 @@ export function Composer({
   contextControl,
   placeholder,
   inputRef,
+  onFollowUp,
   onCancelEdit,
   editRemovesFollowing,
   onFiles,
@@ -96,6 +97,7 @@ export function Composer({
   contextControl?: ReactNode
   placeholder?: string
   inputRef?: import('react').Ref<HTMLTextAreaElement>
+  onFollowUp?: (text: string) => void
   onCancelEdit?: () => void
   editRemovesFollowing?: boolean
   onFiles?: (files: File[]) => void
@@ -108,7 +110,7 @@ export function Composer({
   const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : 'sendTask')
   const mode = model || (profile ? profileText(profile, locale) : undefined)
   const send = () => {
-    if (!running && !disabled && value.trim()) onSend(value.trim())
+    if (!disabled && value.trim()) (running ? onFollowUp : onSend)?.(value.trim())
   }
   return (
     <form
@@ -200,6 +202,11 @@ export function Composer({
             {attaching && <output>{t('uploading')}</output>}
             {references}
             {contextControl}
+            {running && onFollowUp && value.trim() && (
+              <Button type="submit" size="sm" disabled={disabled}>
+                {t('sendFollowUp')}
+              </Button>
+            )}
             {running ? (
               <Button
                 className="ha-send"
@@ -401,6 +408,13 @@ export function MessageList({
                 </div>
               </div>
             )}
+            {run.events
+              .filter((event) => event.kind === 'follow-up')
+              .map((event) => (
+                <div key={event.messageId} className="ha-question">
+                  <p>{event.text}</p>
+                </div>
+              ))}
             <div className="ha-response">
               <Button
                 className="ha-inspect"

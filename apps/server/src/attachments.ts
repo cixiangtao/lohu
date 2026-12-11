@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, writeFile, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { objectOf } from '@lohu/plugin-mcp'
-import { LocalizedError, type Session } from '@lohu/protocol'
+import { effectivePrompt, LocalizedError, type Session } from '@lohu/protocol'
 import type { ToolService } from '@lohu/core'
 import { tool } from './tool-definition.ts'
 
@@ -78,7 +78,7 @@ export function attachmentStore(root: string) {
     reader,
     async reference(session: Session) {
       const turns = session.runs.map((run) => ({
-        prompt: run.prompt,
+        prompt: effectivePrompt(run),
         answer: run.events.findLast((e) => e.kind === 'answer')?.text,
       }))
       return save(

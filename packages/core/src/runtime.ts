@@ -237,7 +237,7 @@ export async function createRuntime(config: RuntimeConfig) {
       ? createScriptedLoop(toolsFor(toolScope('chat', workspace)))
       : defaultLoop
   }
-  const jobs = new Map<string, { controller: AbortController; done: Promise<void> }>()
+  const jobs = new Map<string, { controller: AbortController; done: Promise<void>; followUps: string[] }>()
   const describe = ({ catalog }: ToolService) =>
     catalog.map(({ name, description, descriptionMessage }) => ({ name, description, descriptionMessage }))
   async function drive(
@@ -289,6 +289,12 @@ export async function createRuntime(config: RuntimeConfig) {
     resumable = false,
   ) {
     const controller = new AbortController()
+    const followUps =
+      sessions
+        .get(sessionId)
+        ?.runs.at(-1)
+        ?.events.filter((event) => event.kind === 'follow-up')
+        .map((event) => event.text) ?? []
     const done = drive(
       sessionId,
       id,
@@ -297,6 +303,7 @@ export async function createRuntime(config: RuntimeConfig) {
         prompt,
         history,
         signal: controller.signal,
+        followUps,
         authorize:
           approvals && ((call, target) => approvals.request(sessionId, id, call, target, controller.signal)),
       },
@@ -304,7 +311,7 @@ export async function createRuntime(config: RuntimeConfig) {
     ).finally(() => {
       if (jobs.get(id)?.controller === controller) jobs.delete(id)
     })
-    jobs.set(id, { controller, done })
+    jobs.set(id, { controller, done, followUps })
     return { id, done }
   }
 
@@ -540,6 +547,21 @@ export async function createRuntime(config: RuntimeConfig) {
     /** Ends a paused Work run without dispatching any remaining tools. */
     endPausedWork(session: string, run: string, cursor: number) {
       return sessions.transitionWork?.(session, run, cursor, 'cancelled') ?? false
+    },
+    followUp(session: string, id: string, messageId: string, text: string) {
+      const run = sessions.get(session)?.runs.at(-1)
+      if (run?.id !== id) return false
+      const existing = run.events.find((event) => event.kind === 'follow-up' && event.messageId === messageId)
+      if (existing) return existing.text === text
+      const job = jobs.get(id)
+      if (!job || job.controller.signal.aborted || run.status !== 'running' || run.profile !== 'model')
+        return false
+      if (!text.trim() || text.length > 8000 || job.followUps.join('').length + text.length > 32_000)
+        throw new LocalizedError({ code: 'FOLLOW_UP_LIMIT' })
+      sessions.append(id, { kind: 'follow-up', messageId, text })
+      job.followUps.push(text)
+      approvals?.supersede(session)
+      return true
     },
     cancel(run: string) {
       const job = jobs.get(run)

@@ -393,6 +393,30 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     editAttempt.current = undefined
     composerInput.current?.focus()
   }
+  const followUpAttempt = useRef<{ key: string; messageId: string } | undefined>(undefined)
+  async function sendFollowUp(text: string) {
+    if (!running || inFlight.current) return
+    const origin = active.current
+    const key = JSON.stringify([running.id, text])
+    const messageId =
+      followUpAttempt.current?.key === key ? followUpAttempt.current.messageId : crypto.randomUUID()
+    followUpAttempt.current = { key, messageId }
+    inFlight.current = true
+    setSending(mode)
+    setError(undefined)
+    try {
+      await api('sessions/' + id + '/runs/' + running.id + '/follow-up', { messageId, prompt: text })
+      followUpAttempt.current = undefined
+      setDrafts((previous) =>
+        previous[draftKey]?.trim() === text ? { ...previous, [draftKey]: '' } : previous,
+      )
+    } catch (e) {
+      if (active.current === origin) setError(e)
+    } finally {
+      inFlight.current = false
+      setSending(undefined)
+    }
+  }
   async function send(text: string) {
     if (inFlight.current || running || paused || (mode === 'work' && !readyForWork())) return
     inFlight.current = true
@@ -675,6 +699,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   }}
                 />
               }
+              onFollowUp={running?.profile === 'model' ? (text) => void sendFollowUp(text) : undefined}
               running={!!running}
               onSend={(text) => void (mode === 'work' && !id ? sendWork({ prompt: text }) : send(text))}
               onCancel={stopRun}

@@ -81,6 +81,15 @@ const messages = {
   SESSION_NOT_FOUND: ['会话不存在', 'Conversation not found.'],
   INVALID_EVENT_CURSOR: ['无效的事件序号', 'Invalid event cursor.'],
   JSON_REQUIRED: ['需要 application/json', 'The request must use application/json.'],
+  TOOL_SUPERSEDED: [
+    '已收到新的要求，跳过尚未执行的操作。',
+    'Skipped the pending operation after receiving updated instructions.',
+  ],
+  FOLLOW_UP_STALE: [
+    '本轮已经结束，可将要求作为新一轮发送。',
+    'This run has ended. Send the instruction in a new turn.',
+  ],
+  FOLLOW_UP_LIMIT: ['本轮追加要求超过长度上限。', 'Follow-up instructions exceed the limit for this run.'],
   INVALID_RUN: ['任务格式无效。', 'Invalid task request.'],
   INVALID_PROMPT: ['请输入 {min} 至 {max} 字的问题', 'Enter a prompt with {min} to {max} characters.'],
   INVALID_MODEL: ['模型选择无效。', 'Invalid model selection.'],
