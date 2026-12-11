@@ -103,14 +103,30 @@ test('Responses 的推理摘要、模型说明和未写完的正文会在完成�
   assert.equal((await frame()).event.kind, 'started')
   assert.equal((await frame()).event.kind, 'step')
 
+  const parts = ['定位入口。', '核对启动脚本。', '查阅文档。', '确认运行方式。'].map((text) => ({
+    type: 'summary_text',
+    text,
+  }))
+  const firstPart = { output_index: 0, summary_index: 0 }
   await emit(
-    { type: 'response.reasoning_summary_text.delta', output_index: 0, summary_index: 0, delta: '定位入口。' },
+    { type: 'response.reasoning_summary_text.delta', ...firstPart, delta: '定位' },
+    { type: 'response.reasoning_summary_text.done', ...firstPart, text: '定位入口。' },
+  )
+  assert.deepEqual((await frame()).event, { kind: 'model-output', channel: 'reasoning', text: '定位入口。' })
+  await emit(
+    { type: 'response.reasoning_summary_part.done', ...firstPart, part: parts[0] },
+    { type: 'response.reasoning_summary_part.done', output_index: 0, summary_index: 1, part: parts[1] },
+    {
+      type: 'response.output_item.done',
+      output_index: 0,
+      item: { type: 'reasoning', summary: parts.slice(0, 3) },
+    },
     { type: 'response.output_item.added', output_index: 1, item: { type: 'message', phase: 'commentary' } },
     { type: 'response.output_text.delta', output_index: 1, content_index: 0, delta: '我先列出步骤。' },
     { type: 'response.output_text.delta', output_index: 2, content_index: 0, delta: '**运行' },
   )
   for (const [channel, text] of [
-    ['reasoning', '定位入口。'],
+    ['reasoning', '\n\n核对启动脚本。\n\n查阅文档。'],
     ['commentary', '我先列出步骤。'],
     ['answer', '**运行'],
   ]) {
@@ -123,8 +139,17 @@ test('Responses 的推理摘要、模型说明和未写完的正文会在完成�
     type: 'response.completed',
     response: {
       status: 'completed',
-      output: [{ type: 'message', phase: 'final_answer', content: [{ type: 'output_text', text }] }],
+      output: [
+        { type: 'reasoning', summary: parts },
+        { type: 'message', phase: 'commentary', content: [{ type: 'output_text', text: '我先列出步骤。' }] },
+        { type: 'message', phase: 'final_answer', content: [{ type: 'output_text', text }] },
+      ],
     },
+  })
+  assert.deepEqual((await frame()).event, {
+    kind: 'model-output',
+    channel: 'reasoning',
+    text: '\n\n确认运行方式。',
   })
   assert.deepEqual((await frame()).event, { kind: 'answer', text })
   await run.done

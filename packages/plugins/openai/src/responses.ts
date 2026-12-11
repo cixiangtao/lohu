@@ -1,7 +1,11 @@
 import { LocalizedError, type ModelOutputDelta } from '@lohu/protocol'
 import { APIError } from 'openai'
 import type OpenAI from 'openai'
-import type { ResponseCreateParamsNonStreaming, ResponseInput } from 'openai/resources/responses/responses'
+import type {
+  ResponseCreateParamsNonStreaming,
+  ResponseInput,
+  ResponseOutputItem,
+} from 'openai/resources/responses/responses'
 import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems'
 import type { Message, ModelService, ReasoningEffort, ToolDescription } from '@lohu/core'
 import { combineInstructions, contextAnalyzer } from './context.ts'
@@ -85,15 +89,29 @@ async function readResponse(
   }
   const commentary = new Set<number>()
   const lastParts = new Map<ModelOutputDelta['channel'], string>()
+  const summaryParts = new Map<string, string>()
   function report(channel: ModelOutputDelta['channel'], part: string, text: string) {
     if (!text) return
+    if (channel === 'reasoning') summaryParts.set(part, (summaryParts.get(part) ?? '') + text)
     const previous = lastParts.get(channel)
     lastParts.set(channel, part)
     reportOutput?.({ channel, text: previous !== undefined && previous !== part ? '\n\n' + text : text })
   }
+  function reportSummarySnapshot(outputIndex: number, summaryIndex: number, text: string) {
+    const part = `${outputIndex}:${summaryIndex}`
+    const sent = summaryParts.get(part) ?? ''
+    // Completed parts and items can repeat streamed text or supply its missing suffix.
+    if (text.startsWith(sent)) report('reasoning', part, text.slice(sent.length))
+  }
+  function reportItemSummary(item: ResponseOutputItem, outputIndex: number) {
+    if (item.type === 'reasoning')
+      item.summary?.forEach(({ text }, index) => reportSummarySnapshot(outputIndex, index, text))
+  }
   for await (const event of stream) {
-    if (event.type === 'response.output_item.added' && event.item.type === 'message') {
-      if (event.item.phase === 'commentary') commentary.add(event.output_index)
+    if (event.type === 'response.output_item.added' || event.type === 'response.output_item.done') {
+      if (event.item.type === 'message' && event.item.phase === 'commentary')
+        commentary.add(event.output_index)
+      reportItemSummary(event.item, event.output_index)
     }
     if (event.type === 'response.output_text.delta' || event.type === 'response.refusal.delta') {
       report(
@@ -105,17 +123,19 @@ async function readResponse(
     if (event.type === 'response.reasoning_summary_text.delta') {
       report('reasoning', `${event.output_index}:${event.summary_index}`, event.delta)
     }
+    if (event.type === 'response.reasoning_summary_text.done')
+      reportSummarySnapshot(event.output_index, event.summary_index, event.text)
+    if (
+      event.type === 'response.reasoning_summary_part.added' ||
+      event.type === 'response.reasoning_summary_part.done'
+    )
+      reportSummarySnapshot(event.output_index, event.summary_index, event.part.text)
     if (
       event.type === 'response.completed' ||
       event.type === 'response.incomplete' ||
       event.type === 'response.failed'
     ) {
-      if (!lastParts.has('reasoning') && event.type === 'response.completed') {
-        const summary = event.response.output
-          .flatMap((item) => (item.type === 'reasoning' ? item.summary.map(({ text }) => text) : []))
-          .join('\n\n')
-        if (summary) reportOutput({ channel: 'reasoning', text: summary })
-      }
+      event.response.output?.forEach(reportItemSummary)
       return event.response
     }
   }
