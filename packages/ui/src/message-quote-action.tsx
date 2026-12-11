@@ -1,0 +1,157 @@
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { Forward, Quote } from 'lucide-react'
+import type { SessionSummary } from '@lohu/protocol'
+import { useLocale } from './locale.js'
+import { Alert } from './layout.js'
+import { Button, Dialog } from './primitives.js'
+
+export interface MessageQuoteActions {
+  targets: SessionSummary[]
+  insert: (text: string, target?: SessionSummary) => void
+}
+
+function selectedAnswer(area: HTMLElement) {
+  const selection = area.ownerDocument.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return
+  const range = selection.getRangeAt(0)
+  const node = range.commonAncestorContainer
+  const owner = (node instanceof Element ? node : node.parentElement)?.closest('.ha-quotable')
+  if (!owner || !area.contains(owner)) return
+  const text = selection.toString()
+  if (!text.trim()) return
+  const rect = range.getBoundingClientRect()
+  const pane = area.closest('.ha-content')?.getBoundingClientRect()
+  const top = Math.max(0, pane?.top ?? 0)
+  const bottom = Math.min(window.innerHeight, pane?.bottom ?? window.innerHeight)
+  if (rect.bottom <= top || rect.top >= bottom || rect.width === 0) return
+  return {
+    text,
+    left: Math.max(8, Math.min(rect.left, window.innerWidth - 200)),
+    top: rect.top >= top + 44 ? rect.top - 42 : Math.min(bottom - 40, rect.bottom + 4),
+  }
+}
+
+/** Exposes a quote action only for a native selection wholly contained in a single answer. */
+export function MessageQuoteAction({
+  area,
+  targets,
+  insert,
+}: MessageQuoteActions & {
+  area: RefObject<HTMLDivElement | null>
+}) {
+  const { t, errorText } = useLocale()
+  const toolbar = useRef<HTMLDivElement>(null)
+  const [selection, setSelection] = useState<ReturnType<typeof selectedAnswer>>()
+  const [choosing, setChoosing] = useState<string>()
+  const [destination, setDestination] = useState('')
+  const [error, setError] = useState<unknown>()
+  useEffect(() => {
+    const root = area.current
+    if (!root || choosing !== undefined) return
+    const doc = root.ownerDocument
+    const refresh = () => {
+      // Keyboard focus on the action may collapse the browser's selection before activation.
+      if (toolbar.current?.contains(doc.activeElement)) return
+      setSelection(selectedAnswer(root))
+      setError(undefined)
+    }
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelection(undefined)
+    }
+    doc.addEventListener('selectionchange', refresh)
+    doc.addEventListener('scroll', refresh, true)
+    window.addEventListener('resize', refresh)
+    doc.addEventListener('keydown', dismiss)
+    return () => {
+      doc.removeEventListener('selectionchange', refresh)
+      doc.removeEventListener('scroll', refresh, true)
+      window.removeEventListener('resize', refresh)
+      doc.removeEventListener('keydown', dismiss)
+    }
+  }, [area, choosing])
+  function finish(text: string, target?: SessionSummary) {
+    try {
+      insert(text, target)
+      area.current?.ownerDocument.getSelection()?.removeAllRanges()
+      setSelection(undefined)
+      setChoosing(undefined)
+      setError(undefined)
+    } catch (reason) {
+      setError(reason)
+    }
+  }
+  if (choosing !== undefined) {
+    const target = targets.find((item) => item.id === destination)
+    return (
+      <Dialog
+        open
+        title={t('quoteOther')}
+        onOpenChange={(open) => {
+          if (!open) {
+            setChoosing(undefined)
+            setError(undefined)
+          }
+        }}
+      >
+        <div className="ha-quote-destination">
+          <blockquote>{choosing}</blockquote>
+          <select
+            aria-label={t('quoteTarget')}
+            value={target?.id ?? ''}
+            onChange={(e) => {
+              setDestination(e.target.value)
+              setError(undefined)
+            }}
+          >
+            <option value="" disabled>
+              {t('quoteTarget')}
+            </option>
+            {targets.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.mode === 'work' || item.work ? 'Work' : 'Chat'} · {item.title}
+              </option>
+            ))}
+          </select>
+          {error !== undefined && <Alert>{errorText(error)}</Alert>}
+          <Button type="button" disabled={!target} onClick={() => target && finish(choosing, target)}>
+            {t('quoteDraft')}
+          </Button>
+        </div>
+      </Dialog>
+    )
+  }
+  if (!selection) return null
+  return (
+    <div ref={toolbar} className="ha-quote-selection" style={{ left: selection.left, top: selection.top }}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => finish(selection.text)}
+      >
+        <Quote />
+        {t('quoteDraft')}
+      </Button>
+      {targets.length > 0 && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          title={t('quoteOther')}
+          aria-label={t('quoteOther')}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setChoosing(selection.text)
+            setDestination('')
+            setSelection(undefined)
+            setError(undefined)
+          }}
+        >
+          <Forward />
+        </Button>
+      )}
+      {error !== undefined && <Alert>{errorText(error)}</Alert>}
+    </div>
+  )
+}

@@ -30,6 +30,8 @@ import type {
 import {
   attachmentPrompt,
   attachmentPromptTitle,
+  insertMessageQuote,
+  splitAttachmentPrompt,
   currentGoal,
   latestManualCompact,
   isReasoningEffort,
@@ -81,7 +83,7 @@ import { Schedules } from './schedules'
 import { ProjectHistoryPanel } from './project-history'
 import { api, applyChange, loadAttachmentPreview } from './api'
 import { useContextPreview } from './context-preview'
-import { useStoredDraft } from './drafts'
+import { updateStoredDraft, useStoredDraft } from './drafts'
 import { settleSubmission, submitQueued } from './queued-submission'
 import { loadLocale, saveLocale, setDocumentLocale } from './locale'
 
@@ -173,6 +175,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const [settings, setSettings] = useState<'general' | 'models' | null>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const composerInput = useRef<HTMLTextAreaElement>(null)
+  const lastCaret = useRef<{ key: string; text: string; position: number }>(null)
+  const pendingQuoteCaret = useRef<{ key: string; value: string; caret: number }>(null)
   const focusComposer = useRef(false)
   const navigationToggle = useRef<HTMLButtonElement>(null)
   // Saves return the full runtime configuration. Apply snapshots in submission order across rows.
@@ -370,6 +374,16 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   else if (draftWorkspaceId) toolQuery.set('workspaceId', draftWorkspaceId)
   const toolRoute = 'tools?' + toolQuery.toString()
   const sessionReady = !id || session?.id === id
+  const composerKey = edit?.runId ?? draftKey
+  const composerValue = edit?.text ?? draft
+  useLayoutEffect(() => {
+    const next = pendingQuoteCaret.current
+    const input = composerInput.current
+    if (!next || next.key !== composerKey || next.value !== composerValue || !input || !sessionReady) return
+    pendingQuoteCaret.current = null
+    input.focus()
+    input.setSelectionRange(next.caret, next.caret)
+  }, [composerKey, composerValue, sessionReady])
   const scopedTools = toolList?.route === toolRoute ? toolList : undefined
   useEffect(() => {
     if (!detailOpen || detailView !== 'tools' || !sessionReady) return
@@ -403,7 +417,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     compactedThrough: compactRecord?.throughRunId,
     mode,
     model,
-    prompt: (edit?.text ?? draft).trim(),
+    prompt: composerValue.trim(),
     sessionId: id ?? undefined,
     workspaceId: id ? undefined : draftWorkspaceId,
     beforeRunId: edit?.runId,
@@ -494,6 +508,23 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   function editPrompt(run: Run) {
     setEdit({ runId: run.id, text: run.prompt })
     composerInput.current?.focus()
+  }
+  function quoteAnswer(text: string, target?: SessionSummary) {
+    const insert = (current: string) => {
+      const input = lastCaret.current
+      const position =
+        !target && input?.key === composerKey && input.text === splitAttachmentPrompt(current).text
+          ? input.position
+          : undefined
+      const next = insertMessageQuote(current, text, position)
+      pendingQuoteCaret.current = { ...next, key: target?.id ?? composerKey }
+      return next.value
+    }
+    if (target) {
+      updateStoredDraft('lohu.draft.' + target.id, insert)
+      navigate({ mode: sessionMode(target), id: target.id })
+    } else if (edit) setEdit({ ...edit, text: insert(edit.text) })
+    else setDraft(insert)
   }
   function cancelEdit() {
     setEdit(undefined)
@@ -921,7 +952,10 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                 selectSession: (other) => void attach(other),
               }}
               inputRef={composerInput}
-              value={edit?.text ?? draft}
+              onCaret={(text, position) => {
+                lastCaret.current = { key: composerKey, text, position }
+              }}
+              value={composerValue}
               placeholder={inWorkTask ? t('workFollowUp') : mode === 'work' ? t('workPrompt') : undefined}
               onChange={(text) => {
                 setCompactNotice(undefined)
@@ -1082,6 +1116,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               onInspect={inspect}
               work={inWorkTask}
               onEditPrompt={info?.chatEditing && mode === 'chat' ? editPrompt : undefined}
+              quotes={{ targets: edit ? [] : items.filter((item) => item.id !== id), insert: quoteAnswer }}
               editDisabled={blocked || !!running || !!session?.queue?.length}
               onApproval={async (approval, allow, always) => {
                 await api('sessions/' + session.id + '/approvals/' + approval, { allow, always })

@@ -8,6 +8,7 @@ export * from './locale.ts'
 export * from './messages.ts'
 export * from './extensions.ts'
 export * from './attachments.ts'
+export * from './message-quotes.ts'
 export { formatTokenCount } from './token-format.ts'
 
 export type Profile = 'scripted' | 'model'

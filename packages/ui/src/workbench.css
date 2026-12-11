@@ -1467,6 +1467,45 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  .ha-question blockquote,
+  .ha-quote-destination blockquote {
+    border-inline-start: 3px solid var(--primary);
+    padding-inline-start: 0.75rem;
+    color: var(--muted-foreground);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ha-quote-selection {
+    position: fixed;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    max-width: min(20rem, calc(100vw - 1rem));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 3px 12px color-mix(in srgb, var(--foreground) 12%, transparent);
+  }
+  .ha-quote-destination {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem;
+  }
+  .ha-quote-destination blockquote {
+    max-height: 24dvh;
+    overflow: auto;
+  }
+  .ha-quote-destination select {
+    width: 100%;
+    min-width: 0;
+    padding: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--background);
+    color: var(--foreground);
+  }
 
   .ha-response {
     min-width: 0;

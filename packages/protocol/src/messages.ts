@@ -171,6 +171,10 @@ const messages = {
     'The message or conversation changed. Check the latest queue.',
   ],
   QUEUE_PENDING: ['会话已有排队消息，请按队列顺序发送。', 'This conversation already has messages queued.'],
+  QUOTE_TOO_LONG: [
+    '加入引用后会超过 8,000 字符，请缩短选区或草稿。',
+    'This quote would exceed 8,000 characters. Shorten the selection or the draft.',
+  ],
   QUEUE_START_FAILED: [
     '排队消息暂时无法开始，请重试。',
     'The queued message could not start. Retry to send it.',

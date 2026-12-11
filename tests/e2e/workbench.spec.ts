@@ -3109,3 +3109,120 @@ test('从 @ 目录下钻引用带空格的文件，Chat 读取后将剪贴板里
     await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]),
   ).toEqual([390, 844])
 })
+
+test('手机选择回答的一段原文，分别加入当前草稿和另一个 Work，再按原文发送', async ({
+  page,
+  onTestFinished,
+}) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-quote-browser-'))
+  const gate = new EventEmitter()
+  const release = once(gate, 'release')
+  const received: string[] = []
+  const provider: ModelProvider = {
+    current: () => ({
+      name: 'quote-fixture',
+      service: {
+        async decide(messages) {
+          received.push(messages.findLast((entry) => entry.role === 'user')!.text)
+          if (received.length === 1) await release
+          return { kind: 'answer', text: '已处理' }
+        },
+      },
+    }),
+  }
+  const runtime = await createRuntime({
+    directory,
+    database: ':memory:',
+    profile: 'model',
+    plugins: {
+      modelProvider: { provide: ['modelProvider'], apply: (ctx) => ctx.provide('modelProvider', provider) },
+    },
+  })
+  const source = runtime.createSession()
+  const turn = runtime.sessions.begin(source, 'model', '来源讨论')
+  runtime.sessions.append(turn, {
+    kind: 'answer',
+    text: '未选的开头。**核对价格**和数量。\n\n保留第二段。\n\n未选的结尾。',
+  })
+  const target = crypto.randomUUID()
+  const job = runtime.createWork({ taskId: target, prompt: '接收摘录的任务' })
+  const server = webServer(runtime, 'apps/web/dist')
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    gate.emit('release')
+    server.closeAllConnections()
+    await new Promise<void>((done) => server.close(() => done()))
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(origin + '/?mode=work&session=' + target)
+  await input.fill('目标草稿已有文字')
+  await page.goto(origin + '/?session=' + source)
+  await input.fill('来源草稿补充要求')
+  await input.press('End')
+  for (const _ of '补充要求') await input.press('ArrowLeft')
+  const answer = page.locator('.ha-answer').first()
+  await expect(answer.locator('[data-streamdown="strong"]')).toHaveText('核对价格')
+  const selectPassage = () =>
+    answer.evaluate((el) => {
+      const range = document.createRange()
+      range.setStart(el.querySelector('[data-streamdown="strong"]')!.firstChild!, 0)
+      const last = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let endpoint = last.nextNode()
+      while (endpoint && endpoint.textContent !== '保留第二段。') endpoint = last.nextNode()
+      if (!endpoint) throw new Error('Missing second paragraph')
+      range.setEnd(endpoint, '保留第二段。'.length)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+      return selection.toString()
+    })
+  const excerpt = await selectPassage()
+  expect(excerpt).toMatch(/^核对价格和数量。\n+保留第二段。$/)
+  const block = excerpt
+    .split('\n')
+    .map((line) => '> ' + line)
+    .join('\n')
+  const sourceDraft = '来源草稿\n\n' + block + '\n\n补充要求'
+  const quoteHere = page.getByRole('button', { name: '引用到草稿', exact: true })
+  await expect(quoteHere).toBeInViewport()
+  await quoteHere.click()
+  await expect(input).toHaveValue(sourceDraft)
+  await expect(input).toBeFocused()
+  expect(await input.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart))).toBe(
+    '补充要求',
+  )
+  await page.reload()
+  await expect(input).toHaveValue(sourceDraft)
+  await expect(answer.locator('[data-streamdown="strong"]')).toBeVisible()
+  await selectPassage()
+  await page.getByRole('button', { name: '引用到其他会话', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '引用到其他会话' })
+  await expect(dialog.locator('blockquote')).toHaveText(excerpt)
+  await dialog.getByRole('combobox', { name: '选择目标会话' }).selectOption(target)
+  await dialog.getByRole('button', { name: '引用到草稿' }).click()
+  await expect(page).toHaveURL(origin + '/?mode=work&session=' + target)
+  await expect(input).toHaveValue('目标草稿已有文字\n\n' + block + '\n\n')
+  await expect(input).toBeFocused()
+  expect(runtime.sessions.get(target)?.queue).toEqual([])
+  await page.getByRole('button', { name: '排到下一轮' }).click()
+  await expect(page.getByRole('region', { name: '下一轮队列' })).toContainText('核对价格')
+  gate.emit('release')
+  await job.done
+  await expect.poll(() => runtime.sessions.get(target)?.runs[1]?.status).toBe('answer')
+  expect(received.at(-1)).toContain(block)
+  expect(received.at(-1)).not.toContain('未选的开头')
+  await expect(page.locator('.ha-question blockquote')).toHaveText(excerpt)
+  await page.reload()
+  await expect(page.locator('.ha-question blockquote')).toHaveText(excerpt)
+  await page.goto(origin + '/?session=' + source)
+  await expect(input).toHaveValue(sourceDraft)
+  expect(runtime.sessions.get(source)?.runs).toHaveLength(1)
+  expect(
+    await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]),
+  ).toEqual([390, 844])
+})

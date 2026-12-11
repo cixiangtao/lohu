@@ -3,6 +3,7 @@ import { RoundChanges } from './file-changes.js'
 import { copyFor, useLocale } from './locale.js'
 import { useEffect, useId, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 import { useComposerReferences, type ComposerReferences } from './composer-references.js'
+import { MessageQuoteAction, type MessageQuoteActions } from './message-quote-action.js'
 import { cn } from 'cn'
 import {
   ArrowUp,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react'
 import {
   attachmentPrompt,
+  messageQuoteBlocks,
   splitAttachmentPrompt,
   workArtifacts,
   defaultLocale,
@@ -96,6 +98,7 @@ export function Composer({
   contextControl,
   placeholder,
   inputRef,
+  onCaret,
   onFollowUp,
   onQueue,
   onCancelEdit,
@@ -119,6 +122,7 @@ export function Composer({
   contextControl?: ReactNode
   placeholder?: string
   inputRef?: import('react').Ref<HTMLTextAreaElement>
+  onCaret?: (text: string, position: number) => void
   onFollowUp?: (text: string) => void
   onQueue?: (text: string) => void
   onCancelEdit?: () => void
@@ -144,6 +148,13 @@ export function Composer({
     maxLength,
     disabled,
   })
+  function trackInput(el: HTMLTextAreaElement) {
+    if (el.ownerDocument.activeElement !== el) return
+    const selection = el.ownerDocument.getSelection()
+    if (selection?.rangeCount && !selection.isCollapsed && !el.contains(selection.anchorNode)) return
+    onCaret?.(el.value, el.selectionEnd)
+    mention.track(el)
+  }
   const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : onQueue ? 'enqueue' : 'sendTask')
   const mode = model || (profile ? profileText(profile, locale) : undefined)
   const send = () => {
@@ -217,9 +228,9 @@ export function Composer({
           maxLength={maxLength}
           onChange={(e) => {
             updateText(e.target.value)
-            mention.track(e.currentTarget)
+            trackInput(e.currentTarget)
           }}
-          onSelect={(e) => mention.track(e.currentTarget)}
+          onSelect={(e) => trackInput(e.currentTarget)}
           onBlur={mention.dismiss}
           aria-haspopup={referenceSource ? 'grid' : undefined}
           onKeyDown={(e) => {
@@ -411,7 +422,10 @@ function UserPrompt({ prompt }: { prompt: string }) {
   const { text, attachments } = splitAttachmentPrompt(prompt)
   return (
     <>
-      {text && <p>{text}</p>}
+      {text &&
+        messageQuoteBlocks(text).map((block, i) =>
+          block.quoted ? <blockquote key={i}>{block.text}</blockquote> : <p key={i}>{block.text}</p>,
+        )}
       <AttachmentList attachments={attachments} />
     </>
   )
@@ -452,6 +466,7 @@ export function MessageList({
   work = false,
   onApproval,
   onEditPrompt,
+  quotes,
   editDisabled,
 }: {
   initialRun?: string
@@ -464,10 +479,12 @@ export function MessageList({
   work?: boolean
   onApproval?: (id: string, allow: boolean, always?: boolean) => Promise<void>
   onEditPrompt?: (run: Run) => void
+  quotes?: MessageQuoteActions
   editDisabled?: boolean
 }) {
   const { locale, t } = useLocale()
   const bottom = useRef<HTMLDivElement>(null)
+  const area = useRef<HTMLDivElement>(null)
   const nearBottom = useRef(true)
   const last = runs.at(-1)
   const approval = pendingApproval(last)
@@ -497,7 +514,7 @@ export function MessageList({
     }
   }, [initialRun])
   return (
-    <div className="ha-messages">
+    <div className="ha-messages" ref={area}>
       {runs.map((run, index) => {
         const end = run.events.findLast(
           (event) =>
@@ -601,7 +618,7 @@ export function MessageList({
               })}
               {usageWithoutSummary && <p className="ha-model-reasoning">{t('reasoningUsageOnly')}</p>}
               {run.status !== 'answer' && draft.trim() && (
-                <Markdown streaming={streaming} className="ha-answer">
+                <Markdown streaming={streaming} className="ha-answer ha-quotable">
                   {draft}
                 </Markdown>
               )}
@@ -613,7 +630,7 @@ export function MessageList({
                   decide={(allow, always) => onApproval(approval.id, allow, always)}
                 />
               ) : run.status === 'answer' ? (
-                <Markdown className="ha-answer">{reply}</Markdown>
+                <Markdown className="ha-answer ha-quotable">{reply}</Markdown>
               ) : streaming ? (
                 !draft.trim() && <RunProgress run={run} />
               ) : (
@@ -640,6 +657,7 @@ export function MessageList({
         )
       })}
       <div ref={bottom} />
+      {quotes && <MessageQuoteAction area={area} {...quotes} />}
     </div>
   )
 }

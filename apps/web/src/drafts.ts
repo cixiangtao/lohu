@@ -13,6 +13,21 @@ function read(key: string) {
   }
 }
 
+type DraftUpdate = string | ((current: string) => string)
+
+/** Update the latest version even when the target conversation is open in another tab. */
+export function updateStoredDraft(key: string, next: DraftUpdate) {
+  const text = typeof next === 'string' ? next : next(read(key))
+  try {
+    if (text) localStorage.setItem(key, text)
+    else localStorage.removeItem(key)
+    unsaved.delete(key)
+  } catch {
+    unsaved.set(key, text)
+  }
+  changes.dispatchEvent(new Event(key))
+}
+
 /** Each draft has its own storage key so editing another conversation or tab cannot replace it. */
 export function useStoredDraft(key: string) {
   const subscribe = useCallback(
@@ -32,19 +47,6 @@ export function useStoredDraft(key: string) {
     [key],
   )
   const value = useSyncExternalStore(subscribe, () => read(key))
-  const update = useCallback(
-    (next: string | ((current: string) => string)) => {
-      const text = typeof next === 'string' ? next : next(read(key))
-      try {
-        if (text) localStorage.setItem(key, text)
-        else localStorage.removeItem(key)
-        unsaved.delete(key)
-      } catch {
-        unsaved.set(key, text)
-      }
-      changes.dispatchEvent(new Event(key))
-    },
-    [key],
-  )
+  const update = useCallback((next: DraftUpdate) => updateStoredDraft(key, next), [key])
   return [value, update] as const
 }

@@ -261,6 +261,9 @@ const copy = {
   taskContent: ['任务内容', 'Task prompt'],
   copyPrompt: ['复制提问', 'Copy prompt'],
   copyReply: ['复制回答', 'Copy answer'],
+  quoteDraft: ['引用到草稿', 'Quote in draft'],
+  quoteOther: ['引用到其他会话', 'Quote in another conversation'],
+  quoteTarget: ['选择目标会话', 'Choose a conversation'],
   messageCopied: ['已复制', 'Copied'],
   messageCopyFailed: [
     '复制失败，请选中文字手动复制。',
