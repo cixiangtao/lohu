@@ -765,18 +765,41 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               editRemovesFollowing={!!edit && edit.runId !== last?.id}
               disabled={blocked || !!paused}
               workspaceControl={
-                home && info?.defaultWorkspaceId && info.workspaces && draftWorkspaceId ? (
-                  <WorkspacePicker
-                    key={mode}
-                    defaultId={info.defaultWorkspaceId}
-                    value={draftWorkspaceId}
-                    workspaces={info.workspaces}
-                    managedDefault={info.managedWorkspaces}
-                    disabled={Boolean(sending)}
-                    onPick={pickWorkspace}
-                    onChange={selectWorkspace}
-                  />
-                ) : undefined
+                (home || (mode === 'work' && !running && !paused)) && (
+                  <>
+                    {home && info?.defaultWorkspaceId && info.workspaces && draftWorkspaceId && (
+                      <WorkspacePicker
+                        key={mode}
+                        defaultId={info.defaultWorkspaceId}
+                        value={draftWorkspaceId}
+                        workspaces={info.workspaces}
+                        managedDefault={info.managedWorkspaces}
+                        disabled={Boolean(sending)}
+                        onPick={pickWorkspace}
+                        onChange={selectWorkspace}
+                      />
+                    )}
+                    {mode === 'work' && !running && !paused && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        aria-pressed={/^\/plan(?:\s|$)/i.test(draft)}
+                        disabled={blocked}
+                        onClick={() => {
+                          setDraft(
+                            /^\/plan(?:\s|$)/i.test(draft)
+                              ? draft.replace(/^\/plan\s*/i, '')
+                              : '/plan ' + draft,
+                          )
+                          composerInput.current?.focus()
+                        }}
+                      >
+                        {t('planFirst')}
+                      </Button>
+                    )}
+                  </>
+                )
               }
               permissionsControl={
                 mode === 'work' &&
@@ -831,6 +854,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           {inWorkTask && session?.runs.length ? (
             <WorkTask
               key={session.id}
+              onDecision={async (item, decision) => {
+                await api('sessions/' + session.id + '/workflow/' + item, decision)
+              }}
               runs={session.runs}
               sourceHref={work ? '?session=' + work.sessionId : undefined}
             />

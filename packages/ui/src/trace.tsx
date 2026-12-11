@@ -127,6 +127,7 @@ export function RunTimeline({ run }: { run?: Run }) {
             e.kind === 'model-output' ||
             e.kind === 'brief' ||
             e.kind === 'work-start' ||
+            e.kind === 'workflow' ||
             e.kind === 'tool-started'
           )
             return null

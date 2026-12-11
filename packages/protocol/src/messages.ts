@@ -27,6 +27,15 @@ const messages = {
   COMPUTER_USE_APPROVED: ['已按桌面工具权限允许本次操作', 'Desktop operation approved by desktop access'],
   WORK_ACCESS_APPROVED: ['已按 Work 完全访问设置允许工具操作', 'Tool call approved by Work full access'],
   WORK_ACCESS_INVALID: ['Work 工具权限设置无效。', 'Invalid Work tool access setting.'],
+  WORK_PLAN_REQUIRED: [
+    '请先提交计划并等待批准，再执行此工具。',
+    'Submit a plan and wait for approval before using this tool.',
+  ],
+  WORK_DECISION_STALE: [
+    '此问题或计划的状态已更新，请检查当前记录。',
+    'This question or plan has changed. Check the current task.',
+  ],
+  WORK_FLOW_INVALID: ['任务问题、计划或步骤的格式无效。', 'Invalid question, plan, or task steps.'],
   WORK_READ_ONLY: ['此任务的文件权限为只读。', 'This task has read-only filesystem access.'],
   SANDBOX_UNAVAILABLE: [
     '此系统无法建立命令文件沙箱。请检查沙箱后端及系统权限。',
@@ -416,6 +425,18 @@ const messages = {
   SKILL_NAME_REQUIRED: ['请指定 Skill 名称。', 'Specify a Skill name.'],
   SKILL_NOT_FOUND: ['当前工作区找不到这个 Skill。', 'The Skill was not found in this workspace.'],
   SKILL_PATH_INVALID: ['Skill 资源路径格式无效。', 'Invalid Skill resource path.'],
+  TOOL_ASK_USER: [
+    '向用户提问并等待选择或自由回答，可设置等待秒数。',
+    'Ask the user a question and wait for a choice or free text. An optional timeout in seconds lets the task continue.',
+  ],
+  TOOL_SUBMIT_PLAN: [
+    '提交分步计划，等待用户批准或提出修改意见。',
+    'Submit a versioned list of steps for user review. Wait for approval or revision feedback before making changes.',
+  ],
+  TOOL_UPDATE_TASKS: [
+    '保存完整的任务清单，随执行进度更新步骤状态。',
+    'Save the complete current checklist and update it as work progresses.',
+  ],
   TOOL_LIST_FILES: ['列出目录中的文件和子目录', 'List files and subfolders in a directory.'],
   TOOL_SEARCH_HISTORY: [
     '核对早期约定或被截短的工具结果时，按正文或工具名搜索本会话。Work 也可搜索交接时的来源 Chat（scope=source）。省略关键词并指定 oldest 可从最早的记录浏览。返回摘录和原文位置。',

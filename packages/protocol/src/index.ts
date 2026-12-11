@@ -1,5 +1,7 @@
 import { messageText, type MessageReference } from './messages.ts'
 import type { Locale } from './locale.ts'
+import type { WorkUpdate } from './workflow.ts'
+export * from './workflow.ts'
 export * from './locale.ts'
 export * from './messages.ts'
 export * from './extensions.ts'
@@ -102,6 +104,7 @@ export interface ModelOutputDelta {
 
 /** Tool request batches keep the exact pairing needed to reconstruct model history. */
 export type AgentEvent = (
+  | { kind: 'workflow'; text: string; update: WorkUpdate }
   | { kind: 'follow-up'; messageId: string; text: string }
   | { kind: 'step'; text: string }
   | ({ kind: 'model-output' } & ModelOutputDelta)

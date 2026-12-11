@@ -63,6 +63,8 @@ export function selectToolImages(images: readonly ToolImage[]) {
 
 export interface ToolService {
   catalog: ToolDescription[]
+  /** A durable interactive call can reattach after restart without replaying an external action. */
+  waitsForUser?(call: ToolRequest): boolean
   /** Resolves the user-visible target before a side-effecting call executes. */
   approval?(call: ToolRequest): ToolApprovalTarget | undefined
   /** Returns result text and can report a file write or transient model images separately. */
@@ -155,6 +157,7 @@ export interface ModelProvider {
 }
 
 export interface LoopInput {
+  planPending?: () => boolean
   prompt: string
   history: Message[]
   historyLookup?: ContextBudget['historyLookup']
@@ -189,6 +192,13 @@ export interface WorkspaceStore {
 }
 
 export interface SessionStore {
+  /** Appends operator or host metadata to an existing turn, including a completed turn. */
+  annotate?(
+    session: string,
+    run: string,
+    cursor: number,
+    event: Extract<AgentEvent, { kind: 'workflow' }>,
+  ): boolean
   workspaces?: WorkspaceStore
   /** Optional for stores that predate task-scoped grants. */
   workPermissions?: {

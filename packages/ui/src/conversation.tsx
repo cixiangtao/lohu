@@ -432,7 +432,9 @@ export function MessageList({
   return (
     <div className="ha-messages">
       {runs.map((run, index) => {
-        const end = run.events.findLast((event) => event.kind !== 'work-permissions')
+        const end = run.events.findLast(
+          (event) => event.kind !== 'work-permissions' && event.kind !== 'workflow',
+        )
         const reply = end ? eventText(end, locale) : t('processing')
         const { activity, draft, activeActivity } = modelOutput(run.events)
         const usageWithoutSummary =

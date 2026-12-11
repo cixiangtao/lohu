@@ -569,6 +569,25 @@
   .ha-permission-fields {
     @apply grid gap-5 px-5 pb-5;
   }
+  .ha-work-review {
+    @apply grid gap-2 border-l-2 border-border pl-3;
+  }
+  .ha-work-review ol {
+    @apply list-decimal pl-5;
+  }
+  .ha-work-review li,
+  .ha-work-steps li {
+    overflow-wrap: anywhere;
+  }
+  .ha-work-steps {
+    @apply grid gap-1;
+  }
+  .ha-work-steps li {
+    @apply flex items-baseline justify-between gap-3;
+  }
+  .ha-work-steps small {
+    @apply shrink-0 text-muted-foreground;
+  }
 
   .ha-workspace-options {
     padding: 0;

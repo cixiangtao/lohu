@@ -122,8 +122,10 @@ test('长 Chat 的同一条早期约定可在预览、交接、重启续跑和 W
   let interrupt = true
   const checked: string[] = []
   const model: ModelService = {
-    analyzeContext: (input) => ({ ...estimateContextByBytes(input), contextWindow: 16_000 }),
-    async decide(messages, tools) {
+    analyzeContext: (input) => ({ ...estimateContextByBytes(input), contextWindow: 24_000 }),
+    async decide(messages, tools, _signal, instructions) {
+      if (!tools.length && instructions?.startsWith('Summarize completed Lohu Work progress'))
+        return { kind: 'answer', text: '已定位历史记录，继续核对原文。' }
       const last = messages.at(-1)!
       const prompt = messages.findLast((message) => message.role === 'user')!.text
       const stage = prompt.includes('用户选定的交接轮次')
@@ -245,5 +247,9 @@ test('长 Chat 的同一条早期约定可在预览、交接、重启续跑和 W
   })
   expect(workPreview?.budget?.historyLookup).toBe('session-and-source')
   await runtime.start(taskId, followup).done
+  expect(runtime.sessions.get(taskId)!.runs.at(-1)!.events.at(-1)).toMatchObject({
+    kind: 'answer',
+    text: decision,
+  })
   expect(checked).toEqual(['chat', 'handoff', 'work', 'work'])
 })

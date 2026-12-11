@@ -261,6 +261,22 @@ export const sqliteSessions = {
       ORDER BY r.rowid
     `)
     const store: SessionStore = {
+      annotate(session, run, cursor, event) {
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          if (owner.get(run)?.session !== session || feed.cursor(session) !== cursor) {
+            db.exec('ROLLBACK')
+            return false
+          }
+          writeTransition.run(run, JSON.stringify(event))
+          db.exec('COMMIT')
+        } catch (error) {
+          db.exec('ROLLBACK')
+          throw error
+        }
+        updates.emit(session)
+        return true
+      },
       workPermissions: defaultWorkAccess && {
         get(session) {
           const saved = readPermissions.get(session)?.work_permissions

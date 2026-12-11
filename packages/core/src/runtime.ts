@@ -48,6 +48,8 @@ import { createHistoryTools } from './plugins/history.ts'
 import { createToolApprovals, type ComputerAccessStore } from './approvals.ts'
 import { openManagedWorkspaceRoot } from './plugins/managed-workspace.ts'
 import { resolveWorkPermissions } from './work-permissions.ts'
+import { createWorkFlow } from './plugins/workflow.ts'
+import type { WorkDecision } from '@lohu/protocol'
 
 const isWork = (session: Session) => session.mode === 'work' || Boolean(session.work)
 const serviceShutdown = Symbol('Lohu service shutdown')
@@ -92,6 +94,7 @@ function combineTools(base: ToolService, contributions: readonly ToolService[]):
   }
   return {
     catalog,
+    waitsForUser: (call) => (owners.get(call.name) ?? base).waitsForUser?.(call) ?? false,
     approval: (call) => (owners.get(call.name) ?? base).approval?.(call),
     execute: (call, signal, reportChange, reportImages) =>
       (owners.get(call.name) ?? base).execute(call, signal, reportChange, reportImages),
@@ -194,6 +197,7 @@ export async function createRuntime(config: RuntimeConfig) {
       }
   }
   const approvals = config.toolApprovals ? createToolApprovals(sessions, config.computerAccess) : undefined
+  const workflow = sessions.annotate && createWorkFlow(sessions)
   const defaultLoop = service(ctx, 'loop')
   const defaultProfile = plugins.loop ? config.profile : 'scripted'
   const tools = service(ctx, 'tools')
@@ -233,7 +237,7 @@ export async function createRuntime(config: RuntimeConfig) {
       workspaceParentId: workspace?.parentId,
     }
   }
-  function toolsFor(scope: ToolScope, skillTools?: ToolService, history = emptyHistory) {
+  function toolsFor(scope: ToolScope, skillTools?: ToolService, history = emptyHistory): ToolService {
     const { mode, directory: root, permissions } = scope
     const extraRoots =
       permissions &&
@@ -244,8 +248,25 @@ export async function createRuntime(config: RuntimeConfig) {
     const readTools =
       plugins.tools || (root === directory && !extraRoots) ? tools : createWorkspaceTools(root, extraRoots)
     const base = mode === 'work' ? workTools(root, readTools, extraRoots, permissions) : readTools
-    const contributions = [history, ...(toolProvider?.forScope(scope) ?? [])]
-    return combineTools(base, skillTools ? [...contributions, skillTools] : contributions)
+    const controls = mode === 'work' && workflow
+    const contributions = [
+      history,
+      ...(controls ? [controls.tools(scope)] : []),
+      ...(toolProvider?.forScope(scope) ?? []),
+    ]
+    const combined = combineTools(base, skillTools ? [...contributions, skillTools] : contributions)
+    if (!controls || !scope.sessionId) return combined
+    return {
+      ...combined,
+      approval(call) {
+        controls.guard(scope.sessionId, call.name)
+        return combined.approval?.(call)
+      },
+      execute(call, ...args) {
+        controls.guard(scope.sessionId, call.name)
+        return combined.execute(call, ...args)
+      },
+    }
   }
   async function capabilities(
     scope: ToolScope,
@@ -264,9 +285,26 @@ export async function createRuntime(config: RuntimeConfig) {
         ? '本任务还允许内置文件工具使用以下目录中的绝对路径。工作区内仍使用相对路径。\n' +
           JSON.stringify(directories)
         : undefined
+    const board = scope.mode === 'work' && workflow?.board(scope.sessionId)
+    const workflowInstructions =
+      board &&
+      [
+        (board.planning || /^\/plan(?:\s|$)/i.test(prompt)) &&
+          'Plan mode: research and ask_user as needed. Call submit_plan and wait for approval before changing anything. After approval, execute the agreed plan.',
+        board.plans.length > 0 && JSON.stringify(board.plans.at(-1)),
+        board.items.length > 0 && 'Current task progress: ' + JSON.stringify(board.items),
+        ...board.questions
+          .filter((q) => q.status === 'answered')
+          .slice(-12)
+          .map((q) => JSON.stringify([q.prompt, q.answer])),
+      ]
+        .filter(Boolean)
+        .join('\n')
     return {
       tools: toolsFor(scope, skills?.tools, history),
-      instructions: [skills?.instructions, fileInstructions].filter(Boolean).join('\n\n') || undefined,
+      instructions:
+        [skills?.instructions, fileInstructions, workflowInstructions].filter(Boolean).join('\n\n') ||
+        undefined,
       selectedSkill: skills?.selected,
     }
   }
@@ -295,6 +333,8 @@ export async function createRuntime(config: RuntimeConfig) {
         yield* create(tools).run({
           ...input,
           contextInstructions: instructions,
+          planPending:
+            scope.mode === 'work' && workflow ? () => workflow.board(scope.sessionId).planning : undefined,
           historyLookup: historyLookup(origin),
         })
       },
@@ -678,6 +718,7 @@ export async function createRuntime(config: RuntimeConfig) {
       sessions.append(id, { kind: 'follow-up', messageId, text })
       job.followUps.push(text)
       approvals?.supersede(session)
+      workflow?.supersede(session, id, text)
       return true
     },
     cancel(run: string) {
@@ -687,6 +728,9 @@ export async function createRuntime(config: RuntimeConfig) {
     },
     decideApproval(session: string, approval: string, allow: boolean) {
       return approvals?.decide(session, approval, allow) ?? false
+    },
+    answerWorkItem(session: string, item: string, decision: WorkDecision) {
+      return workflow?.reply(session, item, decision) ?? false
     },
     allowDesktopAlways(session: string, approval: string) {
       return approvals?.allowAlways(session, approval) ?? Promise.resolve(false)

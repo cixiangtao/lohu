@@ -533,6 +533,21 @@ export function webServer(
         )
       const approval = /^\/api\/sessions\/([a-f0-9-]{36})\/approvals\/([a-f0-9-]{36})$/.exec(path)
       const taskPermissions = /^\/api\/sessions\/([a-f0-9-]{36})\/work-permissions$/.exec(path)
+      const workItem = /^\/api\/sessions\/([a-f0-9-]{36})\/workflow\/([a-f0-9-]{36})$/.exec(path)
+      if (method === 'POST' && workItem) {
+        const input = await readJson(req)
+        if (!input || typeof input !== 'object' || !('action' in input)) return fail(400, 'WORK_FLOW_INVALID')
+        const { action } = input
+        const text = 'text' in input ? input.text : undefined
+        if (
+          (action !== 'answer' && action !== 'skip' && action !== 'approve' && action !== 'revise') ||
+          (text !== undefined && typeof text !== 'string')
+        )
+          return fail(400, 'WORK_FLOW_INVALID')
+        return runtime.answerWorkItem(workItem[1], workItem[2], { action, text })
+          ? send(res, 200, { ok: true })
+          : fail(409, 'WORK_DECISION_STALE')
+      }
       if (taskPermissions && runtime.supportsSessionWorkPermissions) {
         const id = taskPermissions[1]
         const policy = runtime.sessions.workPermissions?.get(id)

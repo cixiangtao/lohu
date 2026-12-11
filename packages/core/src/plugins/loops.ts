@@ -114,7 +114,8 @@ async function* execute(
       if (target && !(await authorize(call, target)))
         throw new LocalizedError({ code: superseded?.() ? 'TOOL_SUPERSEDED' : 'TOOL_DECLINED' })
     }
-    if (budget) yield { kind: 'tool-started', callId: call.id, text: '' }
+    const measured = budget && !tools.waitsForUser?.(call)
+    if (measured) yield { kind: 'tool-started', callId: call.id, text: '' }
     signal.throwIfAborted()
     let change: WorkFileChange | undefined
     let images: ToolImage[] | undefined
@@ -126,7 +127,7 @@ async function* execute(
         (value) => (change = value),
         (value) => (images = value),
       )
-    const text = await (budget ? budget.measure(invoke) : invoke())
+    const text = await (measured ? budget.measure(invoke) : invoke())
     return { event: { kind: 'result', id: call.id, text, failed: false, change }, images }
   } catch (error) {
     signal.throwIfAborted()
@@ -157,7 +158,16 @@ export function createModelLoop(
   }: { executionBudget?: WorkBudget; checkpoint?: ReturnType<typeof workCheckpoint>; handoff?: boolean } = {},
 ): LoopService {
   return {
-    async *run({ prompt, history, historyLookup, signal, contextInstructions, authorize, followUps = [] }) {
+    async *run({
+      prompt,
+      history,
+      historyLookup,
+      signal,
+      contextInstructions,
+      authorize,
+      planPending,
+      followUps = [],
+    }) {
       const active: Message[] = [...(checkpoint?.messages ?? [])]
       const uncertain = [...(checkpoint?.uncertain ?? [])]
       const artifacts = new Set(checkpoint?.artifacts)
@@ -279,7 +289,7 @@ export function createModelLoop(
             : { code: 'MODEL_REQUEST', params },
         )
         let usage: ModelUsage | undefined
-        let decision
+        let decision: Decision | undefined
         try {
           decision = yield* streamDecision((reportOutput) => {
             const decide = () =>
@@ -299,6 +309,19 @@ export function createModelLoop(
         }
         signal.throwIfAborted()
         if (revised()) continue
+        if (decision.kind === 'answer' && planPending?.()) {
+          decision = {
+            kind: 'tools',
+            text: '',
+            calls: [
+              {
+                id: crypto.randomUUID(),
+                name: 'submit_plan',
+                args: JSON.stringify({ steps: [decision.text] }),
+              },
+            ],
+          }
+        }
         if (decision.kind === 'answer') {
           yield decision
           return

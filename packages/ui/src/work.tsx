@@ -1,7 +1,15 @@
 import { useLocale } from './locale.js'
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ChevronRight, FileText } from 'lucide-react'
-import { splitAttachmentPrompt, workBrief, type Run, type AgentEvent, type ToolRequest } from '@lohu/protocol'
+import {
+  splitAttachmentPrompt,
+  workBrief,
+  type Run,
+  type AgentEvent,
+  type ToolRequest,
+  type WorkDecision,
+} from '@lohu/protocol'
+import { WorkFlowPanel } from './workflow.js'
 import { AttachmentList } from './attachment-preview.js'
 import { Markdown } from './markdown.js'
 import { Button, Dialog } from './primitives.js'
@@ -34,7 +42,15 @@ export function WorkAction({
 }
 
 /** Renders the original brief and confirmed deliverables across the task's turns. */
-export function WorkTask({ runs, sourceHref }: { runs: readonly Run[]; sourceHref?: string }) {
+export function WorkTask({
+  runs,
+  sourceHref,
+  onDecision,
+}: {
+  runs: readonly Run[]
+  sourceHref?: string
+  onDecision?: (id: string, decision: WorkDecision) => Promise<void>
+}) {
   const { t } = useLocale()
   const first = runs[0]
   if (!first) return null
@@ -64,6 +80,7 @@ export function WorkTask({ runs, sourceHref }: { runs: readonly Run[]; sourceHre
         </section>
       )}
       <FileDeliveries runs={runs} />
+      {onDecision && <WorkFlowPanel runs={runs} reply={onDecision} />}
     </section>
   )
 }
