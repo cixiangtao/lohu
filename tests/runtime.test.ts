@@ -63,6 +63,7 @@ test('旧数据库保留已有 Chat 会话及其 Work 交接记录，并迁移�
   const legacy = new DatabaseSync(database)
   try {
     legacy.exec(`
+      DROP INDEX workspace_sessions;
       ALTER TABLE sessions DROP COLUMN mode;
       ALTER TABLE sessions DROP COLUMN workspace_id;
       ALTER TABLE runs DROP COLUMN started_at;
@@ -1268,6 +1269,7 @@ test('Cordis 增量工具按工作区和模式接入，并与预览和工具列�
     'search_text',
     'search_history',
     'read_history',
+    'list_sessions',
     'workspace_label',
   ]
   assert.ok(!runtime.tools.some(({ name }) => name === 'workspace_label'))
@@ -1309,6 +1311,7 @@ test('Cordis 增量工具按工作区和模式接入，并与预览和工具列�
     'present_file',
     'search_history',
     'read_history',
+    'list_sessions',
     'ask_user',
     'submit_plan',
     'update_tasks',

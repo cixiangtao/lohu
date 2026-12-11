@@ -246,6 +246,7 @@ export function webServer(
     defaultWorkspaceId: runtime.workspaces?.defaultId,
     managedWorkspaces: runtime.managedWorkspaces,
     chatEditing: typeof runtime.sessions.beginChatEdit === 'function',
+    projectHistory: Boolean(runtime.projectHistory) || undefined,
     workspaces: runtime.workspaces?.list().filter(({ parentId }) => !parentId),
   })
   function workbenchTools(locale: Locale) {
@@ -595,6 +596,41 @@ export function webServer(
           res.off('close', abort)
         }
         return
+      }
+      const historyRoute = /^\/api\/sessions\/([a-f0-9-]{36})\/history$/.exec(path)
+      if (method === 'POST' && historyRoute && runtime.projectHistory) {
+        const history = runtime.projectHistory(historyRoute[1])
+        if (!history) return fail(404, 'SESSION_NOT_FOUND')
+        const input = await readJson(req).catch(() => undefined)
+        if (!input || typeof input !== 'object' || Array.isArray(input))
+          return fail(400, 'TOOL_HISTORY_ARGUMENTS')
+        if ('query' in input && typeof input.query === 'string') {
+          const skip = 'skip' in input ? input.skip : 0
+          if (typeof skip !== 'number') return fail(400, 'TOOL_HISTORY_ARGUMENTS')
+          const controller = new AbortController()
+          const abort = () => controller.abort()
+          res.on('close', abort)
+          try {
+            const result = await history.search(input.query, skip, controller.signal)
+            if (!res.destroyed) return send(res, 200, result)
+          } finally {
+            res.off('close', abort)
+          }
+          return
+        }
+        if (
+          'session_id' in input &&
+          isId(input.session_id) &&
+          'run_id' in input &&
+          isId(input.run_id) &&
+          'event' in input &&
+          typeof input.event === 'number'
+        ) {
+          const offset = 'offset' in input ? input.offset : 0
+          if (typeof offset === 'number')
+            return send(res, 200, history.read(input.session_id, input.run_id, input.event, offset))
+        }
+        return fail(400, 'TOOL_HISTORY_ARGUMENTS')
       }
       const reference = /^\/api\/sessions\/([a-f0-9-]{36})\/reference$/.exec(path)
       if (method === 'POST' && reference && extensions.attachments) {

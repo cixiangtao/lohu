@@ -46,7 +46,7 @@ import { createWorkLoop, workContinuation, workInstructions, workPrompt, workToo
 import { interruptedWork } from './plugins/work-checkpoint.ts'
 import { resolveWorkLimits, type WorkExecutionLimits } from './plugins/work-budget.ts'
 import { prepareContext } from './plugins/context.ts'
-import { createHistoryTools } from './plugins/history.ts'
+import { createHistoryTools, readProjectHistory, searchProjectHistory } from './plugins/history.ts'
 import { createToolApprovals, type ComputerAccessStore } from './approvals.ts'
 import { openManagedWorkspaceRoot } from './plugins/managed-workspace.ts'
 import { resolveWorkPermissions } from './work-permissions.ts'
@@ -61,7 +61,6 @@ import type { WorkDecision } from '@lohu/protocol'
 const isWork = (session: Session) => session.mode === 'work' || Boolean(session.work)
 const serviceShutdown = Symbol('Lohu service shutdown')
 const goalPause = Symbol('Work goal paused by the user')
-const emptyHistory = createHistoryTools(() => ({ current: [], source: [] }))
 
 function historyLookup(source?: WorkSource) {
   return source ? ('session-and-source' as const) : ('session' as const)
@@ -191,6 +190,12 @@ export async function createRuntime(config: RuntimeConfig) {
   }
 
   const sessions = service(ctx, 'sessions')
+  const projectFor = sessions.projectHistory?.bind(sessions)
+  const emptyHistory = createHistoryTools(
+    () => ({ current: [], source: [] }),
+    sessions.outputs,
+    projectFor && (() => undefined),
+  )
   const getRun =
     sessions.getRun?.bind(sessions) ??
     ((session: string, id: string) => sessions.get(session)?.runs.find((run) => run.id === id))
@@ -356,15 +361,19 @@ export async function createRuntime(config: RuntimeConfig) {
     origin?: WorkSource,
   ): LoopService {
     let source: Run[] | undefined
-    const history = createHistoryTools(() => {
-      const { sessionId, runId } = scope
-      const active = sessionId && runId ? getRun(sessionId, runId) : undefined
-      if (origin && !source)
-        source =
-          sessions.chatHistoryThrough?.(origin.sessionId, origin.runId) ??
-          chatHistoryThrough(sessions.get(origin.sessionId), origin.runId)
-      return { current: active ? [...previous, active] : previous, source: source ?? [] }
-    }, sessions.outputs)
+    const history = createHistoryTools(
+      () => {
+        const { sessionId, runId } = scope
+        const active = sessionId && runId ? getRun(sessionId, runId) : undefined
+        if (origin && !source)
+          source =
+            sessions.chatHistoryThrough?.(origin.sessionId, origin.runId) ??
+            chatHistoryThrough(sessions.get(origin.sessionId), origin.runId)
+        return { current: active ? [...previous, active] : previous, source: source ?? [] }
+      },
+      sessions.outputs,
+      projectFor && (() => (scope.sessionId ? projectFor(scope.sessionId) : undefined)),
+    )
     return {
       async *run(input) {
         const current = scope.sessionId && scope.runId ? getRun(scope.sessionId, scope.runId) : undefined
@@ -713,6 +722,18 @@ export async function createRuntime(config: RuntimeConfig) {
       return selectModel()?.name
     },
     sessions,
+    projectHistory:
+      projectFor &&
+      ((sessionId: string) => {
+        const project = projectFor(sessionId)
+        if (!project) return
+        return {
+          search: (query: string, skip: number, signal?: AbortSignal) =>
+            searchProjectHistory(project, query, skip, sessions.outputs, signal),
+          read: (peer: string, run: string, event: number, offset: number) =>
+            readProjectHistory(project, peer, run, event, offset, sessions.outputs),
+        }
+      }),
     fileScope(id: string) {
       const session = sessions.get(id)
       if (!session) return

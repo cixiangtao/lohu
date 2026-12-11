@@ -393,6 +393,7 @@ function RunProgress({ run }: { run: Run }) {
 }
 
 export function MessageList({
+  initialRun,
   fileHref,
   onPreview,
   runs,
@@ -404,6 +405,7 @@ export function MessageList({
   onEditPrompt,
   editDisabled,
 }: {
+  initialRun?: string
   runs: Run[]
   selected?: string
   onInspect: (id: string) => void
@@ -437,6 +439,14 @@ export function MessageList({
   useEffect(() => {
     if (nearBottom.current) bottom.current?.scrollIntoView({ block: 'nearest' })
   }, [last?.events.length])
+  useEffect(() => {
+    if (!initialRun) return
+    const article = document.getElementById('run-' + initialRun)
+    if (article) {
+      nearBottom.current = false
+      article.scrollIntoView({ block: 'start' })
+    }
+  }, [initialRun])
   return (
     <div className="ha-messages">
       {runs.map((run, index) => {
@@ -471,7 +481,7 @@ export function MessageList({
             : t('runToolCalls', { count: calls.length })
         const status = t(run.status)
         return (
-          <article key={run.id}>
+          <article key={run.id} id={'run-' + run.id}>
             {(!work || index > 0) && (
               <div>
                 <div className="ha-question">

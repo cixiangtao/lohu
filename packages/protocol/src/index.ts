@@ -255,6 +255,7 @@ export interface RuntimeInfo {
   workspace: string
   defaultWorkspaceId?: string
   managedWorkspaces?: boolean
+  projectHistory?: boolean
   chatEditing?: boolean
   workspaces?: Workspace[]
   tools: ToolSummary[]
@@ -268,6 +269,30 @@ export interface Workspace {
   directory: string
   /** The default workspace that allocated this session directory. */
   parentId?: string
+}
+
+/** A visible turn in another session bound to the same workspace. */
+export interface WorkspaceHistoryHit {
+  session_id: string
+  title: string
+  mode: Mode
+  run_id: string
+  event: number
+  kind: string
+  tool?: string
+  offset: number
+  excerpt: string
+}
+export interface WorkspaceHistoryResults {
+  hits: WorkspaceHistoryHit[]
+  previous_skip?: number
+  next_skip?: number
+}
+export interface HistoryTextPage {
+  text: string
+  offset: number
+  previous_offset?: number
+  next_offset?: number
 }
 
 /** The Chat turn that supplied a Work task's context. */

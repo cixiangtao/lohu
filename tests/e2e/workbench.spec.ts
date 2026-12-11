@@ -2772,3 +2772,73 @@ test('会话预览保留 PDF 页码并交付修订原件，文件树可看源码
     ),
   ).toBe(true)
 })
+
+test.concurrent('手机从同工作区的正文命中核对原文，打开对应的会话轮次', async ({ page, onTestFinished }) => {
+  const root = await mkdtemp(join(tmpdir(), 'lohu-history-web-'))
+  await mkdir(join(root, 'other'))
+  const runtime = await createRuntime({ directory: root, database: ':memory:', profile: 'scripted' })
+  const server = webServer(runtime, join(process.cwd(), 'apps/web/dist'))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    const closed = once(server, 'close')
+    server.close()
+    server.closeAllConnections()
+    await Promise.all([closed, runtime.close()])
+    await rm(root, { recursive: true, force: true })
+  })
+  const turn = (session: string, prompt: string, answer: string) => {
+    const run = runtime.sessions.begin(session, 'model', prompt)
+    runtime.sessions.append(run, { kind: 'answer', text: answer })
+    return run
+  }
+  const first = runtime.createSession()
+  turn(first, '项目周会', '初次讨论')
+  const target = turn(
+    first,
+    '审批后的版本',
+    '背景'.repeat(1300) + '配色决议 ZX-71' + '细节'.repeat(1200) + '尾部签字',
+  )
+  for (let i = 0; i < 10; i++) turn(first, '后续议题 ' + i, '独立议题')
+  const second = runtime.createSession()
+  turn(second, '本次核对', '等待检索')
+  const other = runtime.createSession((await runtime.workspaces!.add(join(root, 'other'))).id)
+  const privateTurn = turn(other, '其他项目', '配色决议 PRIVATE')
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(origin + '/?session=' + second)
+  await page.getByRole('button', { name: '打开运行详情' }).click()
+  await page.getByRole('tab', { name: '历史', exact: true }).click()
+  const panel = page.getByRole('tabpanel', { name: '历史' })
+  await panel.getByRole('searchbox').fill('配色决议')
+  await panel.getByRole('button', { name: '查找' }).click()
+  const result = panel.getByRole('button', { name: /项目周会.*ZX-71/ })
+  await expect(result).toBeVisible()
+  await expect(panel.getByText(/PRIVATE/)).toHaveCount(0)
+  await result.click()
+  const original = panel.locator('pre')
+  await expect(original).toContainText('配色决议 ZX-71')
+  await panel.getByRole('button', { name: '下一页' }).click()
+  await expect(original).toContainText('尾部签字')
+  await expect(panel.getByRole('button', { name: '上一页' })).toBeInViewport()
+  expect(
+    await page.evaluate(() => ({
+      width: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight,
+      viewportWidth: innerWidth,
+      viewportHeight: innerHeight,
+    })),
+  ).toMatchObject({ width: 390, height: 844, viewportWidth: 390, viewportHeight: 844 })
+  const opened = page.waitForEvent('popup')
+  await panel.getByRole('link', { name: '打开原会话' }).click()
+  const peer = await opened
+  await expect(peer).toHaveURL(origin + '/?mode=chat&session=' + first + '#run-' + target)
+  const anchoredPrompt = peer.locator('#run-' + target + ' .ha-question')
+  await expect(anchoredPrompt).toHaveText('审批后的版本')
+  await expect(anchoredPrompt).toBeInViewport()
+  const forbidden = await page.request.post(origin + '/api/sessions/' + second + '/history', {
+    data: { session_id: other, run_id: privateTurn, event: 1 },
+  })
+  expect(forbidden.status()).toBe(400)
+  expect(await forbidden.json()).toMatchObject({ code: 'TOOL_HISTORY_NOT_FOUND' })
+})

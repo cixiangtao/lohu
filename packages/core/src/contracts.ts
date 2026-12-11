@@ -215,7 +215,25 @@ export interface StoredOutputs {
   image(ref: ToolOutputReference, index: number): ToolImage
 }
 
+export interface ProjectSessionEntry {
+  session_id: string
+  mode: Mode
+  title: string
+  source?: WorkSource
+}
+
+/** Scoped to one persisted workspace binding and the caller's pinned handoff. */
+export interface ProjectHistory {
+  sessionId: string
+  sourceId?: string
+  workspace: Workspace
+  list(skip: number, limit: number, parent?: string): ProjectSessionEntry[]
+  runs(order: 'oldest' | 'newest', session?: string): Iterable<{ run: Run; session: ProjectSessionEntry }>
+  read(session: string, run: string): Run | undefined
+}
+
 export interface SessionStore {
+  projectHistory?(session: string): ProjectHistory | undefined
   outputs?: StoredOutputs
   /** Appends operator or host metadata to an existing turn, including a completed turn. */
   annotate?(

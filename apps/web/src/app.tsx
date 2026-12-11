@@ -76,6 +76,7 @@ import {
 } from '@lohu/ui'
 import '@lohu/ui/styles.css'
 import { Schedules } from './schedules'
+import { ProjectHistoryPanel } from './project-history'
 import { api, applyChange, loadAttachmentPreview } from './api'
 import { useContextPreview } from './context-preview'
 import { loadLocale, saveLocale, setDocumentLocale } from './locale'
@@ -103,11 +104,16 @@ const workAccess = {
 interface Route {
   mode: Mode
   id: string | null
+  initialRun?: string
 }
 
 function readRoute(): Route {
   const query = new URL(location.href).searchParams
-  return { mode: query.get('mode') === 'work' ? 'work' : 'chat', id: query.get('session') }
+  return {
+    mode: query.get('mode') === 'work' ? 'work' : 'chat',
+    id: query.get('session'),
+    initialRun: /^#run-([a-f0-9-]{36})$/.exec(location.hash)?.[1],
+  }
 }
 
 function sessionMode(record: Session | SessionSummary): Mode {
@@ -771,6 +777,10 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                 />
               )
             }
+            history={
+              session &&
+              info?.projectHistory && <ProjectHistoryPanel key={session.id} sessionId={session.id} />
+            }
             view={detailView}
             onViewChange={setDetailView}
           />
@@ -999,6 +1009,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           ) : null}
           {session?.runs.length ? (
             <MessageList
+              initialRun={route.initialRun}
               fileHref={inWorkTask ? fileHref : undefined}
               onPreview={inWorkTask ? openPreview : undefined}
               runs={session.runs}

@@ -251,19 +251,21 @@ export function RunTimeline({ run }: { run?: Run }) {
     </div>
   )
 }
-export type InspectorView = 'trace' | 'tools' | 'files'
+export type InspectorView = 'trace' | 'tools' | 'files' | 'history'
 
 export function Inspector({
   run,
   tools,
   toolsStatus,
   files,
+  history,
   view,
   onViewChange,
 }: {
   run?: Run
   tools: readonly ToolSummary[]
   files?: ReactNode
+  history?: ReactNode
   toolsStatus?: string
   view?: InspectorView
   onViewChange?: (view: InspectorView) => void
@@ -275,14 +277,17 @@ export function Inspector({
       defaultValue="trace"
       value={view}
       onValueChange={(nextView) => {
-        if (nextView === 'trace' || nextView === 'tools' || nextView === 'files') onViewChange?.(nextView)
+        if (nextView === 'trace' || nextView === 'tools' || nextView === 'files' || nextView === 'history')
+          onViewChange?.(nextView)
       }}
     >
       <TabsList className="ha-tabs" aria-label={t('detailsView')} activateOnFocus>
         <TabsTrigger value="trace">{t('trace')}</TabsTrigger>
         <TabsTrigger value="tools">{t('availableTools')}</TabsTrigger>
         {files && <TabsTrigger value="files">{t('workspaceFiles')}</TabsTrigger>}
+        {history && <TabsTrigger value="history">{t('historyTab')}</TabsTrigger>}
       </TabsList>
+      {history && <TabsContent value="history">{history}</TabsContent>}
       <TabsContent value="trace">
         <RunTimeline key={run?.id} run={run} />
       </TabsContent>

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { basename } from 'node:path'
 import { journal } from './feed.ts'
+import { openProjectHistory } from './project-history.ts'
 import { openToolOutputs } from './tool-outputs.ts'
 import { interruptedWork } from './work-checkpoint.ts'
 import { createManagedWorkspace, discardManagedWorkspace } from './managed-workspace.ts'
@@ -159,6 +160,7 @@ export const sqliteSessions = {
       db.exec(
         'CREATE INDEX IF NOT EXISTS superseded_runs ON runs(superseded_by) WHERE superseded_by IS NOT NULL',
       )
+      db.exec('CREATE INDEX IF NOT EXISTS workspace_sessions ON sessions(workspace_id)')
       const configuredWorkspace = register(directory)
       defaultWorkspace =
         managedRoot && managedRoot !== directory ? register(managedRoot) : configuredWorkspace
@@ -272,6 +274,7 @@ export const sqliteSessions = {
     const loadReview = db.prepare('SELECT snapshot FROM review_baselines WHERE run=?')
     const saveReview = db.prepare('INSERT OR IGNORE INTO review_baselines(run,snapshot) VALUES(?,?)')
     const store: SessionStore = {
+      projectHistory: openProjectHistory(db, getWorkspace, readRun),
       outputs,
       reviewBaselines: {
         get(run) {

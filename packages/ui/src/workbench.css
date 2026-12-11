@@ -1622,6 +1622,55 @@
     max-width: 100%;
   }
 
+  .ha-project-history {
+    display: grid;
+    gap: 12px;
+    padding-top: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ha-project-history form,
+  .ha-history-original {
+    @apply grid min-w-0 gap-2;
+  }
+  .ha-project-history form > div,
+  .ha-history-actions {
+    @apply flex items-center gap-2;
+  }
+  .ha-project-history input {
+    min-width: 0;
+  }
+  .ha-project-history ul {
+    list-style: none;
+    padding: 0;
+  }
+  .ha-project-history li + li {
+    border-top: 1px solid var(--border);
+  }
+  .ha-project-history li button {
+    @apply grid w-full min-w-0 gap-1 rounded-md px-2 py-3 text-left hover:bg-muted focus-visible:outline-ring;
+  }
+  .ha-project-history li span {
+    @apply line-clamp-3 text-xs text-muted-foreground;
+    white-space: pre-wrap;
+  }
+  .ha-history-original pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ha-history-actions {
+    flex-wrap: wrap;
+  }
+  .ha-messages article[id] {
+    scroll-margin-top: 12px;
+  }
+
+  .ha-history-actions a {
+    color: var(--primary);
+    text-decoration: underline;
+  }
+
   .ha-trace-empty {
     padding: 28px 2px;
   }

@@ -502,15 +502,20 @@ const messages = {
     '核对早期约定或被截短的工具结果时，按正文或工具名搜索本会话。Work 也可搜索交接时的来源 Chat（scope=source）。省略关键词并指定 oldest 可从最早的记录浏览。返回摘录和原文位置。',
     'Look up earlier decisions or shortened tool results by literal text or tool name. Work can also search its source Chat as of handoff (scope=source). Omit the query and use oldest to browse from the start. Returns excerpts and references.',
   ],
+  TOOL_SEARCH_PROJECT_HISTORY: [
+    '按正文、工具名或调用 ID 搜索历史。默认查本会话和交接时的来源 Chat，scope=workspace 查同一工作目录的其他会话。用命中位置及 session_id 读取原文。',
+    'Search history by text, tool name, or call ID. Defaults to this session and its pinned Chat source. Use scope=workspace for other sessions in the same directory. Read a hit with its location and session_id.',
+  ],
   TOOL_READ_HISTORY: [
     '按轮次和事件或输出引用读取原文，使用 next_offset 翻页，指定 image（从 1 开始）可取回原图。',
     'Read original text by run and event or output reference. Continue with next_offset. Set image (one-based) to retrieve an original image.',
   ],
-  TOOL_HISTORY_ARGUMENTS: ['历史查询参数或读取位置无效。', 'Invalid history arguments or read offset.'],
-  TOOL_HISTORY_NOT_FOUND: [
-    '在当前会话及交接来源中找不到这条记录。',
-    'Record not found in this conversation or its handoff source.',
+  TOOL_LIST_SESSIONS: [
+    '列出同一工作目录的会话、标题和 Work 的来源 Chat 轮次。用 parent_session_id 查交接出的子任务，用 next_skip 翻页。',
+    'List sessions in this workspace and the exact Chat turn that supplied each Work task. Filter by parent_session_id to trace children and page with next_skip.',
   ],
+  TOOL_HISTORY_ARGUMENTS: ['历史查询参数或读取位置无效。', 'Invalid history arguments or read offset.'],
+  TOOL_HISTORY_NOT_FOUND: ['在当前查询范围内找不到这条记录。', 'Record not found within this history scope.'],
   WORK_HANDOFF_LOOKUP: ['交接说明已查阅来源 Chat 记录。', 'Consulted the source Chat for the Work brief.'],
   TOOL_FIND_FILES: [
     '按文件名或路径模式递归查找文件，返回工作区相对路径。',
