@@ -35,6 +35,10 @@ const messages = {
     'Enter a goal and a limit of 1 to 100 rounds.',
   ],
   WORK_GOAL_STALE: ['目标状态已经变化，请查看最新目标。', 'The goal has changed. Review its current state.'],
+  PROJECT_GUIDANCE_CHANGED: [
+    '目标目录有新的或更新的 AGENTS.md。请按下一次请求中的目录指令重新检查修改。',
+    'The target directory has new or updated AGENTS.md guidance. Review it in the next request before retrying the edit.',
+  ],
   WORK_GOAL_LIMIT: ['已达到目标的轮次上限。', 'The goal has reached its round limit.'],
   WORK_GOAL_RECOVERY: [
     '任务曾在恢复后再次中断，请核对进度后继续。',

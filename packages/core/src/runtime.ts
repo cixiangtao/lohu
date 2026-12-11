@@ -54,6 +54,7 @@ import { captureWorktree, reviewWorktree } from './plugins/git-review.ts'
 import { compactHistory } from './plugins/manual-compact.ts'
 import { createWorkGoals, newGoal } from './plugins/work-goals.ts'
 import { prepareToolOutput } from './plugins/tool-outputs.ts'
+import { createProjectContext, type ProjectContextOptions } from './plugins/project-context.ts'
 import { createWorkFlow } from './plugins/workflow.ts'
 import type { WorkDecision } from '@lohu/protocol'
 
@@ -109,6 +110,7 @@ function combineTools(base: ToolService, contributions: readonly ToolService[]):
 }
 
 export interface RuntimeConfig {
+  projectContext?: ProjectContextOptions
   profile: Profile
   directory: string
   database: string
@@ -286,6 +288,7 @@ export async function createRuntime(config: RuntimeConfig) {
     prompt = '',
     history = emptyHistory,
     draft?: Pick<ContextPreviewRequest, 'writableDirectories' | 'draftGoal'>,
+    prior: readonly Run[] = [],
   ) {
     const skills = await skillProvider?.forScope(scope, prompt)
     const directories =
@@ -329,15 +332,18 @@ export async function createRuntime(config: RuntimeConfig) {
       ]
         .filter(Boolean)
         .join('\n')
+    const project = createProjectContext(scope.directory, prior, config.projectContext)
     return {
-      tools: toolsFor(
-        scope,
-        skills?.tools,
-        history,
-        objective === undefined ? undefined : goals.tools(scope.sessionId, scope.runId, goal),
+      tools: project.wrap(
+        toolsFor(
+          scope,
+          skills?.tools,
+          history,
+          objective === undefined ? undefined : goals.tools(scope.sessionId, scope.runId, goal),
+        ),
       ),
-      instructions:
-        [skills?.instructions, fileInstructions, workflowInstructions, goalInstructions]
+      instructions: async () =>
+        [skills?.instructions, fileInstructions, workflowInstructions, goalInstructions, await project.read()]
           .filter(Boolean)
           .join('\n\n') || undefined,
       selectedSkill: skills?.selected,
@@ -361,13 +367,20 @@ export async function createRuntime(config: RuntimeConfig) {
     }, sessions.outputs)
     return {
       async *run(input) {
-        const { tools, instructions, selectedSkill } = await capabilities(scope, input.prompt, history)
+        const current = scope.sessionId && scope.runId ? getRun(scope.sessionId, scope.runId) : undefined
+        const { tools, instructions, selectedSkill } = await capabilities(
+          scope,
+          input.prompt,
+          history,
+          undefined,
+          current ? [...previous, current] : previous,
+        )
         input.signal.throwIfAborted()
         if (selectedSkill)
           yield runNotice('step', { code: 'SKILL_SELECTED', params: { name: selectedSkill } })
         yield* create(tools).run({
           ...input,
-          contextInstructions: instructions,
+          refreshInstructions: instructions,
           planPending:
             scope.mode === 'work' && workflow ? () => workflow.board(scope.sessionId).planning : undefined,
           historyLookup: historyLookup(origin),
@@ -743,13 +756,15 @@ export async function createRuntime(config: RuntimeConfig) {
       const runs = beforeRunId === undefined ? (session?.runs ?? []) : chatTurnsBefore(session, beforeRunId)
       const {
         tools: { catalog },
-        instructions,
+        instructions: loadInstructions,
       } = await capabilities(
         toolScope(scope.mode, workspace, undefined, session?.id, model),
         prompt,
         emptyHistory,
         scope,
+        runs,
       )
+      const instructions = await loadInstructions()
       if (scope.mode === 'work') {
         const context = session ? workContinuation(session.runs) : undefined
         const { analysis } = prepareContext(service, {

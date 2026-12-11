@@ -175,6 +175,7 @@ export interface LoopInput {
   historyLookup?: ContextBudget['historyLookup']
   signal: AbortSignal
   contextInstructions?: string
+  refreshInstructions?: () => Promise<string | undefined>
   followUps?: readonly string[]
   authorize?: (call: ToolRequest, target: ToolApprovalTarget) => Promise<boolean>
 }

@@ -10,7 +10,7 @@ import {
   workBrief,
   type WorkPermissions,
 } from '@lohu/protocol'
-import type { AgentEvent, LoopService, ModelSelection, Run, ToolService } from '../contracts.ts'
+import type { AgentEvent, LoopInput, LoopService, ModelSelection, Run, ToolService } from '../contracts.ts'
 import { runNotice, transcript } from '../contracts.ts'
 import { prepareContext } from './context.ts'
 import { createHistoryTools } from './history.ts'
@@ -168,7 +168,7 @@ async function* prepareBrief(
   { source, summarizer }: Extract<WorkPreparation, { kind: 'handoff' }>,
   signal: AbortSignal,
   executionBudget?: WorkBudget,
-  outputs?: import('../contracts.ts').StoredOutputs,
+  input?: LoopInput,
 ): AsyncGenerator<AgentEvent, string | undefined> {
   const history = transcript(source)
   const prompt = [
@@ -185,10 +185,11 @@ async function* prepareBrief(
     budget.clippedToolResults ||
     source.some((r) => r.events.some((e) => e.kind === 'result' && e.output && !e.output.inline)),
   )
-  const tools = createHistoryTools(() => ({ current: [], source }), outputs)
+  const tools = createHistoryTools(() => ({ current: [], source }), input?.storedOutputs)
   if (!lookup) tools.catalog = []
   const loop = createModelLoop(summarizer, tools, { executionBudget, handoff: true })
   for await (const event of loop.run({
+    refreshInstructions: input?.refreshInstructions,
     history,
     prompt,
     signal,
@@ -221,7 +222,7 @@ export function createWorkLoop(
       let text = savedBrief?.text ?? input.prompt
       if (!savedBrief && preparation?.kind === 'handoff') {
         yield runNotice('step', { code: 'WORK_PREPARE' })
-        const brief = yield* prepareBrief(preparation, input.signal, executionBudget, input.storedOutputs)
+        const brief = yield* prepareBrief(preparation, input.signal, executionBudget, input)
         if (brief === undefined) return
         text = brief
       }

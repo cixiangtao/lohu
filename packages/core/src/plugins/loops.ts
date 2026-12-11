@@ -174,6 +174,7 @@ export function createModelLoop(
       historyLookup,
       signal,
       contextInstructions,
+      refreshInstructions,
       prepareResult,
       authorize,
       planPending,
@@ -264,6 +265,9 @@ export function createModelLoop(
         }
         seen = followUps.length
         contextInput.prompt = [prompt, ...followUps].join('\n\n')
+        contextInput.taskInstructions = refreshInstructions
+          ? await refreshInstructions()
+          : contextInstructions
         let prepared = prepare()
         while (executionBudget && !handoff) {
           const cut = workSummaryPrefix(active, prepared.budget, prepared.clippedActiveResults)
@@ -312,7 +316,7 @@ export function createModelLoop(
                 messages,
                 tools.catalog,
                 signal,
-                contextInstructions,
+                contextInput.taskInstructions,
                 (value) => (usage = value),
                 reportOutput,
               )

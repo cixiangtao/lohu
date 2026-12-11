@@ -60,6 +60,12 @@ export async function startLohuServer(options: ServerOptions) {
   const attachments = attachmentStore(join(data, 'attachments'))
   let schedules: ScheduleStore | undefined
   const runtime = await createRuntime({
+    projectContext: {
+      userFiles: [join(data, 'AGENTS.md'), join(homedir(), '.agents', 'AGENTS.md')],
+      includeTime: process.env.LOHU_CONTEXT_TIME === '1',
+      timeZone: process.env.LOHU_CONTEXT_TIME_ZONE,
+      includeTmux: process.env.LOHU_CONTEXT_TMUX === '1',
+    },
     profile: 'scripted',
     toolApprovals: true,
     computerAccess: await openComputerAccess(join(data, 'computer-access.json')),
