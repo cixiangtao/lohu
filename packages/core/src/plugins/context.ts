@@ -72,12 +72,25 @@ export function outputHint(ref: ToolOutputReference) {
   )
 }
 
+/** Keep live structured output intact. Once pixels leave the request, expose their durable locator. */
+function withImageReference(message: Message): Message {
+  if (
+    message.role !== 'tool' ||
+    !message.output?.images.length ||
+    message.images?.length === message.output.images.length ||
+    message.text.length !== message.output.length
+  )
+    return message
+  return { ...message, text: message.text + outputHint(message.output) }
+}
+
 function limitToolResults(messages: readonly Message[], limit: number, canLookUp: boolean) {
   let clipped = 0
   const separator = canLookUp
     ? '\n\n[Tool output clipped by Lohu. Search this call ID with search_history to read the missing text.]\n\n'
     : '\n\n[Tool output clipped by Lohu]\n\n'
-  const bounded = messages.map((message) => {
+  const bounded = messages.map((stored) => {
+    const message = withImageReference(stored)
     if (message.role !== 'tool') return message
     if (message.text.length <= limit) {
       if (message.output && message.output.length > message.text.length) clipped++
@@ -149,7 +162,7 @@ export function prepareContext(
   const activeOutputs = active.filter(({ role }) => role === 'tool').length
   const activeLimit = activeOutputs ? Math.floor(inputLimit / 2 / activeOutputs) : maxToolResultLength
   const toolLimit = Math.max(128, Math.min(maxToolResultLength, activeLimit))
-  const full = preserveActiveResults && active.length ? [...active] : undefined
+  const full = preserveActiveResults && active.length ? active.map(withImageReference) : undefined
   const fullAnalysis = full && analyze(full)
   const keepFull = full && fullAnalysis && total(fullAnalysis.tokens) <= inputLimit
   const pending = keepFull

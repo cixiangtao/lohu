@@ -30,11 +30,10 @@ export function prepareToolOutput(
   if (result.text.length <= inlineLength && !saved.length)
     return { ...result, output: { ...reference, inline: true } }
   stage({ reference, text: result.text, images: saved })
-  const hint = outputHint(reference)
   const text =
     result.text.length > inlineLength
-      ? excerpt(result.text, inlineLength, '\n[Tool output clipped by Lohu]' + hint)
-      : result.text + hint
+      ? excerpt(result.text, inlineLength, '\n[Tool output clipped by Lohu]' + outputHint(reference))
+      : result.text
   // Arbitrary exception details can also appear inside a localized notice.
   return { ...result, notice: undefined, text, output: reference }
 }

@@ -185,7 +185,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   assert.equal(runtime.decideApproval(taskId, approval()!.id, true), true)
   await job.done
 
-  const result = runs()[0].events.find(({ kind }) => kind === 'result')!
+  const result = runs()[0].events.find((event) => event.kind === 'result')!
   assert.equal(runs()[0].status, 'answer')
   assert.match(result.text, /MCP 返回图片：1/)
   assert.match(result.text, /MCP 跳过图片：1/)
@@ -206,8 +206,9 @@ for await (const line of createInterface({ input: process.stdin })) {
   expect(responses[2]).toContainEqual({
     type: 'function_call_output',
     call_id: 'calculator-window',
-    output: result.text,
+    output: expect.stringContaining(result.text + '\n[Original tool output: read_history'),
   })
+  assert.ok(result.output && JSON.stringify(responses[2]).includes(result.output.id))
 })
 
 test('Work 可以通过 Skill 调用 Streamable HTTP MCP 并保留请求头', async () => {

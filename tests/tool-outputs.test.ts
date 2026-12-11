@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createRuntime, type ModelService, type ToolImage, type ToolProvider } from '@lohu/core'
 import { webServer } from '@lohu/server'
 import { createCommandTools } from '../apps/server/src/command-tools.ts'
+import { prepareContext } from '../packages/core/src/plugins/context.ts'
 import { expect, test } from 'vitest'
 
 test('长命令日志和原图在压缩重启后可按引用回读，运行记录不携带大载荷', async ({ onTestFinished }) => {
@@ -18,6 +19,7 @@ test('长命令日志和原图在压缩重启后可按引用回读，运行记�
     data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOcD+1sAAAAASUVORK5CYII=',
   }
   await writeFile(location, text)
+  const metadata = JSON.stringify({ name: 'capture.png', image: picture.mimeType })
   let captures = 0
   let restored = false
   let imageRef = ''
@@ -33,6 +35,7 @@ test('长命令日志和原图在压缩重启后可按引用回读，运行记�
       if (!restored) {
         if (last.role === 'tool') {
           expect(last.images).toEqual([picture])
+          expect(last.text).toBe(metadata)
           return { kind: 'answer', text: '已记录' }
         }
         return {
@@ -93,7 +96,7 @@ test('长命令日志和原图在压缩重启后可按引用回读，运行记�
                   async execute(_call, _signal, _change, images) {
                     captures++
                     images?.([picture])
-                    return 'image captured'
+                    return metadata
                   },
                 },
               ],
@@ -118,6 +121,13 @@ test('长命令日志和原图在压缩重启后可按引用回读，运行记�
   if (ref?.kind !== 'result' || !ref.output || shot?.kind !== 'result' || !shot.output)
     throw new Error('Missing output references')
   imageRef = shot.output.id
+  expect(shot.text).toBe(metadata)
+  const replay = prepareContext(model, {
+    tools: [],
+    prompt: 'check',
+    history: [{ role: 'tool', id: shot.id, text: shot.text, output: shot.output }],
+  })
+  expect(replay.messages[0].text).toContain(imageRef)
   expect(JSON.stringify(original)).not.toContain(marker)
   expect(JSON.stringify(original)).not.toContain(picture.data)
   expect(runtime.compact(id).status).toBe('compacted')
