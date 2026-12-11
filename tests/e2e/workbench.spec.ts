@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createRuntime, type LoopService, type ModelProvider, type ToolProvider } from '@lohu/core'
 import { webServer } from '@lohu/server'
+import { openAIProvider } from '@lohu/providers'
 import type {
   ChatEditRequest,
   ContextPreviewRequest,
@@ -814,7 +815,7 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
       json: {
         profile: 'model',
         model: 'gpt-6.2-sol',
-        modelSettings: { provider: 'openai', hasApiKey: true },
+        modelProviders: [{ ...openAIProvider(), hasApiKey: true }],
         workspace: 'notes',
         tools: [],
       } satisfies RuntimeInfo,
@@ -1428,7 +1429,7 @@ test.concurrent('从设置列表管理连接，并在手机上挑选近期模型
   let remoteCatalogRequests = 0
   const runtimeInfo = (): RuntimeInfo => ({
     profile: 'scripted',
-    modelSettings: saved,
+    modelProviders: [{ ...openAIProvider(), hasApiKey: saved.hasApiKey }],
     workspace: 'notes',
     tools: [],
   })

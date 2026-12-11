@@ -24,6 +24,8 @@ import {
   attachmentPrompt,
   attachmentPromptTitle,
   isReasoningEffort,
+  modelReference,
+  parseModelReference,
   LocalizedError,
   runStatusForEvent,
   type Locale,
@@ -64,7 +66,6 @@ import {
 import '@lohu/ui/styles.css'
 import { Schedules } from './schedules'
 import { api, applyChange, loadAttachmentPreview } from './api'
-import { openAIModels } from './model-catalog'
 import { useContextPreview } from './context-preview'
 import { loadLocale, saveLocale, setDocumentLocale } from './locale'
 
@@ -102,10 +103,7 @@ function readEffortPreferences() {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(effortPreferenceKey) ?? '{}')
     if (!saved || typeof saved !== 'object') return preferences
-    for (const { id, reasoningEfforts } of openAIModels) {
-      const value = (saved as Record<string, unknown>)[id]
-      if (isReasoningEffort(value) && reasoningEfforts.includes(value)) preferences[id] = value
-    }
+    for (const [id, value] of Object.entries(saved)) if (isReasoningEffort(value)) preferences[id] = value
   } catch {
     // A missing or invalid preference uses the provider default.
   }
@@ -137,24 +135,51 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const { t, errorText } = useLocale()
   const [info, setInfo] = useState<RuntimeInfo>()
   const [extensionsRevision, refreshExtensions] = useState(0)
-  const [settings, setSettings] = useState<'general' | 'openai' | null>(null)
+  const [settings, setSettings] = useState<'general' | 'models' | null>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const composerInput = useRef<HTMLTextAreaElement>(null)
   const focusComposer = useRef(false)
   const navigationToggle = useRef<HTMLButtonElement>(null)
-  const loadModelSettings = useCallback(async (signal: AbortSignal) => {
-    const saved = await api<ModelSettings>('model-settings', undefined, signal)
+  const loadModelSettings = useCallback(async (signal: AbortSignal, id: string) => {
+    const saved = await api<ModelSettings>(
+      'model-settings?provider=' + encodeURIComponent(id),
+      undefined,
+      signal,
+    )
     if (!signal.aborted) {
-      setInfo((current) => (current ? { ...current, modelSettings: saved } : current))
+      setInfo(
+        (current) =>
+          current && {
+            ...current,
+            modelProviders: current.modelProviders?.map((provider) =>
+              provider.id === id ? { ...provider, hasApiKey: saved.hasApiKey } : provider,
+            ),
+          },
+      )
     }
     return saved
   }, [])
   const [modelPreference, setModelPreference] = useState(() => localStorage.getItem('hala.model'))
   const [effortPreferences, setEffortPreferences] = useState(readEffortPreferences)
-  const modelsConfigured = info?.modelSettings?.hasApiKey === true
-  const model = modelsConfigured ? (modelPreference ?? info?.model) || null : null
-  const preset = openAIModels.find(({ id }) => id === model)
-  const reasoningEffort = preset ? effortPreferences[preset.id] : undefined
+  const providers = info?.modelProviders ?? []
+  const configuredProviders = providers.filter(({ hasApiKey }) => hasApiKey)
+  const modelsConfigured = configuredProviders.length > 0
+  const selection = parseModelReference(modelPreference ?? info?.model)
+  const model =
+    selection && configuredProviders.some(({ id }) => id === selection.provider)
+      ? modelReference(selection.provider, selection.model)
+      : null
+  const models = configuredProviders.flatMap((provider) =>
+    provider.models.map((preset) => ({
+      ...preset,
+      id: modelReference(provider.id, preset.id),
+      label: configuredProviders.length > 1 ? preset.label + ' · ' + provider.name : preset.label,
+    })),
+  )
+  const preset = models.find(({ id }) => id === model)
+  const savedEffort = model ? effortPreferences[model] : undefined
+  const reasoningEffort =
+    savedEffort && preset?.reasoningEfforts?.includes(savedEffort) ? savedEffort : undefined
   const [items, setItems] = useState<SessionSummary[]>([])
   const [route, setRoute] = useState(readRoute)
   const { id } = route
@@ -389,7 +414,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   }
   function readyForWork() {
     if (model) return true
-    if (!modelsConfigured) setSettings('openai')
+    if (!modelsConfigured) setSettings('models')
     else setError(new LocalizedError({ code: 'WORK_MODEL_SELECTION_REQUIRED' }))
     return false
   }
@@ -705,8 +730,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                 <ModelPicker
                   value={model}
                   configured={modelsConfigured}
-                  models={openAIModels}
-                  onConfigure={() => setSettings('openai')}
+                  models={models}
+                  providers={configuredProviders}
+                  onConfigure={() => setSettings('models')}
                   reasoningEffort={reasoningEffort}
                   onReasoningEffortChange={(value) => {
                     if (!preset) return
@@ -805,7 +831,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
             onCustomColorChange: changeCustomAccent,
           },
         }}
-        initialConnection={settings === 'openai' ? 'openai' : undefined}
+        initialConnection={settings === 'models' ? providers[0]?.id : undefined}
         extensionPanels={{
           plugins: (
             <PluginSettingsPanel
@@ -862,19 +888,17 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
             />
           ),
         }}
-        connections={[
-          {
-            id: 'openai',
-            name: 'OpenAI',
-            keyUrl: 'https://platform.openai.com/api-keys',
-            load: loadModelSettings,
-            test: testModelSettings,
-            save: async (draft, signal) => {
-              const updated = await api<RuntimeInfo>('model-settings', draft, signal)
-              if (!signal.aborted) setInfo(updated)
-            },
+        connections={providers.map(({ id, name, keyUrl }) => ({
+          id,
+          name,
+          keyUrl,
+          load: loadModelSettings,
+          test: testModelSettings,
+          save: async (draft, signal) => {
+            const updated = await api<RuntimeInfo>('model-settings', draft, signal)
+            if (!signal.aborted) setInfo(updated)
           },
-        ]}
+        }))}
       />
     </ThemeScope>
   )

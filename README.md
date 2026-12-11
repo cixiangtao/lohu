@@ -38,7 +38,7 @@ npx @lohu/cli web
 2. 在输入框左下角选择模型。工作台提供从 GPT-6.2 Sol 到 GPT-5.6 Luna 的八个近期预设，可按名称或 ID 搜索。也可以通过「其他模型 ID」使用账号有权访问、支持函数调用的模型。[OpenAI 模型目录](https://developers.openai.com/api/docs/models)
 3. 在模型旁边选择推理强度。预设仅显示模型支持的档位，选「默认」时由 OpenAI 决定档位。浏览器按模型记住选择，提交任务时固定本轮的模型和强度。
 
-密钥保存在本机数据目录的 `.model-settings.json`，设置接口只向网页返回配置状态。模型菜单读取[随前端发布的预设](apps/web/src/model-catalog.ts)。候选顺序参考 Codex，推理档位依据公开 API 文档，账号的实际访问权限由 OpenAI 决定。使用 OpenAI 时，请求会包含当前任务、此前成功完成的对话轮次和本轮相关工具结果。[Codex 模型管理源码](https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/manager.rs)
+密钥保存在本机数据目录的 `.model-settings.json`，设置接口只向网页返回配置状态。模型菜单读取[服务商适配器提供的内置预设](packages/providers/src/openai/models.ts)。候选顺序参考 Codex，推理档位依据公开 API 文档，账号的实际访问权限由 OpenAI 决定。使用 OpenAI 时，请求会包含当前任务、此前成功完成的对话轮次和本轮相关工具结果。[Codex 模型管理源码](https://github.com/openai/codex/blob/main/codex-rs/models-manager/src/manager.rs)
 
 Chat 和 Work 会在模型生成时逐段呈现 Markdown 正文，并显示模型发出的阶段说明。收到 Responses 模型的推理摘要时，对话会自动展开摘要并逐段更新，也可以手动收起。若本轮只收到推理用量，回答上方会说明这一点。刷新页面后，当前回复会从已接收的内容继续显示。[OpenAI 推理摘要](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries)
 
@@ -182,7 +182,7 @@ flowchart TB
     Runtime["Cordis 运行时 · @lohu/core"]
     Loop["本地测试循环 / 模型循环"]
     Store[("SQLite · 会话与事件")]
-    Adapter["@lohu/plugin-openai"]
+    Adapter["@lohu/providers"]
     Tools["工作区工具"]
     MCP["@lohu/plugin-mcp"]
     Skills["@lohu/plugin-skills"]
@@ -211,7 +211,7 @@ flowchart TB
 执行轨迹会显示发生过的上下文调整，包括保留或省略了多少轮、留下的摘录和截短的工具结果。Work 的进度摘要请求也计入本段执行预算。OpenAI 返回用量时，轨迹同时展示每次请求实际使用的输入和输出 Token，以及接口提供的缓存和推理细分。输入预览仍是本地估算。
 
 1. **提交与订阅。** 网页通过 HTTP 提交任务，并通过 SSE 接收运行事件。服务端先持久化事件，浏览器重连时按事件游标补齐缺失记录。
-2. **决策与执行。** 在模型模式下，OpenAI 适配器把模型响应转换为工具请求或回答。模型请求工具时，运行循环执行调用、记录参数和结果，再把结果交回模型。
+2. **决策与执行。** 在模型模式下，所选服务商的适配器把模型响应转换为工具请求或回答。模型请求工具时，运行循环执行调用、记录参数和结果，再把结果交回模型。
 3. **结束或暂停。** OpenAI 返回完成状态和非空的最终文本，且当前没有工具请求时，适配器交回最终回答。OpenAI 模型请求遇到可重试错误时最多重试两次。Work 按执行预算和工具调用结果决定何时暂停，Chat 在连续八次模型决策后还需要执行时以错误结束。同一会话一次只执行一个任务，也可以取消当前任务。
 
 ### 仓库结构
@@ -222,7 +222,7 @@ flowchart TB
 | [`@lohu/ui`](packages/ui)                                      | 基于 shadcn/ui 的独立 React 组件包，提供输入区和运行轨迹 |
 | [`@lohu/server`](apps/server)                                  | 装配运行时，提供本机 HTTP API、模型配置和事件推送        |
 | [`@lohu/core`](packages/core)                                  | 定义 Cordis 服务契约，实现智能体循环、工具与会话         |
-| [`@lohu/plugin-openai`](packages/plugins/openai)               | 实现 OpenAI 模型适配、函数调用映射和连接测试             |
+| [`@lohu/providers`](packages/providers)                        | 注册模型服务商、路由模型请求并适配各家的接口             |
 | [`@lohu/plugin-mcp`](packages/plugins/mcp)                     | 连接 MCP Server，并按需搜索和调用工具                    |
 | [`@lohu/plugin-skills`](packages/plugins/skills)               | 发现 Agent Skills，提供按需加载和文本资源读取            |
 | [`@lohu/plugin-agent-plugins`](packages/plugins/agent-plugins) | 校验标准插件包并提供 Skills 和 MCP 配置                  |
@@ -235,7 +235,7 @@ flowchart TB
 - `sessions`、`tools`、`loop` 分别替换会话存储、工具集和运行循环。默认实现使用 SQLite、只读工作区工具和固定测试循环。
 - `toolProvider` 可通过 Cordis 增量提供工具。组件提供 `toolProvider` 服务，`forScope({ mode, directory, workspaceId })` 返回当前任务能使用的 `ToolService` 列表。工具按返回顺序合并，基础工具和较早的来源优先处理同名调用。内置模型循环、上下文预览和「可用工具」共用工作区与模式解析。标准包的 MCP 连接由同一个 MCP 工具提供器装配。
 - `skillProvider` 随工作区解析可用 Skill，提供名称和简介、显式选择的指令以及 `read_skill` 工具。内置模型循环和上下文预览使用同一套加载规则。
-- `modelProvider` 按模型 ID 和生成设置提供本轮的 `ModelService`。OpenAI 插件为 GPT-6 系列和 GPT-5.6 Luna 使用 Responses API，并提供 Chat Completions 适配。使用 `model` 也可以为模型模式注入单个模型服务。[OpenAI 适配器](packages/plugins/openai/src/index.ts)
+- `modelProvider` 按模型 ID 和生成设置提供本轮的 `ModelService`。在 `@lohu/providers` 实现 `ModelAdapter` 的 `createModel` 和 `listModels`，声明服务商 ID、名称及模型预设，再加入 `modelAdapters`。工作台会按注册信息显示连接和模型。使用 `model` 也可以为模型模式注入单个模型服务。[OpenAI 适配器](packages/providers/src/openai/index.ts)
 
 安装依赖后，将下面的示例保存为仓库根目录的 `example.ts`，运行 `node example.ts` 即可查看一轮任务的完整事件。
 
@@ -279,10 +279,10 @@ try {
 | `GET /api/tools`                                               | 按 `mode` 和可选 `sessionId` 或 `workspaceId` 读取工具列表  |
 | `POST /api/workspaces`                                         | 用 `directory` 登记本机目录并返回工作区 ID                  |
 | `POST /api/workspaces/pick`                                    | 用 macOS 选择器登记工作区，取消时返回 `null`                |
-| `GET /api/model-settings`                                      | 读取模型服务商和密钥保存状态                                |
-| `POST /api/model-settings`                                     | 保存 `apiKey` 并返回更新后的运行配置                        |
-| `POST /api/model-settings/test`                                | 测试密钥能否访问模型列表                                    |
-| `GET /api/models`                                              | 主动查询当前密钥可见的对话模型                              |
+| `GET /api/model-settings`                                      | 按可选的 `provider` 查询参数读取密钥保存状态                |
+| `POST /api/model-settings`                                     | 为指定的 `provider` 保存 `apiKey` 并返回运行配置            |
+| `POST /api/model-settings/test`                                | 测试指定服务商的密钥能否访问模型列表                        |
+| `GET /api/models`                                              | 按可选的 `provider` 查询参数读取可见模型                    |
 | `GET /api/extensions/mcp` · `POST /api/extensions/mcp`         | 读取和更新 MCP 连接与可用模式                               |
 | `POST /api/extensions/mcp/test`                                | 测试连接并返回工具列表                                      |
 | `GET /api/extensions/skills` · `POST /api/extensions/skills`   | 按 `workspaceId` 查看、启停 Skills                          |
@@ -297,7 +297,7 @@ try {
 | `POST /api/sessions/:id/runs/:runId/cancel`                    | 取消正在执行的任务                                          |
 | `POST /api/sessions/:id/approvals/:approvalId`                 | 用 `allow` 决定一条待处理的工具确认                         |
 
-POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `model`。模型 ID 字符串指定本轮模型，`null` 启用本地测试模式，省略则使用运行时默认值。模型模式可选传入 `reasoningEffort`，例如 `high`，档位需与所选模型兼容。
+POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `model`。模型引用使用 `provider/model-id`；兼容旧客户端的无前缀 ID 继续选择 OpenAI。`null` 启用本地测试模式，省略则使用运行时默认值。模型模式可选传入 `reasoningEffort`，例如 `high`，档位需与所选模型兼容。
 
 `POST /api/sessions` 和 `POST /api/work` 可接收 `workspaceId`。省略时使用 `GET /api/config` 中的默认工作区策略 `managedWorkspaces`。默认自动分配开启时，`GET /api/sessions/:id` 会在 `workspace` 中返回实际目录。从会话交接时，任务继承源会话的 `workspaceId`。
 

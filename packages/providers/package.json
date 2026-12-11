@@ -1,5 +1,5 @@
 {
-  "name": "@lohu/plugin-openai",
+  "name": "@lohu/providers",
   "version": "0.1.0",
   "private": true,
   "type": "module",

@@ -17,7 +17,7 @@ import {
   type RuntimeConfig,
   type ToolProvider,
 } from '@lohu/core'
-import { listOpenAIModels, openAIPlugin } from '@lohu/plugin-openai'
+import { openAIProvider } from '@lohu/providers'
 import { webServer } from '@lohu/server'
 import { SessionBusy } from '@lohu/core'
 import type { AgentEvent } from '@lohu/core'
@@ -25,7 +25,7 @@ import type { ContextAnalysis, ContextPreviewRequest, Run, RuntimeInfo } from '@
 import { openModelSettings } from '../apps/server/src/model-settings.ts'
 import { createWorkspaceTools } from '../packages/core/src/plugins/tools.ts'
 import { editTextFile, writeDocument } from '../packages/core/src/plugins/documents.ts'
-import { responsesResult, sseFrame } from './fixtures/model-stream.ts'
+import { fixtureOpenAI, responsesResult, sseFrame } from './fixtures/model-stream.ts'
 
 const directory = fileURLToPath(new URL('../examples/notes/', import.meta.url))
 const base: RuntimeConfig = { directory, database: ':memory:', profile: 'scripted' }
@@ -603,10 +603,10 @@ test('网页选择每轮的 OpenAI 模型，当前工具批次使用同一模型
       return fetch(new URL(source.pathname, apiBase), init)
     },
   }
-  const settings = await openModelSettings(settingsPath, (key) => listOpenAIModels(key, transport))
+  const settings = await openModelSettings(settingsPath, [openAIProvider(transport)])
   const runtime = await createRuntime({
     ...base,
-    plugins: { modelProvider: openAIPlugin(() => settings.active(), transport) },
+    plugins: { modelProvider: settings.modelProvider },
   })
   const server = webServer(runtime, directory, settings)
   const url = await listen(server)
@@ -740,7 +740,7 @@ test('Work 的 OpenAI 请求遇到临时限流可以重试，不会再次执行�
   const runtime = await createRuntime({
     ...base,
     plugins: {
-      modelProvider: openAIPlugin(() => ({ apiKey: 'fixture-key' }), {
+      modelProvider: fixtureOpenAI(() => ({ apiKey: 'fixture-key' }), {
         async fetch(input, init) {
           const { input: messages } = (await new Request(input, init).json()) as {
             input: { type?: string; call_id?: string }[]
@@ -790,13 +790,15 @@ test('推理摘要未获授权时保留原推理档位并继续流式回答', as
   const runtime = await createRuntime({
     ...base,
     plugins: {
-      modelProvider: openAIPlugin(() => ({ apiKey: 'fixture-key' }), {
+      modelProvider: fixtureOpenAI(() => ({ apiKey: 'fixture-key' }), {
         async fetch(input, init) {
           const { reasoning, stream } = await new Request(input, init).json()
           requests.push({ reasoning, stream })
           if (reasoning?.summary) {
             return Response.json(
-              { error: { param: 'reasoning.summary', message: 'Reasoning summaries require verification.' } },
+              {
+                error: { param: 'reasoning.summary', message: 'Reasoning summaries require verification.' },
+              },
               { status: 403 },
             )
           }
@@ -855,7 +857,7 @@ test('GPT-6.2 通过 Responses 保持本轮强度、工具结果及加密推理�
   const runtime = await createRuntime({
     ...base,
     plugins: {
-      modelProvider: openAIPlugin(() => ({ apiKey: 'fixture-key' }), {
+      modelProvider: fixtureOpenAI(() => ({ apiKey: 'fixture-key' }), {
         async fetch(input, init) {
           const request = new Request(input, init)
           assert.equal(request.url, 'https://api.openai.com/v1/responses')
@@ -1100,7 +1102,7 @@ test('旧版设置的密钥可以迁移，启用过的模型保留为默认项',
     await writeFile(path, JSON.stringify({ model: enabled ? 'fixture' : '', enabled, apiKey: 'fixture-key' }))
     const store = await openModelSettings(path)
     assert.equal(store.public().hasApiKey, true)
-    assert.equal(store.active()?.defaultModel, enabled ? 'fixture' : undefined)
+    assert.equal(store.active('openai')?.defaultModel, enabled ? 'fixture' : undefined)
   }
 })
 

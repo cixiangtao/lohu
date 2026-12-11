@@ -16,9 +16,9 @@
     "@lohu/core": "workspace:*",
     "@lohu/plugin-agent-plugins": "workspace:*",
     "@lohu/plugin-mcp": "workspace:*",
-    "@lohu/plugin-openai": "workspace:*",
     "@lohu/plugin-skills": "workspace:*",
     "@lohu/protocol": "workspace:*",
+    "@lohu/providers": "workspace:*",
     "cheerio": "^1.2.0",
     "cron-parser": "^5.10.7",
     "ipaddr.js": "^2.5.0"

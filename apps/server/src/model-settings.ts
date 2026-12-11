@@ -1,11 +1,21 @@
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { listOpenAIModels, type OpenAIConfig } from '@lohu/plugin-openai'
-import { isModelId, LocalizedError, type ModelCatalog, type ModelSettings } from '@lohu/protocol'
+import { modelAdapters, modelProviderPlugin, type ModelCredential } from '@lohu/providers'
+import {
+  isProviderModelId,
+  legacyModelProvider,
+  LocalizedError,
+  type ModelCatalog,
+  type ModelProviderInfo,
+  type ModelSettings,
+} from '@lohu/protocol'
 
 export class ModelSettingsError extends LocalizedError {}
 
-function readKey(input: unknown): string {
-  if (!input || typeof input !== 'object') throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
+function record(input: unknown): input is Record<string, unknown> {
+  return typeof input === 'object' && input !== null && !Array.isArray(input)
+}
+
+function readKey(input: Record<string, unknown>): string {
   if (!('apiKey' in input)) return ''
   if (typeof input.apiKey !== 'string') throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
   const key = input.apiKey.trim()
@@ -13,66 +23,82 @@ function readKey(input: unknown): string {
   return key
 }
 
-function restore(input: unknown): OpenAIConfig {
-  const apiKey = readKey(input)
-  // Existing installations may still have a saved default for older API clients.
-  if (input && typeof input === 'object') {
-    const model =
-      'defaultModel' in input
-        ? input.defaultModel
-        : 'enabled' in input && input.enabled === true && 'model' in input
-          ? input.model
-          : undefined
-    if (apiKey && isModelId(model)) return { apiKey, defaultModel: model }
+function restore(input: unknown) {
+  if (!record(input)) throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
+  const saved = 'providers' in input ? input.providers : { [legacyModelProvider]: input }
+  if (!record(saved)) throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
+  const credentials = new Map<string, ModelCredential>()
+  for (const [provider, entry] of Object.entries(saved)) {
+    if (!record(entry)) throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
+    const apiKey = readKey(entry)
+    if (!apiKey) continue
+    // The earliest settings used enabled + model for the OpenAI default.
+    const model = entry.defaultModel ?? (entry.enabled === true ? entry.model : undefined)
+    credentials.set(provider, isProviderModelId(model) ? { apiKey, defaultModel: model } : { apiKey })
   }
-  return { apiKey }
+  return credentials
 }
 
-/** Opens the local credential store. Model choices are supplied with individual runs. */
-export async function openModelSettings(
-  path: string,
-  list: (apiKey: string) => ReturnType<typeof listOpenAIModels> = listOpenAIModels,
-) {
-  let current: OpenAIConfig = { apiKey: '' }
+/** Stores credentials per provider. Bare settings from existing installations belong to OpenAI. */
+export async function openModelSettings(path: string, adapters = modelAdapters) {
+  let current = new Map<string, ModelCredential>()
   try {
     current = restore(JSON.parse(await readFile(path, 'utf8')))
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('无法读取本机模型设置。')
   }
 
-  function keyFor(input: unknown) {
-    const key = readKey(input) || current.apiKey
-    if (!key) throw new ModelSettingsError({ code: 'API_KEY_REQUIRED' })
-    return key
+  function adapterFor(provider: unknown = legacyModelProvider) {
+    const adapter = adapters.find(({ id }) => id === provider)
+    if (!adapter) throw new ModelSettingsError({ code: 'INVALID_MODEL_PROVIDER' })
+    return adapter
   }
 
-  async function modelsFor(key: string) {
-    const result = await list(key)
-    if (!result.ok) throw new ModelSettingsError(result.notice ?? result.message)
-    return result.models
+  function draftFor(input: unknown) {
+    if (!record(input)) throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
+    const adapter = adapterFor(input.provider)
+    const apiKey = readKey(input) || current.get(adapter.id)?.apiKey
+    if (!apiKey) throw new ModelSettingsError({ code: 'API_KEY_REQUIRED' })
+    return { adapter, apiKey }
   }
 
+  const active = (provider: string) =>
+    adapters.some(({ id }) => id === provider) ? current.get(provider) : undefined
   let pending = Promise.resolve()
   return {
-    public(): ModelSettings {
-      return { provider: 'openai', hasApiKey: Boolean(current.apiKey) }
+    modelProvider: modelProviderPlugin(adapters, active),
+    active,
+    public(provider?: unknown): ModelSettings {
+      const id = provider === undefined ? legacyModelProvider : adapterFor(provider).id
+      return { provider: id, hasApiKey: Boolean(active(id)) }
     },
-    active(): OpenAIConfig | undefined {
-      return current.apiKey ? current : undefined
+    providers(): ModelProviderInfo[] {
+      return adapters.map(({ id, name, keyUrl, models }) => ({
+        id,
+        name,
+        keyUrl,
+        models,
+        hasApiKey: current.has(id),
+      }))
     },
-    async catalog(): Promise<ModelCatalog> {
-      const { apiKey } = current
-      return apiKey
-        ? { configured: true, models: await modelsFor(apiKey) }
+    async catalog(provider?: unknown): Promise<ModelCatalog> {
+      const adapter = adapterFor(provider)
+      const credential = current.get(adapter.id)
+      return credential
+        ? { configured: true, models: await adapter.listModels(credential.apiKey) }
         : { configured: false, models: [] }
     },
     save(input: unknown) {
       const write = pending.then(async () => {
-        const apiKey = keyFor(input)
-        const next = apiKey === current.apiKey ? current : { apiKey }
+        const { adapter, apiKey } = draftFor(input)
+        const next = new Map(current)
+        if (next.get(adapter.id)?.apiKey !== apiKey) next.set(adapter.id, { apiKey })
         const temp = path + '.' + crypto.randomUUID()
         try {
-          await writeFile(temp, JSON.stringify(next), { mode: 0o600, flag: 'wx' })
+          await writeFile(temp, JSON.stringify({ providers: Object.fromEntries(next) }), {
+            mode: 0o600,
+            flag: 'wx',
+          })
           await rename(temp, path)
           current = next
         } catch (error) {
@@ -84,7 +110,8 @@ export async function openModelSettings(
       return write
     },
     async test(input: unknown) {
-      await modelsFor(keyFor(input))
+      const { adapter, apiKey } = draftFor(input)
+      await adapter.listModels(apiKey)
     },
   }
 }

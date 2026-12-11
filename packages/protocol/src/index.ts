@@ -173,7 +173,9 @@ export function toolDescription(tool: ToolSummary, locale: Locale): string {
 export interface RuntimeInfo {
   profile: Profile
   model?: string
+  /** OpenAI connection status for clients predating provider selection. */
   modelSettings?: ModelSettings
+  modelProviders?: ModelProviderInfo[]
   computerAccess?: ComputerAccess
   workspace: string
   defaultWorkspaceId?: string
@@ -214,12 +216,31 @@ export interface DirectWorkRequest extends RunRequest {
 
 /** Public settings for the workbench. The stored API key is represented by its presence. */
 export interface ModelSettings {
-  provider: 'openai'
+  provider: string
+  hasApiKey: boolean
+}
+
+export interface ModelPreset {
+  id: string
+  label: string
+  reasoningEfforts?: readonly ReasoningEffort[]
+}
+
+/** Public catalog supplied by an adapter. Preset IDs are native to the provider. */
+export interface ModelProviderDefinition {
+  id: string
+  name: string
+  keyUrl?: string
+  models: readonly ModelPreset[]
+}
+
+export interface ModelProviderInfo extends ModelProviderDefinition {
   hasApiKey: boolean
 }
 
 /** A blank or omitted key keeps the server's last saved key. */
 export interface ModelSettingsUpdate {
+  provider?: string
   apiKey?: string
 }
 
@@ -295,9 +316,30 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return reasoningEfforts.some((effort) => effort === value)
 }
 
-/** The model ID syntax accepted by the run API, including OpenAI fine-tuned IDs. */
+/** Existing unqualified model IDs and settings belong to this provider. */
+export const legacyModelProvider = 'openai'
+
+export function isProviderModelId(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 200 && /^[\w.:-]+(?:\/[\w.:-]+)*$/.test(value)
+}
+
+/** Builds a durable run ID and keeps historical OpenAI preferences and checkpoints readable. */
+export function modelReference(provider: string, model: string): string {
+  return provider === legacyModelProvider && !model.includes('/') ? model : provider + '/' + model
+}
+
+/** Splits only the provider prefix, preserving slashes and fine-tuning identifiers in the native ID. */
+export function parseModelReference(value: unknown) {
+  if (typeof value !== 'string') return
+  const slash = value.indexOf('/')
+  const provider = slash < 0 ? legacyModelProvider : value.slice(0, slash)
+  const model = slash < 0 ? value : value.slice(slash + 1)
+  if (/^[a-z][a-z0-9-]{0,63}$/.test(provider) && isProviderModelId(model)) return { provider, model }
+}
+
+/** Validates a model reference accepted by Chat, Work, previews and schedules. */
 export function isModelId(value: unknown): value is string {
-  return typeof value === 'string' && /^[\w.:-]{1,200}$/.test(value)
+  return parseModelReference(value) !== undefined
 }
 
 export interface Change {

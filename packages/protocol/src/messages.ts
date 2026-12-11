@@ -103,7 +103,8 @@ const messages = {
   INVALID_WORK: ['Work 任务格式无效。', 'Invalid Work request.'],
   INVALID_MODEL_SETTINGS: ['模型设置格式无效。', 'Invalid model settings.'],
   INVALID_API_KEY: ['API Key 格式无效。', 'Invalid API key format.'],
-  API_KEY_REQUIRED: ['请填写 OpenAI API Key。', 'Enter an OpenAI API key.'],
+  API_KEY_REQUIRED: ['请填写此服务商的 API Key。', 'Enter an API key for this provider.'],
+  INVALID_MODEL_PROVIDER: ['未知的模型服务商。', 'Unknown model provider.'],
   OPENAI_KEY_REJECTED: [
     'OpenAI 拒绝了 API Key，请检查密钥。',
     'OpenAI rejected the API key. Check your key and try again.',

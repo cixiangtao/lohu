@@ -4,10 +4,9 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { createRuntime } from '@lohu/core'
-import { openAIPlugin } from '@lohu/plugin-openai'
 import { webServer } from '@lohu/server'
 import type { Change, Session } from '@lohu/protocol'
-import { sseFrame } from './fixtures/model-stream.ts'
+import { fixtureOpenAI, sseFrame } from './fixtures/model-stream.ts'
 
 function readFrames(stream: Response) {
   const reader = stream.body!.pipeThrough(new TextDecoderStream()).getReader()
@@ -73,7 +72,7 @@ test('Responses 的推理摘要、模型说明和未写完的正文会在完成�
     directory,
     database: ':memory:',
     plugins: {
-      modelProvider: openAIPlugin(() => ({ apiKey: 'fixture', defaultModel: 'gpt-6.2-astra' }), {
+      modelProvider: fixtureOpenAI(() => ({ apiKey: 'fixture', defaultModel: 'gpt-6.2-astra' }), {
         async fetch(input, init) {
           const request = new Request(input, init)
           const body = await request.json()

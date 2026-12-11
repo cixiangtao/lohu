@@ -92,10 +92,10 @@ export async function fetchPage(address: string, signal?: AbortSignal, approvePr
 }
 
 /** Shares search and retrieval between Chat and Work and records their sources as tool results. */
-export function webTools(search: (query: string, signal?: AbortSignal) => Promise<unknown>): ToolService {
+export function webTools(search?: (query: string, signal?: AbortSignal) => Promise<unknown>): ToolService {
   return {
     catalog: [
-      tool('web_search', 'TOOL_WEB_SEARCH', { query: { type: 'string' } }),
+      ...(search ? [tool('web_search', 'TOOL_WEB_SEARCH', { query: { type: 'string' } })] : []),
       tool(
         'web_fetch',
         'TOOL_WEB_FETCH',
@@ -122,6 +122,7 @@ export function webTools(search: (query: string, signal?: AbortSignal) => Promis
         return JSON.stringify(await fetchPage(args.url, signal, args.use_proxy_dns === true))
       if (
         call.name === 'web_search' &&
+        search &&
         typeof args?.query === 'string' &&
         args.query.trim() &&
         args.query.length <= 1000

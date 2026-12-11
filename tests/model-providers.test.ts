@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'vitest'
+import { createRuntime, ModelUnavailable } from '@lohu/core'
+import { modelReference, parseModelReference } from '@lohu/protocol'
+import type { ModelAdapter } from '@lohu/providers'
+import { openModelSettings } from '../apps/server/src/model-settings.ts'
+
+test('routes identical model names and keeps credentials scoped across migration and concurrent saves', async (context) => {
+  const dir = await mkdtemp(join(tmpdir(), 'lohu-providers-'))
+  context.onTestFinished(() => rm(dir, { recursive: true, force: true }))
+  const path = join(dir, 'models.json')
+  await writeFile(path, JSON.stringify({ apiKey: 'first-key', enabled: true, model: 'shared' }))
+  const requests: string[][] = []
+  const lists: string[][] = []
+  const adapters: ModelAdapter[] = ['openai', 'example'].map((id) => ({
+    id,
+    name: id,
+    models: [{ id: 'shared', label: 'Shared' }],
+    async listModels(key) {
+      lists.push([id, key])
+      return ['shared']
+    },
+    createModel(key, model) {
+      return {
+        async decide() {
+          requests.push([id, key, model])
+          return { kind: 'answer', text: id }
+        },
+      }
+    },
+  }))
+  const store = await openModelSettings(path, adapters)
+  await assert.rejects(store.test({ provider: 'example' }), /API Key/)
+  await store.test({ provider: 'example', apiKey: 'test-key' })
+  assert.equal(store.public('example').hasApiKey, false)
+  await assert.rejects(store.save({ provider: 'unknown', apiKey: 'unused' }))
+  await Promise.all([store.save({}), store.save({ provider: 'example', apiKey: 'other-key' })])
+  const saved = await openModelSettings(path, adapters)
+  assert.equal(saved.active('openai')?.defaultModel, 'shared')
+  assert.deepEqual(await saved.catalog('example'), { configured: true, models: ['shared'] })
+  assert.deepEqual(lists, [
+    ['example', 'test-key'],
+    ['example', 'other-key'],
+  ])
+  assert.doesNotMatch(JSON.stringify(saved.providers()), /first-key|other-key|test-key/)
+  const runtime = await createRuntime({
+    directory: dir,
+    database: ':memory:',
+    profile: 'scripted',
+    plugins: { modelProvider: saved.modelProvider },
+  })
+  context.onTestFinished(() => runtime.close())
+  const session = runtime.sessions.create()
+  for (const name of [undefined, 'openai/shared', 'example/shared'])
+    await runtime.start(session, 'Answer', name).done
+  assert.throws(() => runtime.start(session, 'No fallback', 'unknown/shared'), ModelUnavailable)
+  const taskId = crypto.randomUUID()
+  await runtime.createWork({ taskId, prompt: 'Answer', model: 'example/shared' }).done
+  assert.equal(
+    runtime.sessions.get(taskId)?.runs[0].events.find((e) => e.kind === 'work-start')?.model,
+    'example/shared',
+  )
+  assert.deepEqual(requests, [
+    ['openai', 'first-key', 'shared'],
+    ['openai', 'first-key', 'shared'],
+    ['example', 'other-key', 'shared'],
+    ['example', 'other-key', 'shared'],
+  ])
+})
+
+test('preserves native model identifiers in durable provider references', () => {
+  for (const [provider, model] of [
+    ['openai', 'ft:gpt-4.1:org::id'],
+    ['openai', 'org/model'],
+    ['example', 'org/model:v2'],
+  ]) {
+    assert.deepEqual(parseModelReference(modelReference(provider, model)), { provider, model })
+  }
+  for (const invalid of ['/model', 'example/', 'example/org//model', 'unknown provider/model'])
+    assert.equal(parseModelReference(invalid), undefined)
+})

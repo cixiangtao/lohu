@@ -8,10 +8,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRuntime, type ModelService } from '@lohu/core'
 import { mcpPlugin } from '@lohu/plugin-mcp'
-import { openAIPlugin } from '@lohu/plugin-openai'
 import { skillsPlugin } from '@lohu/plugin-skills'
 import { expect, test } from 'vitest'
-import { responsesResult } from './fixtures/model-stream.ts'
+import { fixtureOpenAI, responsesResult } from './fixtures/model-stream.ts'
 
 test('MCP stdio 在模型需要时才启动，并复用连接调用搜索到的工具', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'lohu-mcp-'))
@@ -149,7 +148,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     toolApprovals: true,
     plugins: {
       toolProvider: mcpPlugin(config),
-      modelProvider: openAIPlugin(() => ({ apiKey: 'fixture', defaultModel: 'gpt-6.2-astra' }), {
+      modelProvider: fixtureOpenAI(() => ({ apiKey: 'fixture', defaultModel: 'gpt-6.2-astra' }), {
         async fetch(_url, init) {
           const body = init?.body
           assert.ok(typeof body === 'string')

@@ -5,6 +5,7 @@ import type { Runtime } from '@lohu/core'
 import {
   eventText,
   isModelId,
+  parseModelReference,
   LocalizedError,
   messageText,
   requestLocale,
@@ -190,6 +191,7 @@ export function webServer(
     profile: runtime.profile,
     model: runtime.modelName,
     modelSettings: settings?.public(),
+    modelProviders: settings?.providers(),
     computerAccess: runtime.computerAccess,
     workspace: runtime.workspace,
     defaultWorkspaceId: runtime.workspaces?.defaultId,
@@ -268,10 +270,14 @@ export function webServer(
           localizedTools(await runtime.availableTools({ mode, sessionId, workspaceId }), locale),
         )
       }
-      if (settings && method === 'GET' && path === '/api/model-settings')
-        return send(res, 200, settings.public())
-      if (settings && method === 'GET' && path === '/api/models')
-        return send(res, 200, await settings.catalog())
+      if (settings && method === 'GET' && (path === '/api/model-settings' || path === '/api/models')) {
+        const provider = new URL(req.url ?? '/', 'http://localhost').searchParams.get('provider') ?? undefined
+        return send(
+          res,
+          200,
+          path === '/api/models' ? await settings.catalog(provider) : settings.public(provider),
+        )
+      }
       if (method === 'GET' && path === '/api/schedules' && extensions.schedules)
         return send(res, 200, extensions.schedules.list())
       if (method === 'GET' && path === '/api/sessions') return send(res, 200, runtime.sessions.list())
@@ -331,7 +337,9 @@ export function webServer(
         if (!input || typeof input !== 'object') return fail(400, 'INVALID_SCHEDULE')
         if ('action' in input && 'id' in input && typeof input.id === 'string')
           return send(res, 200, extensions.schedules.change(input.id, input.action))
-        if (!('model' in input) || !settings?.public().hasApiKey) return fail(400, 'WORK_MODEL_REQUIRED')
+        if (!('model' in input)) return fail(400, 'WORK_MODEL_REQUIRED')
+        const model = parseModelReference(input.model)
+        if (!model || !settings?.active(model.provider)) return fail(400, 'WORK_MODEL_REQUIRED')
         return send(res, 201, extensions.schedules.create(input, input.model, workspaceFrom(input)))
       }
       if (method === 'POST' && path === '/api/context')

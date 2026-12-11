@@ -1,6 +1,6 @@
 import { test, expect } from 'vitest'
 import { fetchPage, webTools } from '../apps/server/src/web-tools.ts'
-import { searchWeb } from '@lohu/plugin-openai'
+import { searchWeb } from '@lohu/providers'
 
 test('web search returns provider URLs in the durable tool result', async () => {
   const url = 'https://example.com/news'

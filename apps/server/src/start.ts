@@ -7,7 +7,7 @@ import { createCommandTools } from './command-tools.ts'
 import { attachmentStore } from './attachments.ts'
 import { openSchedules, type ScheduleStore } from './schedules.ts'
 import { webTools } from './web-tools.ts'
-import { openAIPlugin, searchWeb } from '@lohu/plugin-openai'
+import { searchWeb } from '@lohu/providers'
 import { skillsPlugin } from '@lohu/plugin-skills'
 import { openComputerAccess } from './computer-access.ts'
 import { openComputerUse } from './computer-use.ts'
@@ -53,11 +53,10 @@ export async function startLohuServer(options: ServerOptions) {
     skillsDirectory ?? [join(data, 'skills'), join(homedir(), '.agents', 'skills')],
     plugins.skillRoots,
   )
-  const web = webTools((query, signal) => {
-    const config = settings.active()
-    if (!config) throw new Error('Configure OpenAI in model settings to search the web')
-    return searchWeb(config.apiKey, query, signal)
-  })
+  function web() {
+    const openai = settings.active('openai')
+    return webTools(openai && ((query, signal) => searchWeb(openai.apiKey, query, signal)))
+  }
   const attachments = attachmentStore(join(data, 'attachments'))
   let schedules: ScheduleStore | undefined
   const runtime = await createRuntime({
@@ -69,7 +68,7 @@ export async function startLohuServer(options: ServerOptions) {
     managedWorkspaceRoot: workspace ? undefined : managedWorkspaceRoot,
     legacyDefaultWorkspace,
     plugins: {
-      modelProvider: openAIPlugin(() => settings.active()),
+      modelProvider: settings.modelProvider,
       skillProvider: skillsPlugin(skills.catalog),
       toolProvider: {
         provide: ['toolProvider'],
@@ -87,7 +86,7 @@ export async function startLohuServer(options: ServerOptions) {
               ...mcp.controller.provider.forScope(scope),
               ...commands.forScope(scope),
               ...(schedules ? [schedules.forScope(scope)] : []),
-              web,
+              web(),
               attachments.reader,
             ],
           })

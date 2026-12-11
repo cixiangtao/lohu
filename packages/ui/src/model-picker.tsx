@@ -1,7 +1,14 @@
 import { useLocale, type CopyKey } from './locale.js'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowLeft, Check, ChevronDown, Cpu, Gauge, Plus, Search, Settings, Terminal } from 'lucide-react'
-import { isModelId, type ReasoningEffort } from '@lohu/protocol'
+import {
+  isProviderModelId,
+  modelReference,
+  parseModelReference,
+  type ModelPreset,
+  type ModelProviderDefinition,
+  type ReasoningEffort,
+} from '@lohu/protocol'
 import { Field, FieldGroup, FieldLabel } from './components/field.js'
 import { InputGroup, InputGroupAddon, InputGroupInput } from './components/input-group.js'
 import {
@@ -16,15 +23,13 @@ import {
 import { Button, IconButton, Input, Popover } from './primitives.js'
 
 /** A model alias and the capabilities available to the composer. The host supplies the catalog. */
-export interface ModelOption {
-  id: string
-  label: string
-  reasoningEfforts?: readonly ReasoningEffort[]
-}
+export type ModelOption = ModelPreset
+type PickerProvider = Pick<ModelProviderDefinition, 'id' | 'name'>
 
 interface ModelPickerProps {
   value: string | null
   models: readonly ModelOption[]
+  providers?: readonly PickerProvider[]
   configured: boolean
   onChange: (model: string | null) => void
   onConfigure?: () => void
@@ -43,6 +48,7 @@ function moveOptionFocus(event: KeyboardEvent<HTMLButtonElement>, beforeFirst?: 
 export function ModelPicker({
   value,
   models,
+  providers,
   configured,
   onChange,
   onConfigure,
@@ -84,6 +90,7 @@ export function ModelPicker({
           <ModelOptions
             value={value}
             models={models}
+            providers={providers}
             configured={configured}
             onConfigure={
               onConfigure &&
@@ -167,7 +174,7 @@ function ReasoningPicker({
   )
 }
 
-function ModelOptions({ value, models, configured, onChange, onConfigure }: ModelPickerProps) {
+function ModelOptions({ value, models, providers, configured, onChange, onConfigure }: ModelPickerProps) {
   const { t } = useLocale()
   const [search, setSearch] = useState('')
   const [searching, setSearching] = useState(false)
@@ -195,7 +202,7 @@ function ModelOptions({ value, models, configured, onChange, onConfigure }: Mode
       const match = visible.find(({ id, label }) => id.toLowerCase() === term || label.toLowerCase() === term)
       if (match) onChange(match.id)
       else if (visible.length === 1) onChange(visible[0].id)
-      else if (visible.length === 0 && isModelId(query)) setCustom(true)
+      else if (visible.length === 0 && isProviderModelId(query)) setCustom(true)
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault()
@@ -206,7 +213,9 @@ function ModelOptions({ value, models, configured, onChange, onConfigure }: Mode
   if (custom)
     return (
       <CustomModel
-        initial={isModelId(query) ? query : ''}
+        initial={isProviderModelId(query) ? query : ''}
+        providers={providers}
+        selectedProvider={parseModelReference(value)?.provider}
         onBack={() => setCustom(false)}
         onChoose={(id) => {
           setCustom(false)
@@ -305,19 +314,28 @@ function ModelOptions({ value, models, configured, onChange, onConfigure }: Mode
 
 function CustomModel({
   initial,
+  providers = [],
+  selectedProvider,
   onBack,
   onChoose,
 }: {
   initial: string
+  providers?: readonly PickerProvider[]
+  selectedProvider?: string
   onBack: () => void
   onChoose: (model: string) => void
 }) {
   const { t } = useLocale()
-  const [input, setInput] = useState(initial)
+  const reference = initial.includes('/') ? parseModelReference(initial) : undefined
+  const qualified = reference && providers.some(({ id }) => id === reference.provider) ? reference : undefined
+  const [input, setInput] = useState(qualified?.model ?? initial)
+  const [providerId, setProviderId] = useState(qualified?.provider ?? selectedProvider ?? providers[0]?.id)
+  const provider = providers.find(({ id }) => id === providerId)
   const field = useRef<HTMLInputElement>(null)
   const id = useId()
   const model = input.trim()
-  const valid = isModelId(model)
+  const valid = isProviderModelId(model)
+  const choose = () => onChoose(provider ? modelReference(provider.id, model) : model)
 
   useEffect(() => field.current?.focus(), [])
 
@@ -326,8 +344,32 @@ function CustomModel({
       <Button className="ha-model-extra" variant="ghost" onClick={onBack}>
         <ArrowLeft data-icon="inline-start" /> {t('backToModels')}
       </Button>
+      {providers.length > 1 && (
+        <Field>
+          <FieldLabel htmlFor={id + '-provider'}>{t('modelProvider')}</FieldLabel>
+          <Select
+            items={providers.map(({ id, name }) => ({ value: id, label: name }))}
+            value={providerId}
+            onValueChange={(value) => value && setProviderId(value)}
+            modal={false}
+          >
+            <SelectTrigger id={id + '-provider'}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {providers.map(({ id, name }) => (
+                <SelectItem key={id} value={id}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
       <Field>
-        <FieldLabel htmlFor={id}>{t('openAiModelId')}</FieldLabel>
+        <FieldLabel htmlFor={id}>
+          {provider ? t('providerModelId', { name: provider.name }) : t('modelId')}
+        </FieldLabel>
         <Input
           ref={field}
           id={id}
@@ -336,15 +378,14 @@ function CustomModel({
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
             event.preventDefault()
-            if (valid) onChoose(model)
+            if (valid) choose()
           }}
           autoComplete="off"
           spellCheck={false}
           maxLength={200}
-          placeholder={t('modelIdExample')}
         />
       </Field>
-      <Button className="ha-model-confirm" disabled={!valid} onClick={() => onChoose(model)}>
+      <Button className="ha-model-confirm" disabled={!valid} onClick={choose}>
         {t('useModel')}
       </Button>
     </FieldGroup>

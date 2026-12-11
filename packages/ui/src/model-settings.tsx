@@ -11,7 +11,7 @@ export interface ModelConnection {
   id: string
   name: string
   keyUrl?: string
-  load: (signal: AbortSignal) => Promise<{ hasApiKey: boolean }>
+  load: (signal: AbortSignal, provider: string) => Promise<{ hasApiKey: boolean }>
   save: (draft: ModelSettingsUpdate, signal: AbortSignal) => Promise<void>
   test: (draft: ModelSettingsUpdate, signal: AbortSignal) => Promise<void>
 }
@@ -43,7 +43,7 @@ type ConnectionState =
   | { kind: 'ready'; hasApiKey: boolean }
 
 function ConnectionRow({
-  connection: { name, keyUrl, load, save, test },
+  connection: { id: provider, name, keyUrl, load, save, test },
   initiallyOpen,
 }: {
   connection: ModelConnection
@@ -67,7 +67,7 @@ function ConnectionRow({
   useEffect(() => {
     const controller = new AbortController()
     lifecycle.current = controller
-    void load(controller.signal).then(
+    void load(controller.signal, provider).then(
       ({ hasApiKey }) => {
         if (!controller.signal.aborted) setState({ kind: 'ready', hasApiKey })
       },
@@ -76,7 +76,7 @@ function ConnectionRow({
       },
     )
     return () => controller.abort()
-  }, [load, attempt])
+  }, [load, provider, attempt])
 
   useEffect(() => {
     if (saved) toggle.current?.focus()
@@ -112,10 +112,10 @@ function ConnectionRow({
     setNotice(undefined)
     try {
       if (action === 'test') {
-        await test({ apiKey }, signal)
+        await test({ provider, apiKey }, signal)
         if (!signal.aborted) setNotice({ ok: true })
       } else {
-        await save({ apiKey }, signal)
+        await save({ provider, apiKey }, signal)
         if (!signal.aborted) {
           setState({ kind: 'ready', hasApiKey: true })
           setExpanded(false)

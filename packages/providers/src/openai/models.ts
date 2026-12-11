@@ -1,12 +1,11 @@
-import type { ModelOption } from '@lohu/ui'
-import type { ReasoningEffort } from '@lohu/protocol'
+import type { ModelPreset, ReasoningEffort } from '@lohu/protocol'
 
 const standard = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly ReasoningEffort[]
 const withNone = ['none', ...standard] as const satisfies readonly ReasoningEffort[]
 
 // Ordering follows the Codex picker. Effort levels follow each model's public API documentation.
 // https://developers.openai.com/api/docs/models
-export const openAIModels: readonly (ModelOption & { reasoningEfforts: readonly ReasoningEffort[] })[] = [
+export const openAIModels: readonly ModelPreset[] = [
   {
     id: 'gpt-6.2-sol',
     label: 'GPT-6.2 Sol',
