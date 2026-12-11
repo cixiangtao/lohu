@@ -260,6 +260,7 @@ const copy = {
   chooseFolder: ['选择文件夹…', 'Choose folder…'],
   waitingForFolder: ['正在等待系统文件夹选择…', 'Waiting for the system folder picker…'],
   contextEstimate: ['下次请求预计输入', 'Estimated next input'],
+  contextPreviousEstimate: ['上次估算（更新中）', 'Last estimate (updating)'],
   contextInputLimit: ['Lohu 单次输入上限', 'Lohu limit per request'],
   contextLimitUnknown: ['未提供', 'Unavailable'],
   contextRemaining: ['剩余', 'Remaining'],

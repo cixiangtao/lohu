@@ -818,19 +818,86 @@ test.concurrent('手机独立面板、主题与键盘退出', async ({ page }) =
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+const previewConfig = {
+  profile: 'model',
+  model: 'gpt-6.2-sol',
+  modelProviders: [{ ...openAIProvider(), hasApiKey: true }],
+  workspace: 'notes',
+  tools: [],
+} satisfies RuntimeInfo
+
+test.concurrent('编辑草稿时保留百分比，切换会话或模型时清除旧估算', async ({ page, onTestFinished }) => {
+  const gate = new EventEmitter()
+  const draftsReady = once(gate, 'drafts')
+  const sessionReady = once(gate, 'session')
+  const modelReady = once(gate, 'model')
+  onTestFinished(() => {
+    for (const key of ['drafts', 'session', 'model']) gate.emit(key)
+  })
+
+  const { id } = (await (await page.request.post('/api/sessions', { data: {} })).json()) as { id: string }
+  await page.route('**/api/sessions', (route) =>
+    route.fulfill({ json: [{ id, title: '另一段对话', count: 0, status: null }] }),
+  )
+  await page.route('**/api/config', (route) => route.fulfill({ json: previewConfig }))
+  await page.route('**/api/context', async (route) => {
+    const { prompt, model, sessionId } = route.request().postDataJSON() as ContextPreviewRequest
+    const changedModel = model !== previewConfig.model
+    if (changedModel) await modelReady
+    else if (sessionId) await sessionReady
+    else if (prompt) await draftsReady
+    const instructions = changedModel ? 700 : sessionId ? 500 : 100
+    const draft = prompt.length * 100
+    await route.fulfill({
+      json: {
+        contextWindow: 2_000,
+        tokens: { instructions, draft, history: 0, toolDefinitions: 0, toolHistory: 0 },
+        budget: {
+          inputLimit: 1_000,
+          estimatedInput: instructions + draft,
+          retainedTurns: 0,
+          summarizedTurns: 0,
+          omittedTurns: 0,
+          clippedToolResults: 0,
+        },
+      },
+    })
+  })
+  await page.goto('/')
+  const trigger = page.getByRole('button', { name: '上下文分析' })
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  await expect(trigger.getByText('10%', { exact: true })).toBeVisible()
+  const firstRequest = page.waitForRequest(
+    (req) => req.url().endsWith('/api/context') && req.postDataJSON().prompt === '甲',
+  )
+  await input.fill('甲')
+  await expect(trigger).toHaveText('10%')
+  await firstRequest
+  await input.fill('甲乙')
+  await expect(trigger).toHaveText('10%')
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: '上下文分析' })
+  await expect(dialog.getByText('上次估算（更新中）')).toBeVisible()
+  await expect(dialog.getByRole('meter')).toHaveAttribute('value', '100')
+  gate.emit('drafts')
+  await expect(trigger).toHaveText('30%')
+  await expect(dialog.getByText('下次请求预计输入')).toBeVisible()
+  await expect(dialog.getByRole('meter')).toHaveAttribute('value', '300')
+  await page.keyboard.press('Escape')
+  await page.getByRole('navigation', { name: '会话记录' }).getByRole('button', { name: '另一段对话' }).click()
+  await expect(trigger).toHaveText('上下文')
+  gate.emit('session')
+  await expect(trigger).toHaveText('50%')
+  await page.getByRole('button', { name: /选择模型，当前/ }).click()
+  await page.getByRole('button', { name: 'GPT-6.2 Astra', exact: true }).click()
+  await expect(trigger).toHaveText('上下文')
+  gate.emit('model')
+  await expect(trigger).toHaveText('70%')
+})
+
 test.concurrent('在手机上查看上下文预览，随草稿更新并在请求失败后恢复', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 })
-  await page.route('**/api/config', (route) =>
-    route.fulfill({
-      json: {
-        profile: 'model',
-        model: 'gpt-6.2-sol',
-        modelProviders: [{ ...openAIProvider(), hasApiKey: true }],
-        workspace: 'notes',
-        tools: [],
-      } satisfies RuntimeInfo,
-    }),
-  )
+  await page.route('**/api/config', (route) => route.fulfill({ json: previewConfig }))
   let fail = false
   await page.route('**/api/context', (route) => {
     const { prompt } = route.request().postDataJSON() as ContextPreviewRequest

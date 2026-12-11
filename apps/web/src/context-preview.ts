@@ -23,45 +23,42 @@ export function useContextPreview({
   extensionsRevision?: number
 }) {
   const [attempt, setAttempt] = useState(0)
-  const [result, setResult] = useState<{ key: string; state: ContextPreviewState }>()
-  const key = JSON.stringify([
+  const [result, setResult] = useState<{ scope: string; prompt: string; state: ContextPreviewState }>()
+  // Only draft edits may reuse an earlier estimate while the next one is pending.
+  const scope = JSON.stringify([
     mode,
     model,
-    prompt,
     sessionId,
     workspaceId,
     beforeRunId,
     lastCompletedRun,
     extensionsRevision,
     attempt,
-    enabled,
   ])
 
   useEffect(() => {
     if (!model || !enabled) return
     const controller = new AbortController()
+    const settle = (state: ContextPreviewState) => {
+      if (!controller.signal.aborted) setResult({ scope, prompt, state })
+    }
     const timer = setTimeout(() => {
       const request: ContextPreviewRequest = { mode, model, prompt, sessionId, workspaceId, beforeRunId }
       void api<ContextAnalysis | null>('context', request, controller.signal)
-        .then((analysis) => {
-          if (!controller.signal.aborted) {
-            setResult({ key, state: analysis ? { status: 'ready', analysis } : { status: 'unavailable' } })
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setResult({ key, state: { status: 'error' } })
-        })
+        .then((analysis) => settle(analysis ? { status: 'ready', analysis } : { status: 'unavailable' }))
+        .catch(() => settle({ status: 'error' }))
     }, typingDelay)
     return () => {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [key, enabled, mode, model, prompt, sessionId, workspaceId, beforeRunId])
+  }, [scope, enabled, mode, model, prompt, sessionId, workspaceId, beforeRunId])
 
-  const state: ContextPreviewState = !model
-    ? { status: 'local' }
-    : enabled && result?.key === key
-      ? result.state
-      : { status: 'loading' }
+  let state: ContextPreviewState = { status: 'loading' }
+  if (!model) state = { status: 'local' }
+  else if (enabled && result?.scope === scope) {
+    if (result.prompt === prompt) state = result.state
+    else if (result.state.status === 'ready') state = { ...result.state, refreshing: true }
+  }
   return { state, retry: () => setAttempt((count) => count + 1) }
 }

@@ -9,7 +9,7 @@ import { TokenCount } from './token-count.js'
 /** Snapshot shown by the composer while the host analyzes the next request. */
 export type ContextPreviewState =
   | { status: 'local' | 'loading' | 'unavailable' | 'error' }
-  | { status: 'ready'; analysis: ContextAnalysis }
+  | { status: 'ready'; analysis: ContextAnalysis; refreshing?: boolean }
 
 const categories = [
   ['instructions', 'contextInstructions'],
@@ -113,6 +113,7 @@ export function ContextPreview({ state, onRetry }: { state: ContextPreviewState;
   const formatPercent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
   const [open, setOpen] = useState(false)
   const analysis = state.status === 'ready' ? state.analysis : undefined
+  const refreshing = state.status === 'ready' && state.refreshing
   const budget = analysis?.budget
   const total =
     budget?.estimatedInput ?? Object.values(analysis?.tokens ?? {}).reduce((sum, amount) => sum + amount, 0)
@@ -121,6 +122,9 @@ export function ContextPreview({ state, onRetry }: { state: ContextPreviewState;
   const percent = ratio > 0 && ratio < 0.001 ? '<' + formatPercent.format(0.001) : formatPercent.format(ratio)
   const usage = t('contextBudgetUsage', { percent })
   const adjusted = shortened(budget)
+  const description = [refreshing && t('contextLoading'), limit && usage, adjusted && t('contextShortened')]
+    .filter(Boolean)
+    .join(' · ')
   return (
     <Popover
       label={t('contextAnalysis')}
@@ -132,10 +136,8 @@ export function ContextPreview({ state, onRetry }: { state: ContextPreviewState;
           className="ha-context-trigger"
           variant="ghost"
           aria-label={t('contextAnalysis')}
-          aria-description={
-            limit ? [usage, adjusted && t('contextShortened')].filter(Boolean).join(' · ') : undefined
-          }
-          title={limit ? usage : t('contextAnalysis')}
+          aria-description={description || undefined}
+          title={description || t('contextAnalysis')}
         >
           <ChartNoAxesColumnIncreasing data-icon="inline-start" aria-hidden="true" />
           <span>{limit ? percent : t('context')}</span>
@@ -143,14 +145,14 @@ export function ContextPreview({ state, onRetry }: { state: ContextPreviewState;
         </Button>
       }
     >
-      <div className="ha-context-panel">
+      <div className="ha-context-panel" aria-busy={refreshing || undefined}>
         <h2>{t('contextAnalysis')}</h2>
         {state.status === 'ready' ? (
           <>
             <div className="ha-context-input">
               <dl className="ha-context-limits">
                 <div>
-                  <dt>{t('contextEstimate')}</dt>
+                  <dt>{t(refreshing ? 'contextPreviousEstimate' : 'contextEstimate')}</dt>
                   <dd>
                     <TokenCount value={total} />
                   </dd>
