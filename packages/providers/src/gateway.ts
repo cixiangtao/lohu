@@ -127,6 +127,11 @@ function gateway(
               () => {},
             )
           } catch (error) {
+            // A bounded probe may spend its output budget on reasoning before returning text.
+            if (error instanceof LocalizedError && error.notice?.code === 'MODEL_INCOMPLETE') {
+              const reason = error.notice.params?.reason
+              if (reason === 'length' || reason === 'max_tokens' || reason === 'max_output_tokens') return
+            }
             const status = error && typeof error === 'object' && 'status' in error ? error.status : undefined
             if (status === 401 || status === 429) throw catalogError(name, status)
             throw new LocalizedError({ code: 'MODEL_PROBE_FAILED', params: { name } })

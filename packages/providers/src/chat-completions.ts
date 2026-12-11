@@ -75,31 +75,38 @@ async function readCompletion(
   onChunk: ((chunk: ChatCompletionChunk) => void) | undefined,
   compatible: boolean,
 ) {
-  if (!onChunk) return await client.chat.completions.create(request, { signal })
+  let body = request
+  let includeUsage = Boolean(onChunk)
   let received = false
-  const read = (usage: boolean) =>
-    client.chat.completions
-      .stream(
-        { ...request, stream: true, ...(usage && { stream_options: { include_usage: true } }) },
-        { signal },
+  // Two optional parameters vary across compatible APIs. Each rejection can change its parameter once.
+  while (true) {
+    try {
+      if (!onChunk) return await client.chat.completions.create(body, { signal })
+      return await client.chat.completions
+        .stream(
+          { ...body, stream: true, ...(includeUsage && { stream_options: { include_usage: true } }) },
+          { signal },
+        )
+        .on('chunk', (chunk) => {
+          received = true
+          onChunk(chunk)
+        })
+        .finalChatCompletion()
+    } catch (error) {
+      if (
+        !compatible ||
+        received ||
+        !(error instanceof OpenAI.APIError) ||
+        (error.status !== 400 && error.status !== 422)
       )
-      .on('chunk', (chunk) => {
-        received = true
-        onChunk(chunk)
-      })
-      .finalChatCompletion()
-  try {
-    return await read(true)
-  } catch (error) {
-    if (
-      !compatible ||
-      received ||
-      !(error instanceof OpenAI.APIError) ||
-      (error.status !== 400 && error.status !== 422) ||
-      !/stream_options|include_usage/i.test((error.param ?? '') + ' ' + error.message)
-    )
-      throw error
-    return await read(false)
+        throw error
+      const detail = (error.param ?? '') + ' ' + error.message
+      if (includeUsage && /stream_options|include_usage/i.test(detail)) includeUsage = false
+      else if (body.max_tokens != null && /\bmax_tokens\b/i.test(detail)) {
+        const { max_tokens, ...rest } = body
+        body = { ...rest, max_completion_tokens: max_tokens }
+      } else throw error
+    }
   }
 }
 

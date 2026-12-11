@@ -273,3 +273,65 @@ test('retries compatible streams without usage options only when the endpoint re
   assert.deepEqual(options, [{ include_usage: true }, undefined])
   assert.deepEqual(deltas, [{ channel: 'answer', text: 'OK' }])
 })
+
+test('a bounded connection probe handles newer token limits and recognizes a valid budget-limited reply', async () => {
+  const budgets: unknown[][] = []
+  const adapter = customProvider(
+    {
+      id: 'test',
+      name: 'Proxy',
+      baseURL: 'https://fixture.invalid/v1',
+      protocol: 'chat-completions',
+      requestPath: '/chat/completions',
+      auth: 'none',
+      stream: false,
+      modelIds: ['reasoner'],
+    },
+    {
+      async fetch(input, init) {
+        const body = await new Request(input, init).json()
+        budgets.push([body.max_tokens, body.max_completion_tokens])
+        if (body.max_tokens)
+          return Response.json(
+            { error: { message: 'Use max_completion_tokens instead of max_tokens', param: 'max_tokens' } },
+            { status: 400 },
+          )
+        return Response.json({
+          choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '' } }],
+        })
+      },
+    },
+  )
+  await adapter.testModel!('')
+  assert.deepEqual(budgets, [
+    [64, undefined],
+    [undefined, 64],
+  ])
+})
+
+test('a rejected model or credential never replays a generation request with different options', async () => {
+  let attempts = 0
+  const adapter = customProvider(
+    {
+      id: 'test',
+      name: 'Proxy',
+      baseURL: 'https://fixture.invalid/v1',
+      protocol: 'chat-completions',
+      requestPath: '/chat/completions',
+      auth: 'bearer',
+      stream: true,
+      modelIds: ['unknown'],
+    },
+    {
+      async fetch() {
+        attempts++
+        return Response.json({ error: { message: 'Unknown model', param: 'model' } }, { status: 400 })
+      },
+    },
+  )
+  await assert.rejects(
+    adapter.testModel!('fixture'),
+    (error) => error instanceof LocalizedError && error.notice?.code === 'MODEL_PROBE_FAILED',
+  )
+  assert.equal(attempts, 1)
+})
