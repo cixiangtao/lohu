@@ -437,6 +437,10 @@ const messages = {
     '保存完整的任务清单，随执行进度更新步骤状态。',
     'Save the complete current checklist and update it as work progresses.',
   ],
+  TOOL_PRESENT_FILE: [
+    '将已存在的文件作为交付物，供用户打开或下载原件。',
+    'Present an existing file as a deliverable the user can open or download.',
+  ],
   TOOL_LIST_FILES: ['列出目录中的文件和子目录', 'List files and subfolders in a directory.'],
   TOOL_SEARCH_HISTORY: [
     '核对早期约定或被截短的工具结果时，按正文或工具名搜索本会话。Work 也可搜索交接时的来源 Chat（scope=source）。省略关键词并指定 oldest 可从最早的记录浏览。返回摘录和原文位置。',

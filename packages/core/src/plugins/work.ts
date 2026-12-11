@@ -1,5 +1,6 @@
+import { openWorkspaceFile } from './workspace-files.ts'
 import { realpath } from 'node:fs/promises'
-import { LocalizedError, workArtifacts, workBrief, type WorkPermissions } from '@lohu/protocol'
+import { messageText, LocalizedError, workArtifacts, workBrief, type WorkPermissions } from '@lohu/protocol'
 import type { AgentEvent, LoopService, ModelSelection, Run, ToolService } from '../contracts.ts'
 import { runNotice, transcript } from '../contracts.ts'
 import { prepareContext } from './context.ts'
@@ -9,6 +10,17 @@ import { workCheckpoint } from './work-checkpoint.ts'
 import { createWorkBudget, type WorkBudget, type WorkExecutionLimits } from './work-budget.ts'
 import { createDocument, editFile, editTextFile, writeDocument } from './documents.ts'
 
+const presentFile = {
+  name: 'present_file',
+  descriptionMessage: { code: 'TOOL_PRESENT_FILE' as const },
+  description: messageText({ code: 'TOOL_PRESENT_FILE' }),
+  parameters: {
+    type: 'object',
+    properties: { path: { type: 'string' } },
+    required: ['path'],
+    additionalProperties: false,
+  },
+}
 const documentTools = [
   { definition: createDocument, execute: writeDocument },
   { definition: editFile, execute: editTextFile },
@@ -24,8 +36,9 @@ export function workTools(
 ): ToolService {
   return {
     catalog: [
-      ...tools.catalog.filter(({ name }) => !documentTool(name)),
+      ...tools.catalog.filter(({ name }) => !documentTool(name) && name !== presentFile.name),
       ...documentTools.map(({ definition }) => definition),
+      presentFile,
     ],
     approval(call) {
       if (!documentTool(call.name)) return tools.approval?.(call)
@@ -39,6 +52,14 @@ export function workTools(
         }
     },
     async execute(call, signal, reportChange, reportImages) {
+      if (call.name === presentFile.name) {
+        const args: unknown = JSON.parse(call.args)
+        if (!args || typeof args !== 'object' || !('path' in args) || typeof args.path !== 'string')
+          throw new LocalizedError({ code: 'DOCUMENT_PATH_INVALID' })
+        const file = await openWorkspaceFile({ directory, extraRoots: extraRoots?.() ?? [] }, args.path)
+        await file.handle.close()
+        return file.path
+      }
       const tool = documentTool(call.name)
       if (!tool) return tools.execute(call, signal, reportChange, reportImages)
       if (permissions?.()?.sandbox === 'read-only') throw new LocalizedError({ code: 'WORK_READ_ONLY' })
@@ -52,7 +73,7 @@ export function workTools(
 const deliveryInstructions = [
   '按需要查看工作区资料。用户要求新建或另存 UTF-8 文本文件（包括 SVG、HTML、源码和配置）时，用 create_document 按指定格式保存。',
   '用户要求修改现有文本文件时，先读取目标，再用 edit_file 精确替换原文。',
-  '使用相对路径。只报告工具确认写入成功的文件路径。',
+  '用 present_file 交付命令生成的文件或已有原件。工作区内使用相对路径，只报告工具已确认的文件。',
   '可以直接回答问题。资料或要求缺失时，先向用户确认具体缺少的信息。',
 ]
 
@@ -155,13 +176,19 @@ export function createWorkLoop(
 
       const instructions = preparation?.kind === 'continue' ? preparation.instructions : workInstructions
       const prompt = workPrompt(instructions, text, input.historyLookup === 'session-and-source')
+      const presented = new Set<string>()
       const writes = new Set<string>()
       let saved = false
       let failedWrite = false
       function trackWrite(event: AgentEvent): AgentEvent {
         if (event.kind === 'request') {
-          for (const call of event.calls) if (documentTool(call.name)) writes.add(call.id)
+          for (const call of event.calls) {
+            if (documentTool(call.name)) writes.add(call.id)
+            if (call.name === presentFile.name) presented.add(call.id)
+          }
         }
+        if (event.kind === 'result' && presented.delete(event.id) && !event.failed)
+          return { ...event, artifact: event.text }
         if (event.kind === 'answer' && failedWrite && !saved) {
           return runNotice('error', { code: 'WORK_WRITE_FAILED', params: { detail: event.text } })
         }

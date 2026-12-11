@@ -295,6 +295,13 @@ const copy = {
   fileReviewView: ['文件审阅视图', 'File review views'],
   fileContent: ['文件内容', 'File content'],
   fileChanges: ['变更', 'Changes'],
+  workspaceFiles: ['文件', 'Files'],
+  filesEmpty: ['空目录', 'Empty folder'],
+  filesLoading: ['正在读取目录…', 'Loading folder…'],
+  refreshFiles: ['刷新文件', 'Refresh files'],
+  openOriginal: ['打开原件', 'Open original'],
+  downloadOriginal: ['下载原件', 'Download original'],
+  downloadNamedFile: ['下载 {name}', 'Download {name}'],
   fileSnapshotMissing: ['这条旧记录只保存了文件路径。', 'This older record saved only the file path.'],
   filePatchMissing: [
     '此改动超出差异计算上限，可切换到文件内容查看写入结果。',

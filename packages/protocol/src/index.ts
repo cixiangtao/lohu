@@ -421,6 +421,11 @@ export function isModelId(value: unknown): value is string {
   return parseModelReference(value) !== undefined
 }
 
+export interface WorkspaceEntry {
+  name: string
+  kind: 'directory' | 'file'
+}
+
 export interface Change {
   sequence: number
   runId: string

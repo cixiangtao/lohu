@@ -21,6 +21,7 @@ export { PluginSettingsPanel, type PluginSettingsPanelProps } from './plugin-set
 export * from './model-picker.js'
 export * from './work.js'
 export * from './work-permissions.js'
+export * from './workspace-files.js'
 export * from './workspace-picker.js'
 export * from './context-preview.js'
 export {

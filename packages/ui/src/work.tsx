@@ -9,6 +9,7 @@ import {
   type ToolRequest,
   type WorkDecision,
 } from '@lohu/protocol'
+import type { FileHref } from './workspace-files.js'
 import { WorkFlowPanel } from './workflow.js'
 import { AttachmentList } from './attachment-preview.js'
 import { Markdown } from './markdown.js'
@@ -46,8 +47,10 @@ export function WorkTask({
   runs,
   sourceHref,
   onDecision,
+  fileHref,
 }: {
   runs: readonly Run[]
+  fileHref?: FileHref
   sourceHref?: string
   onDecision?: (id: string, decision: WorkDecision) => Promise<void>
 }) {
@@ -79,7 +82,7 @@ export function WorkTask({
           <AttachmentList attachments={attachments} />
         </section>
       )}
-      <FileDeliveries runs={runs} />
+      <FileDeliveries runs={runs} fileHref={fileHref} />
       {onDecision && <WorkFlowPanel runs={runs} reply={onDecision} />}
     </section>
   )
@@ -93,7 +96,7 @@ type FileRevision = {
 }
 
 /** Lists successful Work writes and opens their immutable snapshots for review. */
-export function FileDeliveries({ runs }: { runs: readonly Run[] }) {
+export function FileDeliveries({ runs, fileHref }: { runs: readonly Run[]; fileHref?: FileHref }) {
   const { t } = useLocale()
   const [selection, setSelection] = useState<{ path: string; revision: string }>()
   const files = new Map<string, FileRevision[]>()
@@ -167,6 +170,16 @@ export function FileDeliveries({ runs }: { runs: readonly Run[] }) {
                 </Button>
               ))}
             </fieldset>
+            {fileHref && (
+              <div className="ha-file-actions">
+                <a href={fileHref(selection.path)} target="_blank" rel="noopener noreferrer">
+                  {t('openOriginal')}
+                </a>
+                <a href={fileHref(selection.path, true)} download>
+                  {t('downloadOriginal')}
+                </a>
+              </div>
+            )}
             <FileRevisionView key={current.key} revision={current} />
           </>
         )}
@@ -186,7 +199,9 @@ function FileRevisionView({ revision }: { revision: FileRevision }) {
   return (
     <div className="ha-file-revision">
       {!change ? (
-        <p>{t('fileSnapshotMissing')}</p>
+        revision.call?.name === 'present_file' ? null : (
+          <p>{t('fileSnapshotMissing')}</p>
+        )
       ) : change.operation === 'edit' ? (
         <Tabs defaultValue="changes">
           <TabsList aria-label={t('fileReviewView')} variant="line" activateOnFocus>

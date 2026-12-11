@@ -1301,6 +1301,7 @@ test('Cordis 增量工具按工作区和模式接入，并与预览和工具列�
     'search_text',
     'create_document',
     'edit_file',
+    'present_file',
     'search_history',
     'read_history',
     'ask_user',

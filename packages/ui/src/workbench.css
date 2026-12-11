@@ -2588,3 +2588,42 @@
   border-radius: var(--radius);
   padding: 0.4rem;
 }
+
+.ha-file-tree {
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.ha-file-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ha-file-tree ul ul {
+  margin-inline-start: 0.8rem;
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 0.45rem;
+}
+.ha-file-tree svg {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+}
+.ha-file-row,
+.ha-file-actions,
+.ha-file-row a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.ha-file-row {
+  justify-content: space-between;
+  padding: 0.35rem 0.5rem;
+}
+.ha-file-actions {
+  flex-wrap: wrap;
+  margin-block: 0.5rem;
+}
+.ha-file-actions a,
+.ha-file-row a:hover {
+  text-decoration: underline;
+}

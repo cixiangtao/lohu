@@ -532,6 +532,16 @@ export async function createRuntime(config: RuntimeConfig) {
       return selectModel()?.name
     },
     sessions,
+    fileScope(id: string) {
+      const session = sessions.get(id)
+      if (!session) return
+      const root = workspaceFor(session.workspaceId)?.directory ?? directory
+      const grant = isWork(session) ? sessions.workPermissions?.get(id) : undefined
+      return {
+        directory: root,
+        extraRoots: grant?.sandbox === 'full' ? [parse(root).root] : (grant?.writableDirectories ?? []),
+      }
+    },
     createSession(workspaceId?: string) {
       return sessions.create(workspaceFor(workspaceId)?.id)
     },

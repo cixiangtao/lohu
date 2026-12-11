@@ -1,4 +1,5 @@
 import { useLocale, workAccessLabels } from './locale.js'
+import type { ReactNode } from 'react'
 import { cn } from 'cn'
 import { ChevronDown, Check, Code2, ListTree, Terminal, CircleAlert } from 'lucide-react'
 import {
@@ -216,17 +217,19 @@ export function RunTimeline({ run }: { run?: Run }) {
     </div>
   )
 }
-export type InspectorView = 'trace' | 'tools'
+export type InspectorView = 'trace' | 'tools' | 'files'
 
 export function Inspector({
   run,
   tools,
   toolsStatus,
+  files,
   view,
   onViewChange,
 }: {
   run?: Run
   tools: readonly ToolSummary[]
+  files?: ReactNode
   toolsStatus?: string
   view?: InspectorView
   onViewChange?: (view: InspectorView) => void
@@ -238,16 +241,18 @@ export function Inspector({
       defaultValue="trace"
       value={view}
       onValueChange={(nextView) => {
-        if (nextView === 'trace' || nextView === 'tools') onViewChange?.(nextView)
+        if (nextView === 'trace' || nextView === 'tools' || nextView === 'files') onViewChange?.(nextView)
       }}
     >
       <TabsList className="ha-tabs" aria-label={t('detailsView')} activateOnFocus>
         <TabsTrigger value="trace">{t('trace')}</TabsTrigger>
+        {files && <TabsTrigger value="files">{t('workspaceFiles')}</TabsTrigger>}
         <TabsTrigger value="tools">{t('availableTools')}</TabsTrigger>
       </TabsList>
       <TabsContent value="trace">
         <RunTimeline key={run?.id} run={run} />
       </TabsContent>
+      {files && <TabsContent value="files">{files}</TabsContent>}
       <TabsContent value="tools">
         {toolsStatus ? (
           <div className="ha-trace-empty">

@@ -27,7 +27,14 @@ import {
 import { maxAttachmentBytes, type AttachmentStore } from './attachments.ts'
 import type { ScheduleStore } from './schedules.ts'
 import { follow } from './stream.ts'
-import { ModelUnavailable, resolveWorkPermissions, SessionBusy, WorkspaceError } from '@lohu/core'
+import { sendWorkspaceFile } from './workspace-file-response.ts'
+import {
+  listWorkspaceDirectory,
+  ModelUnavailable,
+  resolveWorkPermissions,
+  SessionBusy,
+  WorkspaceError,
+} from '@lohu/core'
 import { ModelSettingsError, type ModelSettingsStore } from './model-settings.ts'
 import { FolderPickerError, pickWorkspaceDirectory } from './folder-picker.ts'
 import type { McpSettings } from './mcp-settings.ts'
@@ -334,6 +341,16 @@ export function webServer(
         if (!Number.isSafeInteger(after) || after < 0 || after > session.cursor)
           return fail(400, 'INVALID_EVENT_CURSOR')
         return follow(runtime, feed[1], after, res, locale)
+      }
+      const files = /^\/api\/sessions\/([a-f0-9-]{36})\/(files|file)$/.exec(path)
+      if (method === 'GET' && files) {
+        const scope = runtime.fileScope(files[1])
+        if (!scope) return fail(404, 'SESSION_NOT_FOUND')
+        const query = new URL(req.url ?? '/', 'http://localhost').searchParams
+        const location = query.get('path') ?? '.'
+        if (files[2] === 'files') return send(res, 200, await listWorkspaceDirectory(scope, location))
+        await sendWorkspaceFile(res, scope, location, query.get('download') === '1')
+        return
       }
       const attachment = /^\/api\/attachments\/([a-f0-9-]{36})\/(preview|image)$/.exec(path)
       if (method === 'GET' && attachment && extensions.attachments) {
@@ -649,6 +666,10 @@ export function webServer(
       }
       return fail(404, 'NOT_FOUND')
     } catch (error) {
+      if (res.headersSent || res.destroyed) {
+        res.destroy()
+        return
+      }
       if (error instanceof FolderPickerError) return sendError(error.status, error)
       if (error instanceof SessionBusy || error instanceof ModelUnavailable) return sendError(409, error)
       if (error instanceof ModelSettingsError || error instanceof WorkspaceError) return sendError(400, error)

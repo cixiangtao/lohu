@@ -21,6 +21,7 @@ import type {
   WorkAccess,
   WorkPermissions,
   Workspace,
+  WorkspaceEntry,
   WorkRequest,
 } from '@lohu/protocol'
 import {
@@ -67,6 +68,7 @@ import {
   WorkTask,
   WorkPermissionsControl,
   WorkspacePicker,
+  WorkspaceFiles,
 } from '@lohu/ui'
 import '@lohu/ui/styles.css'
 import { Schedules } from './schedules'
@@ -604,6 +606,16 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     select(run)
     setDetailView('trace')
   }
+  const fileHref = useCallback(
+    (path: string, download = false) =>
+      '/api/sessions/' + id + '/file?' + new URLSearchParams(download ? { path, download: '1' } : { path }),
+    [id],
+  )
+  const listFiles = useCallback(
+    (path: string, signal: AbortSignal) =>
+      api<WorkspaceEntry[]>('sessions/' + id + '/files?' + new URLSearchParams({ path }), undefined, signal),
+    [id],
+  )
   const current = session?.runs.find((r) => r.id === selected) ?? session?.runs.at(-1)
   const blocked = attaching || !info || Boolean(sending) || registeringWorkspace || Boolean(id && !session)
   const empty = !id || session?.runs.length === 0
@@ -684,6 +696,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   : errorText(scopedTools.error)
                 : t('loadingTools')
             }
+            files={session && <WorkspaceFiles key={session.id} list={listFiles} href={fileHref} />}
             view={detailView}
             onViewChange={setDetailView}
           />
@@ -854,6 +867,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           {inWorkTask && session?.runs.length ? (
             <WorkTask
               key={session.id}
+              fileHref={fileHref}
               onDecision={async (item, decision) => {
                 await api('sessions/' + session.id + '/workflow/' + item, decision)
               }}
@@ -863,6 +877,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           ) : null}
           {session?.runs.length ? (
             <MessageList
+              fileHref={inWorkTask ? fileHref : undefined}
               runs={session.runs}
               selected={detailOpen && detailView === 'trace' ? current?.id : undefined}
               onInspect={inspect}

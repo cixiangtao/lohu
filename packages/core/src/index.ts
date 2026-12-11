@@ -1,5 +1,10 @@
 export { createRuntime, type Runtime, type RuntimeConfig } from './runtime.ts'
 export { estimateContextByBytes } from './plugins/context.ts'
+export {
+  listWorkspaceDirectory,
+  openWorkspaceFile,
+  type WorkspaceFileScope,
+} from './plugins/workspace-files.ts'
 export { resolveWorkPermissions } from './work-permissions.ts'
 export { ModelUnavailable, SessionBusy, ToolOutcomeUnknown, WorkspaceError } from './contracts.ts'
 export type { AgentEvent, ContextAnalysis, ModelRunOptions, ReasoningEffort } from '@lohu/protocol'

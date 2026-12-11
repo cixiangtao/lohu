@@ -389,6 +389,7 @@ function RunProgress({ run }: { run: Run }) {
 }
 
 export function MessageList({
+  fileHref,
   runs,
   selected,
   onInspect,
@@ -401,6 +402,7 @@ export function MessageList({
   runs: Run[]
   selected?: string
   onInspect: (id: string) => void
+  fileHref?: (path: string) => string
   afterLast?: ReactNode
   work?: boolean
   onApproval?: (id: string, allow: boolean, always?: boolean) => Promise<void>
@@ -448,6 +450,15 @@ export function MessageList({
         const copyableAnswer = run.status === 'answer' ? reply : !streaming ? draft : ''
         const calls = run.events.flatMap((event) => (event.kind === 'request' ? event.calls : []))
         const tools = [...new Set(calls.map((call) => call.name))].join(' · ')
+        const presented = fileHref && [
+          ...new Set(
+            run.events.flatMap((event) =>
+              event.kind === 'result' && !event.failed && event.artifact && !event.change
+                ? [event.artifact]
+                : [],
+            ),
+          ),
+        ]
         const traceLabel = !calls.length
           ? t('trace')
           : calls.length === 1
@@ -544,6 +555,14 @@ export function MessageList({
               ) : (
                 <p className={cn('ha-answer', run.status === 'error' && 'ha-failure')}>{reply}</p>
               )}
+              {fileHref &&
+                presented?.map((path) => (
+                  <div className="ha-file-actions" key={path}>
+                    <a href={fileHref(path)} target="_blank" rel="noopener noreferrer">
+                      {t('openOriginal')} · {path}
+                    </a>
+                  </div>
+                ))}
               {copyableAnswer.trim() && (
                 <div className="ha-message-actions">
                   <CopyMessage text={copyableAnswer} label={t('copyReply')} />
