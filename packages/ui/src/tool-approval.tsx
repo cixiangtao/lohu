@@ -22,6 +22,24 @@ export function ToolApprovalCard({
   const { target } = approval
   function describeTarget(): [string, string] {
     switch (target.kind) {
+      case 'patch':
+        return [
+          t('approvalPatch'),
+          target.files
+            .map(
+              (f) =>
+                t(
+                  f.operation === 'delete'
+                    ? 'approvalDeleteFile'
+                    : f.operation === 'create'
+                      ? 'approvalCreateFile'
+                      : 'approvalEditFile',
+                ) +
+                ' ' +
+                f.path,
+            )
+            .join('\n'),
+        ]
       case 'file':
         return [t(target.operation === 'create' ? 'approvalCreateFile' : 'approvalEditFile'), target.path]
       case 'schedule':

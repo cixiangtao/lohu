@@ -31,19 +31,29 @@ export const editFile: ToolDescription = {
     properties: {
       path: pathProperty,
       old_text: { type: 'string', description: '从原文件读取的文本，须精确且只匹配一次，可包含多行。' },
+      after_line: {
+        type: 'integer',
+        minimum: 0,
+        description: 'Insert new_text after this line (0 for the start), instead of old_text.',
+      },
       new_text: { type: 'string', description: '替换后的文本。空字符串表示删除匹配段落。' },
     },
-    required: ['path', 'old_text', 'new_text'],
+    required: ['path', 'new_text'],
     additionalProperties: false,
   },
 }
 
-async function requireRealDirectory(folder: string) {
+export async function requireRealDirectory(folder: string) {
   if ((await realpath(folder).catch(() => undefined)) !== folder)
     throw new LocalizedError({ code: 'DOCUMENT_REAL_DIRECTORY_REQUIRED' })
 }
 
-async function workspaceFileTarget(directory: string, filename: string, extraRoots?: readonly string[]) {
+export async function workspaceFileTarget(
+  directory: string,
+  filename: string,
+  extraRoots?: readonly string[],
+  allowMissingParent = false,
+) {
   const location =
     extraRoots && isAbsolute(filename) ? await grantedFileLocation(filename, extraRoots) : undefined
   const path = (location?.path ?? filename).replace(/^\.\//, '')
@@ -57,9 +67,9 @@ async function workspaceFileTarget(directory: string, filename: string, extraRoo
   // The runtime binds canonical roots. Re-resolving a replaced grant could follow a link elsewhere.
   const root = location?.directory ?? (extraRoots ? directory : await realpath(directory))
   const folder = resolve(root, dirname(path))
-  await requireRealDirectory(folder)
+  if (!allowMissingParent) await requireRealDirectory(folder)
   const target = join(folder, basename(path))
-  return { path: location ? target : path, folder, target }
+  return { path: location ? target : path, folder, target, root }
 }
 
 /** Stages changes on the destination filesystem before publishing them. */
@@ -119,9 +129,9 @@ export async function writeDocument(
   return path
 }
 
-const documentChanges = new Set<string>()
+export const documentChanges = new Set<string>()
 
-function sameRevision(expected: BigIntStats, actual: BigIntStats | undefined) {
+export function sameRevision(expected: BigIntStats, actual: BigIntStats | undefined) {
   return (
     actual?.isFile() &&
     expected.dev === actual.dev &&
@@ -133,7 +143,7 @@ function sameRevision(expected: BigIntStats, actual: BigIntStats | undefined) {
 }
 
 /** Reads the exact bounded revision that the edit will replace. */
-async function readRevision(path: string, revision: BigIntStats, signal?: AbortSignal) {
+export async function readRevision(path: string, revision: BigIntStats, signal?: AbortSignal) {
   const handle = await open(
     path,
     constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
@@ -163,6 +173,7 @@ export async function editTextFile(
   signal?: AbortSignal,
   reportChange?: ReportChange,
   extraRoots?: readonly string[],
+  checkRead?: (path: string, revision: BigIntStats) => void,
 ) {
   const args: unknown = JSON.parse(json)
   if (
@@ -170,14 +181,23 @@ export async function editTextFile(
     typeof args !== 'object' ||
     !('path' in args) ||
     typeof args.path !== 'string' ||
-    !('old_text' in args) ||
-    typeof args.old_text !== 'string' ||
-    !args.old_text ||
     !('new_text' in args) ||
     typeof args.new_text !== 'string'
   )
     throw new LocalizedError({ code: 'DOCUMENT_EDIT_INVALID' })
-  const { old_text: before, new_text: after } = args
+  const before = 'old_text' in args ? args.old_text : undefined
+  const afterLine = 'after_line' in args ? args.after_line : undefined
+  const after = args.new_text
+  if (
+    afterLine === undefined
+      ? typeof before !== 'string' || !before
+      : before !== undefined ||
+        typeof afterLine !== 'number' ||
+        !Number.isSafeInteger(afterLine) ||
+        afterLine < 0 ||
+        !after
+  )
+    throw new LocalizedError({ code: 'DOCUMENT_EDIT_INVALID' })
   if (before === after) throw new LocalizedError({ code: 'DOCUMENT_EDIT_IDENTICAL' })
   const { path, folder, target } = await workspaceFileTarget(directory, args.path, extraRoots)
   if (documentChanges.has(target)) throw new LocalizedError({ code: 'DOCUMENT_EDIT_BUSY' })
@@ -186,13 +206,31 @@ export async function editTextFile(
     signal?.throwIfAborted()
     const revision = await lstat(target, { bigint: true }).catch(() => undefined)
     if (!revision?.isFile()) throw new LocalizedError({ code: 'DOCUMENT_REGULAR_FILE_REQUIRED' })
+    checkRead?.(target, revision)
     if (revision.size > BigInt(writableTextBytes)) throw new LocalizedError({ code: 'DOCUMENT_TOO_LARGE' })
     await access(target, constants.W_OK)
     const text = await readRevision(target, revision, signal)
-    const index = text.indexOf(before)
-    if (index < 0) throw new LocalizedError({ code: 'DOCUMENT_MATCH_NOT_FOUND' })
-    if (text.indexOf(before, index + 1) >= 0) throw new LocalizedError({ code: 'DOCUMENT_MATCH_NOT_UNIQUE' })
-    const revised = text.slice(0, index) + after + text.slice(index + before.length)
+    let revised: string
+    if (typeof before === 'string') {
+      const index = text.indexOf(before)
+      if (index < 0) throw new LocalizedError({ code: 'DOCUMENT_MATCH_NOT_FOUND' })
+      if (text.indexOf(before, index + 1) >= 0)
+        throw new LocalizedError({ code: 'DOCUMENT_MATCH_NOT_UNIQUE' })
+      revised = text.slice(0, index) + after + text.slice(index + before.length)
+    } else {
+      const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? []
+      if (typeof afterLine !== 'number' || afterLine > lines.length)
+        throw new LocalizedError({ code: 'TOOL_LINE_OUTSIDE_FILE' })
+      const end = text.includes('\r\n') ? '\r\n' : '\n'
+      const prefix = lines.slice(0, afterLine).join('')
+      const suffix = lines.slice(afterLine).join('')
+      revised =
+        prefix +
+        (prefix && !prefix.endsWith('\n') ? end : '') +
+        after +
+        (!after.endsWith('\n') && (suffix || text.endsWith('\n')) ? end : '') +
+        suffix
+    }
     await publishTextFile(folder, revised, signal, async (draft) => {
       await chmod(draft, Number(revision.mode & 0o777n))
       await requireRealDirectory(folder)

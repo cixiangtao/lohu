@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import {
   LocalizedError,
+  collectArtifactPaths,
   messageText,
   type MessageReference,
   type ModelOutputDelta,
@@ -117,18 +118,27 @@ async function* execute(
     const measured = budget && !tools.waitsForUser?.(call)
     if (measured) yield { kind: 'tool-started', callId: call.id, text: '' }
     signal.throwIfAborted()
-    let change: WorkFileChange | undefined
+    const changes: WorkFileChange[] = []
     let images: ToolImage[] | undefined
     if (superseded?.()) throw new LocalizedError({ code: 'TOOL_SUPERSEDED' })
     const invoke = () =>
       tools.execute(
         call,
         signal,
-        (value) => (change = value),
+        (value) => changes.push(value),
         (value) => (images = value),
       )
     const text = await (measured ? budget.measure(invoke) : invoke())
-    return { event: { kind: 'result', id: call.id, text, failed: false, change }, images }
+    return {
+      event: {
+        kind: 'result',
+        id: call.id,
+        text,
+        failed: false,
+        ...(changes.length > 1 ? { changes } : { change: changes[0] }),
+      },
+      images,
+    }
   } catch (error) {
     signal.throwIfAborted()
     if (error instanceof LocalizedError && error.notice?.code === 'TOOL_SUPERSEDED')
@@ -196,8 +206,7 @@ export function createModelLoop(
           } else execution = yield* execute(tools, call, signal, authorize, executionBudget, revised)
           const { event, images } = execution
           if (executionBudget) completed.push({ call, event, images })
-          const path = !event.failed && (event.change?.path ?? event.artifact)
-          if (path) artifacts.add(path)
+          collectArtifactPaths(artifacts, event)
           active.push({
             role: 'tool',
             id: call.id,

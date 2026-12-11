@@ -31,6 +31,7 @@ export function resolveWorkPermissions(
   }
   return {
     access: value.access,
+    ...(value.requireRead && { requireRead: true }),
     writableDirectories: [...roots],
     ...(value.sandbox && value.sandbox !== 'workspace' && { sandbox: value.sandbox }),
   }

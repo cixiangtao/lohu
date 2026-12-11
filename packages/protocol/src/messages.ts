@@ -2,6 +2,23 @@ import { defaultLocale, type Locale } from './locale.ts'
 import { formatTokenCount } from './token-format.ts'
 
 const messages = {
+  TOOL_APPLY_PATCH: [
+    '用一个补丁新增、更新、移动或删除多个 UTF-8 文件，返回受影响的路径。',
+    'Add, edit, move or delete UTF-8 files with one patch. Returns the affected paths.',
+  ],
+  PATCH_INVALID: [
+    '补丁格式无效，请检查文件头和修改片段。',
+    'Invalid patch. Check its file headers and hunks.',
+  ],
+  PATCH_FILE_ERROR: ['补丁无法应用到 {path}。{detail}', 'Could not apply the patch to {path}. {detail}'],
+  PATCH_READ_REQUIRED: [
+    '请先使用 read_file 读取此文件的当前版本。',
+    'Read the current revision with read_file before editing.',
+  ],
+  PATCH_ROLLBACK: [
+    '以下文件在补丁回退时发生变化，请核对实际改动：{paths}',
+    'These files changed during rollback. Review the actual changes: {paths}',
+  ],
   SEARCH_OPTIONS_INVALID: ['检索选项或分页游标无效。', 'Invalid search options or continuation cursor.'],
   SEARCH_REGEX_INVALID: ['正则表达式无效。', 'Invalid regular expression.'],
   SEARCH_REGEX_TIMEOUT: [

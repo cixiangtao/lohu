@@ -23,6 +23,7 @@ export function WorkPermissionsControl({
   const [access, setAccess] = useState(value.access)
   const [sandbox, setSandbox] = useState<FileSandbox>(value.sandbox ?? 'workspace')
   const [paths, setPaths] = useState('')
+  const [requireRead, setRequireRead] = useState(!!value.requireRead)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>()
   const label = t('taskPermissionsCurrent', { access: t(workAccessLabels[value.access]) })
@@ -35,6 +36,7 @@ export function WorkPermissionsControl({
         {
           access,
           sandbox,
+          ...(requireRead && { requireRead: true }),
           writableDirectories: paths
             .split('\n')
             .map((line) => line.trim())
@@ -57,6 +59,7 @@ export function WorkPermissionsControl({
         if (busy) return
         setOriginal(open ? value : undefined)
         setAccess(value.access)
+        setRequireRead(!!value.requireRead)
         setSandbox(value.sandbox ?? 'workspace')
         setPaths(value.writableDirectories.join('\n'))
         setError(undefined)
@@ -75,6 +78,15 @@ export function WorkPermissionsControl({
       }
     >
       <div className="ha-permission-fields">
+        <label>
+          <input
+            type="checkbox"
+            checked={requireRead}
+            disabled={busy}
+            onChange={(e) => setRequireRead(e.target.checked)}
+          />{' '}
+          {t('requireRead')}
+        </label>
         <PreferenceSelect
           label={t('taskToolAccess')}
           description={access === 'full' ? t('taskFullAccessHelp') : undefined}

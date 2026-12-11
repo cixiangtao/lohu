@@ -23,10 +23,11 @@ import {
   type WorkSource,
 } from '@lohu/protocol'
 
-function encodePermissions({ access, writableDirectories, sandbox }: WorkPermissions) {
+function encodePermissions({ access, writableDirectories, sandbox, requireRead }: WorkPermissions) {
   return JSON.stringify({
     access,
     writableDirectories,
+    ...(requireRead && { requireRead: true }),
     ...(sandbox && sandbox !== 'workspace' && { sandbox }),
   })
 }

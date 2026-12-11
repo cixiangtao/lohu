@@ -1,5 +1,7 @@
 import { openWorkspaceFile } from './workspace-files.ts'
-import { realpath } from 'node:fs/promises'
+import { lstat, realpath } from 'node:fs/promises'
+import type { BigIntStats } from 'node:fs'
+import { applyFilePatch, parseFilePatch, patchDefinition } from './patch.ts'
 import {
   latestManualCompact,
   messageText,
@@ -15,7 +17,14 @@ import { createHistoryTools } from './history.ts'
 import { createModelLoop } from './loops.ts'
 import { workCheckpoint } from './work-checkpoint.ts'
 import { createWorkBudget, type WorkBudget, type WorkExecutionLimits } from './work-budget.ts'
-import { createDocument, editFile, editTextFile, writeDocument } from './documents.ts'
+import {
+  createDocument,
+  editFile,
+  editTextFile,
+  writeDocument,
+  sameRevision,
+  workspaceFileTarget,
+} from './documents.ts'
 
 const presentFile = {
   name: 'present_file',
@@ -31,6 +40,7 @@ const presentFile = {
 const documentTools = [
   { definition: createDocument, execute: writeDocument },
   { definition: editFile, execute: editTextFile },
+  { definition: patchDefinition, execute: applyFilePatch },
 ]
 const documentTool = (name: string) => documentTools.find(({ definition }) => definition.name === name)
 
@@ -41,6 +51,12 @@ export function workTools(
   extraRoots?: () => readonly string[],
   permissions?: () => WorkPermissions | undefined,
 ): ToolService {
+  const observed = new Map<string, BigIntStats>()
+  const checkRead = (path: string, revision: BigIntStats) => {
+    const seen = observed.get(path)
+    if (permissions?.()?.requireRead && (!seen || !sameRevision(seen, revision)))
+      throw new LocalizedError({ code: 'PATCH_READ_REQUIRED' })
+  }
   return {
     catalog: [
       ...tools.catalog.filter(({ name }) => !documentTool(name) && name !== presentFile.name),
@@ -50,6 +66,18 @@ export function workTools(
     approval(call) {
       if (!documentTool(call.name)) return tools.approval?.(call)
       if (permissions?.()?.sandbox === 'read-only') throw new LocalizedError({ code: 'WORK_READ_ONLY' })
+      if (call.name === 'apply_patch')
+        return {
+          kind: 'patch',
+          files: parseFilePatch(call.args).flatMap((edit) =>
+            edit.move
+              ? [
+                  { operation: 'delete' as const, path: edit.path },
+                  { operation: 'create' as const, path: edit.move },
+                ]
+              : [{ operation: edit.operation, path: edit.path }],
+          ),
+        }
       const args: unknown = JSON.parse(call.args)
       if (args && typeof args === 'object' && 'path' in args && typeof args.path === 'string')
         return {
@@ -59,6 +87,17 @@ export function workTools(
         }
     },
     async execute(call, signal, reportChange, reportImages) {
+      if (call.name === 'read_file' && permissions?.()?.requireRead) {
+        const { path } = JSON.parse(call.args)
+        if (typeof path !== 'string') throw new LocalizedError({ code: 'DOCUMENT_PATH_INVALID' })
+        const { target } = await workspaceFileTarget(directory, path, extraRoots?.() ?? [])
+        const revision = await lstat(target, { bigint: true })
+        const result = await tools.execute(call, signal, reportChange, reportImages)
+        if (!sameRevision(revision, await lstat(target, { bigint: true })))
+          throw new LocalizedError({ code: 'DOCUMENT_CHANGED' })
+        observed.set(target, revision)
+        return result
+      }
       if (call.name === presentFile.name) {
         const args: unknown = JSON.parse(call.args)
         if (!args || typeof args !== 'object' || !('path' in args) || typeof args.path !== 'string')
@@ -72,7 +111,7 @@ export function workTools(
       if (permissions?.()?.sandbox === 'read-only') throw new LocalizedError({ code: 'WORK_READ_ONLY' })
       if ((await realpath(directory).catch(() => undefined)) !== directory)
         throw new LocalizedError({ code: 'WORKSPACE_DIRECTORY_UNAVAILABLE' })
-      return tool.execute(directory, call.args, signal, reportChange, extraRoots?.() ?? [])
+      return tool.execute(directory, call.args, signal, reportChange, extraRoots?.() ?? [], checkRead)
     },
   }
 }
@@ -204,7 +243,9 @@ export function createWorkLoop(
         if (event.kind === 'result' && writes.delete(event.id)) {
           if (!event.failed) {
             saved = true
-            return { ...event, artifact: event.change?.path ?? event.text }
+            return event.changes || event.change?.operation === 'delete'
+              ? event
+              : { ...event, artifact: event.change?.path ?? event.text }
           }
           if (event.notice?.code !== 'TOOL_SUPERSEDED') failedWrite = true
         }

@@ -15,6 +15,13 @@ export const workAccessLabels = {
 } as const
 
 const copy = {
+  requireRead: [
+    '内置编辑工具修改已有文件前须读取最新版本',
+    'Require a current read before editing existing files with built-in tools',
+  ],
+  approvalDeleteFile: ['删除文件', 'Delete file'],
+  approvalPatch: ['应用多文件补丁', 'Apply file patch'],
+  fileDeleted: ['已删除', 'Deleted'],
   workGoal: ['跨轮目标', 'Work goal'],
   goalObjective: ['目标内容', 'Objective'],
   goalLimit: ['轮次上限', 'Round limit'],

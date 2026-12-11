@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { collectArtifactPaths } from '@lohu/protocol'
 import { runNotice, type AgentEvent, type Message, type ToolRequest } from '../contracts.ts'
 
 /** A tool request and its dispatch state at the last durable checkpoint. */
@@ -42,8 +43,7 @@ export function workCheckpoint(events: readonly AgentEvent[]) {
       const tool = pending.get(event.id)
       if (tool && event.notice?.code === 'TOOL_OUTCOME_UNKNOWN') uncertain.push(tool.call)
       pending.delete(event.id)
-      const path = !event.failed && (event.change?.path ?? event.artifact)
-      if (path) artifacts.add(path)
+      collectArtifactPaths(artifacts, event)
       if (!summary || requests > summarizedThrough)
         messages.push({ role: 'tool', id: event.id, text: event.text, failed: event.failed })
     }

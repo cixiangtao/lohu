@@ -21,7 +21,7 @@ export interface ToolRequest {
 /** Immutable snapshot of a successful Work write. Its event supplies the run and tool call IDs. */
 export type WorkFileChange = { path: string; content: string } & (
   | { operation: 'create' }
-  | { operation: 'edit'; patch?: string }
+  | { operation: 'edit' | 'delete'; patch?: string }
 )
 /** Counts reported by the model provider for one request. Breakdowns are included in input and output. */
 export interface ModelUsage {
@@ -34,6 +34,7 @@ export interface ModelUsage {
 
 /** The target of a side-effecting tool call presented to the operator. */
 export type ToolApprovalTarget =
+  | { kind: 'patch'; files: { path: string; operation: 'create' | 'edit' | 'delete' }[] }
   | { kind: 'file'; path: string; operation: 'create' | 'edit' }
   | { kind: 'mcp'; server: string; tool: string }
   | { kind: 'computer'; tool: string }
@@ -63,6 +64,7 @@ export type FileSandbox = 'read-only' | 'workspace' | 'full'
 
 /** Approval mode and extra directories granted to the built-in file tools of one Work task. */
 export interface WorkPermissions {
+  requireRead?: boolean
   access: WorkAccess
   /** Older sessions use workspace confinement. Approval and filesystem scope are independent. */
   sandbox?: FileSandbox
@@ -79,6 +81,7 @@ export function isWorkPermissions(value: unknown): value is WorkPermissions {
     typeof value === 'object' &&
     'access' in value &&
     isWorkAccess(value.access) &&
+    (!('requireRead' in value) || typeof value.requireRead === 'boolean') &&
     (!('sandbox' in value) ||
       value.sandbox === undefined ||
       value.sandbox === 'read-only' ||
@@ -129,7 +132,15 @@ export type AgentEvent = (
       usage: ModelUsage
     }
   | { kind: 'request'; calls: ToolRequest[]; text: string }
-  | { kind: 'result'; id: string; text: string; failed: boolean; artifact?: string; change?: WorkFileChange }
+  | {
+      kind: 'result'
+      id: string
+      text: string
+      failed: boolean
+      artifact?: string
+      change?: WorkFileChange
+      changes?: WorkFileChange[]
+    }
   | { kind: 'brief'; text: string }
   | { kind: 'answer' | 'error' | 'cancelled' | 'paused' | 'resumed'; text: string; automatic?: boolean }
 ) & { notice?: MessageReference }
@@ -177,15 +188,21 @@ export function workBrief(run: Run): string {
   return run.events.find((event) => event.kind === 'brief')?.text ?? run.prompt
 }
 
+export function collectArtifactPaths(paths: Set<string>, event: Extract<AgentEvent, { kind: 'result' }>) {
+  if (event.failed) return
+  if (event.artifact) paths.add(event.artifact)
+  for (const change of event.changes ?? (event.change ? [event.change] : [])) {
+    if (change.operation === 'delete') paths.delete(change.path)
+    else paths.add(change.path)
+  }
+}
+
 /** Collects paths confirmed by tool results, including files written before a cancellation. */
 export function workArtifacts(runs: readonly Run[]): string[] {
   const paths = new Set<string>()
   for (const run of runs) {
     for (const event of run.events) {
-      if (event.kind === 'result' && !event.failed) {
-        const path = event.change?.path ?? event.artifact
-        if (path) paths.add(path)
-      }
+      if (event.kind === 'result') collectArtifactPaths(paths, event)
     }
   }
   return [...paths]

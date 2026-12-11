@@ -111,11 +111,18 @@ export function FileDeliveries({ runs, fileHref }: { runs: readonly Run[]; fileH
     for (const [eventIndex, event] of run.events.entries()) {
       if (event.kind === 'request') for (const call of event.calls) calls.set(call.id, call)
       if (event.kind !== 'result' || event.failed) continue
-      const path = event.change?.path ?? event.artifact
-      if (!path) continue
-      const revisions = files.get(path) ?? []
-      revisions.push({ key: `${run.id}:${eventIndex}`, round: index + 1, event, call: calls.get(event.id) })
-      files.set(path, revisions)
+      for (const change of event.changes ?? [event.change]) {
+        const path = change?.path ?? event.artifact
+        if (!path) continue
+        const revisions = files.get(path) ?? []
+        revisions.push({
+          key: `${run.id}:${eventIndex}`,
+          round: index + 1,
+          event: { ...event, change },
+          call: calls.get(event.id),
+        })
+        files.set(path, revisions)
+      }
     }
   }
   if (!files.size) return null
@@ -140,7 +147,13 @@ export function FileDeliveries({ runs, fileHref }: { runs: readonly Run[]; fileH
                 <code>{path}</code>
                 <span>
                   {operation
-                    ? t(operation === 'create' ? 'fileCreated' : 'fileEdited')
+                    ? t(
+                        operation === 'create'
+                          ? 'fileCreated'
+                          : operation === 'delete'
+                            ? 'fileDeleted'
+                            : 'fileEdited',
+                      )
                     : t('fileRevision', { round: latest.round })}
                 </span>
                 <ChevronRight data-icon="inline-end" aria-hidden="true" />
@@ -176,7 +189,7 @@ export function FileDeliveries({ runs, fileHref }: { runs: readonly Run[]; fileH
                 </Button>
               ))}
             </fieldset>
-            {fileHref && (
+            {fileHref && revisions.at(-1)?.event.change?.operation !== 'delete' && (
               <div className="ha-file-actions">
                 <a href={fileHref(selection.path)} target="_blank" rel="noopener noreferrer">
                   {t('openOriginal')}
@@ -208,7 +221,7 @@ function FileRevisionView({ revision }: { revision: FileRevision }) {
         revision.call?.name === 'present_file' ? null : (
           <p>{t('fileSnapshotMissing')}</p>
         )
-      ) : change.operation === 'edit' ? (
+      ) : change.operation !== 'create' ? (
         <Tabs defaultValue="changes">
           <TabsList aria-label={t('fileReviewView')} variant="line" activateOnFocus>
             <TabsTrigger value="changes">{t('fileChanges')}</TabsTrigger>
