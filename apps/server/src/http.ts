@@ -172,7 +172,11 @@ export function webServer(
   assets: string,
   settings?: ModelSettingsStore,
   chooseDirectory = pickWorkspaceDirectory,
-  extensions: {
+  {
+    devWebOrigin,
+    ...extensions
+  }: {
+    devWebOrigin?: URL
     mcp?: McpSettings
     skills?: SkillSettings
     plugins?: PluginSettings
@@ -226,6 +230,13 @@ export function webServer(
       return fail(403, 'INVALID_ORIGIN')
     const method = req.method
     try {
+      if (method === 'GET' && path === '/' && devWebOrigin) {
+        res.writeHead(302, {
+          Location: new URL(req.url ?? '/', devWebOrigin).href,
+          'Cache-Control': 'no-store',
+        })
+        return res.end()
+      }
       if (method === 'GET' && path === '/api/config') return send(res, 200, config(locale))
       if (method === 'GET' && path === '/api/computer-access' && runtime.computerAccess)
         return send(res, 200, { access: runtime.computerAccess })

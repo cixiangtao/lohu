@@ -19,6 +19,7 @@ import { openSkillSettings } from './skill-settings.ts'
 
 interface ServerOptions {
   assets: string
+  devWebOrigin?: URL
   data: string
   managedWorkspaceRoot: string
   port: number
@@ -96,6 +97,7 @@ export async function startLohuServer(options: ServerOptions) {
   })
   schedules = openSchedules(join(data, 'schedules.sqlite'), runtime)
   const server = webServer(runtime, assets, settings, undefined, {
+    devWebOrigin: options.devWebOrigin,
     mcp,
     skills,
     plugins,

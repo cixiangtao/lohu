@@ -459,6 +459,26 @@ function close(server: Server) {
   return new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())))
 }
 
+test('开发服务将会话链接转到 Vite 并在原端口提供 API', async (context) => {
+  const runtime = await createRuntime(base)
+  const devWebOrigin = new URL('http://127.0.0.1:4391')
+  const server = webServer(runtime, directory, undefined, undefined, { devWebOrigin })
+  const url = await listen(server)
+  context.onTestFinished(async () => {
+    await close(server)
+    await runtime.close()
+  })
+
+  const route = '/?mode=work&session=a%2Bb'
+  const page = await fetch(url + route, { redirect: 'manual' })
+  assert.equal(page.status, 302)
+  assert.equal(page.headers.get('location'), devWebOrigin.origin + route)
+  assert.equal(page.headers.get('cache-control'), 'no-store')
+  const config = await fetch(url + '/api/config', { redirect: 'manual' })
+  assert.equal(config.status, 200)
+  assert.equal((await config.json()).profile, 'scripted')
+})
+
 test('固定循环的工具证据在重启后仍然存在', async (context) => {
   const temp = await mkdtemp(join(tmpdir(), 'lohu-'))
   context.onTestFinished(() => rm(temp, { recursive: true, force: true }))

@@ -311,10 +311,12 @@ POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `mo
 
 ```sh
 corepack pnpm install --frozen-lockfile
-corepack pnpm start
+corepack pnpm dev
 ```
 
-`corepack pnpm dev` 启动 Vite 工作台和本机服务。开发页面位于 [127.0.0.1:4391](http://127.0.0.1:4391)，通过 Vite 代理访问 API。已有构建产物可用 `corepack pnpm serve` 直接启动。
+保存 `apps/web/src` 或 `packages/ui/src` 下的组件和样式后，开发页面会自动更新。Vite 在 4391 端口提供页面，并将 API 请求转发到本机服务（默认端口 4392）。开发时从 API 端口打开工作台也会跳转到 Vite 页面。[打开本地开发页面](http://127.0.0.1:4391)
+
+预览生产构建时运行 `corepack pnpm start`。已有构建产物可用 `corepack pnpm serve` 直接启动。
 
 从源码调试 CLI 时，先运行 `corepack pnpm cli:build`，再用 `node apps/cli/dist/cli.js web` 启动。
 
