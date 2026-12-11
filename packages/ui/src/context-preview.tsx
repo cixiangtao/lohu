@@ -48,22 +48,25 @@ export function ContextBudgetDetails({
 }) {
   const { t } = useLocale()
   const adjusted = shortened(budget)
+  const lookup =
+    budget.historyLookup &&
+    (adjusted || budget.historyLookup !== 'session') &&
+    lookupLabels[budget.historyLookup]
+  if (request === undefined && !adjusted && !budget.retainedTurns && !lookup && !budget.summary?.length)
+    return null
   return (
     <div className="ha-context-budget">
       {request !== undefined && (
-        <strong>{handoff ? t('contextHandoffChange') : t('contextRequestChange', { request })}</strong>
-      )}
-      <p>
-        {t(request === undefined ? 'contextInputBudget' : 'contextRequestBudget')}{' '}
-        {request !== undefined && (
-          <>
-            <TokenCount value={budget.estimatedInput} /> /{' '}
-          </>
-        )}
-        <TokenCount value={budget.inputLimit} />
-      </p>
-      {budget.estimatedInput > budget.inputLimit && (
-        <p className="ha-failure">{t('contextBudgetExceeded')}</p>
+        <>
+          <strong>{handoff ? t('contextHandoffChange') : t('contextRequestChange', { request })}</strong>
+          <p>
+            {t('contextRequestBudget')} <TokenCount value={budget.estimatedInput} /> /{' '}
+            <TokenCount value={budget.inputLimit} />
+          </p>
+          {budget.estimatedInput > budget.inputLimit && (
+            <p className="ha-failure">{t('contextBudgetExceeded')}</p>
+          )}
+        </>
       )}
       {adjusted || budget.retainedTurns > 0 ? (
         <ul>
@@ -77,9 +80,7 @@ export function ContextBudgetDetails({
           )}
         </ul>
       ) : null}
-      {budget.historyLookup && (adjusted || budget.historyLookup !== 'session') && (
-        <p>{t(lookupLabels[budget.historyLookup])}</p>
-      )}
+      {lookup && <p>{t(lookup)}</p>}
       {budget.summary && (
         <Collapsible>
           <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
@@ -115,14 +116,15 @@ export function ContextPreview({ state, onRetry }: { state: ContextPreviewState;
   const budget = analysis?.budget
   const total =
     budget?.estimatedInput ?? Object.values(analysis?.tokens ?? {}).reduce((sum, amount) => sum + amount, 0)
-  const capacity = budget?.inputLimit ?? analysis?.contextWindow
-  const ratio = capacity ? total / capacity : 0
+  const limit = budget?.inputLimit
+  const ratio = limit ? total / limit : 0
   const percent = ratio > 0 && ratio < 0.001 ? '<' + formatPercent.format(0.001) : formatPercent.format(ratio)
-  const usage = budget ? t('contextBudgetUsage', { percent }) : percent
+  const usage = t('contextBudgetUsage', { percent })
   const adjusted = shortened(budget)
   return (
     <Popover
       label={t('contextAnalysis')}
+      className="ha-context-popover"
       open={open}
       onOpenChange={setOpen}
       trigger={
@@ -131,12 +133,12 @@ export function ContextPreview({ state, onRetry }: { state: ContextPreviewState;
           variant="ghost"
           aria-label={t('contextAnalysis')}
           aria-description={
-            capacity ? [usage, adjusted && t('contextShortened')].filter(Boolean).join(' · ') : undefined
+            limit ? [usage, adjusted && t('contextShortened')].filter(Boolean).join(' · ') : undefined
           }
-          title={capacity ? usage : t('contextAnalysis')}
+          title={limit ? usage : t('contextAnalysis')}
         >
           <ChartNoAxesColumnIncreasing data-icon="inline-start" aria-hidden="true" />
-          <span>{capacity ? percent : t('context')}</span>
+          <span>{limit ? percent : t('context')}</span>
           {adjusted && <span className="ha-context-shortened">{t('contextShortened')}</span>}
         </Button>
       }
@@ -145,44 +147,70 @@ export function ContextPreview({ state, onRetry }: { state: ContextPreviewState;
         <h2>{t('contextAnalysis')}</h2>
         {state.status === 'ready' ? (
           <>
-            <div className="ha-context-total">
-              <span>
-                <strong>
-                  <TokenCount value={total} />
-                </strong>{' '}
-                {t('contextEstimate')}
-              </span>
-              {capacity ? <span>{usage}</span> : null}
-            </div>
-            {capacity ? (
-              <meter
-                className="ha-context-meter"
-                min={0}
-                max={capacity}
-                value={Math.min(total, capacity)}
-                aria-label={t(budget ? 'contextBudgetMeter' : 'contextUsage')}
-                aria-valuetext={usage}
-              />
-            ) : null}
-            {analysis?.contextWindow ? (
-              <p className="ha-context-note">
-                {t('contextWindow')} <TokenCount value={analysis.contextWindow} />
-              </p>
-            ) : (
-              <p className="ha-context-note">{t('contextWindowUnknown')}</p>
-            )}
-            <dl className="ha-context-breakdown">
-              {categories.map(([key, label]) => (
-                <div key={key}>
-                  <dt>{t(label)}</dt>
+            <div className="ha-context-input">
+              <dl className="ha-context-limits">
+                <div>
+                  <dt>{t('contextEstimate')}</dt>
                   <dd>
-                    <TokenCount value={state.analysis.tokens[key]} />
+                    <TokenCount value={total} />
                   </dd>
                 </div>
-              ))}
-            </dl>
-            {budget && <ContextBudgetDetails budget={budget} />}
-            <p className="ha-context-note">{t('contextDisclaimer')}</p>
+                <div>
+                  <dt>{t('contextInputLimit')}</dt>
+                  <dd>{limit ? <TokenCount value={limit} /> : t('contextLimitUnknown')}</dd>
+                </div>
+              </dl>
+              {limit ? (
+                <>
+                  <meter
+                    className="ha-context-meter"
+                    min={0}
+                    max={limit}
+                    value={Math.min(total, limit)}
+                    aria-label={t('contextBudgetMeter')}
+                    aria-valuetext={usage}
+                  />
+                  <div className="ha-context-balance">
+                    <span>{usage}</span>
+                    <span className={total > limit ? 'ha-failure' : undefined}>
+                      {t(total > limit ? 'contextOverBy' : 'contextRemaining')}{' '}
+                      <TokenCount value={Math.abs(limit - total)} />
+                    </span>
+                  </div>
+                </>
+              ) : null}
+            </div>
+            <section className="ha-context-composition">
+              <h3>{t('contextBreakdown')}</h3>
+              <dl className="ha-context-breakdown">
+                {categories.map(([key, label]) => (
+                  <div key={key}>
+                    <dt>{t(label)}</dt>
+                    <dd>
+                      <TokenCount value={state.analysis.tokens[key]} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {budget && <ContextBudgetDetails budget={budget} />}
+            </section>
+            <div className="ha-context-model">
+              {analysis?.contextWindow ? (
+                <>
+                  <dl>
+                    <div>
+                      <dt>{t('contextWindow')}</dt>
+                      <dd>
+                        <TokenCount value={analysis.contextWindow} />
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="ha-context-note">{t('contextWindowHint')}</p>
+                </>
+              ) : (
+                <p className="ha-context-note">{t('contextWindowUnknown')}</p>
+              )}
+            </div>
           </>
         ) : (
           <>

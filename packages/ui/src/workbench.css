@@ -995,12 +995,18 @@
     color: var(--accent-foreground);
   }
 
+  .ha-context-popover {
+    width: min(352px, 100vw - 24px);
+  }
+
   .ha-context-panel {
     display: grid;
-    gap: 8px;
+    gap: 12px;
+    min-width: 0;
     width: 100%;
-    padding: 14px;
+    padding: 16px;
     overflow: auto;
+    font-variant-numeric: tabular-nums;
   }
 
   .ha-context-panel h2 {
@@ -1012,24 +1018,53 @@
     justify-self: start;
   }
 
-  .ha-context-total,
-  .ha-context-breakdown > div {
+  .ha-context-panel dl {
+    margin: 0;
+  }
+
+  .ha-context-panel .ha-context-budget > ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  .ha-context-input,
+  .ha-context-composition {
+    display: grid;
+    gap: 8px;
+  }
+
+  .ha-context-limits,
+  .ha-context-balance,
+  .ha-context-breakdown > div,
+  .ha-context-model dl > div {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 8px;
-    font-variant-numeric: tabular-nums;
+    gap: 4px 12px;
   }
 
-  .ha-context-total {
+  .ha-context-limits,
+  .ha-context-balance {
+    flex-wrap: wrap;
+  }
+
+  .ha-context-limits dt,
+  .ha-context-balance,
+  .ha-context-model {
     color: var(--muted-foreground);
     font-size: 12px;
   }
 
-  .ha-context-total strong {
+  .ha-context-limits dd {
+    margin: 2px 0 0;
     color: var(--foreground);
-    font-size: 20px;
+    font-size: 17px;
     font-weight: 650;
+  }
+
+  .ha-context-limits > :last-child {
+    margin-inline-start: auto;
+    text-align: end;
   }
 
   .ha-context-meter {
@@ -1056,19 +1091,33 @@
     background: var(--lohu-primary);
   }
 
+  .ha-context-composition,
+  .ha-context-model {
+    padding-block-start: 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  .ha-context-composition h3 {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
   .ha-context-breakdown {
     display: grid;
-    gap: 6px;
-    margin: 3px 0 0;
-    padding-block-start: 9px;
-    border-top: 1px solid var(--border);
+    gap: 4px;
     color: var(--muted-foreground);
     font-size: 12px;
   }
 
-  .ha-context-breakdown dd {
+  .ha-context-breakdown dd,
+  .ha-context-model dd {
     margin: 0;
     color: var(--foreground);
+  }
+
+  .ha-context-model {
+    display: grid;
+    gap: 2px;
   }
 
   .ha-context-note {
@@ -1285,11 +1334,6 @@
     color: var(--muted-foreground);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-  }
-
-  .ha-context-panel .ha-context-budget {
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
   }
 
   .ha-context-budget strong {

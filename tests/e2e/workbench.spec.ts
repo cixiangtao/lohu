@@ -835,20 +835,24 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   await page.route('**/api/context', (route) => {
     const { prompt } = route.request().postDataJSON() as ContextPreviewRequest
     if (fail) return route.fulfill({ status: 503 })
+    const draft = prompt === '超出上限' ? 61_530 : prompt ? 7 : 0
     return route.fulfill({
       json: {
         contextWindow: prompt === '未知窗口' ? null : 1_050_000,
-        tokens: { instructions: 31, toolDefinitions: 142, history: 0, toolHistory: 0, draft: prompt ? 7 : 0 },
-        budget: {
-          inputLimit: 96_000,
-          historyLookup: 'session',
-          estimatedInput: prompt ? 180 : 173,
-          retainedTurns: 2,
-          summarizedTurns: 1,
-          omittedTurns: 3,
-          clippedToolResults: 0,
-          summary: [{ user: '保留的任务约束', answer: '已记录' }],
-        },
+        tokens: { instructions: 5_098, toolDefinitions: 10_797, history: 2_397, toolHistory: 20_178, draft },
+        budget:
+          prompt === '未提供上限'
+            ? undefined
+            : {
+                inputLimit: 96_000,
+                historyLookup: 'session',
+                estimatedInput: 38_470 + draft,
+                retainedTurns: 2,
+                summarizedTurns: prompt ? 1 : 0,
+                omittedTurns: prompt ? 3 : 0,
+                clippedToolResults: 0,
+                summary: prompt ? [{ user: '保留的任务约束', answer: '已记录' }] : undefined,
+              },
       },
     })
   })
@@ -856,10 +860,20 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   const trigger = page.getByRole('button', { name: '上下文分析' })
   const dialog = page.getByRole('dialog', { name: '上下文分析' })
   await trigger.click()
-  await expect(dialog.getByRole('meter')).toHaveAttribute('value', '173')
+  await expect(dialog.getByRole('meter')).toHaveAttribute('value', '38470')
   await expect(dialog.getByRole('meter')).toHaveAttribute('max', '96000')
-  await expect(dialog.getByRole('meter')).toHaveAttribute('aria-valuetext', '占输入预算 0.2%')
-  await expect(trigger.getByText('已裁剪')).toBeVisible()
+  await expect(dialog.getByRole('meter')).toHaveAttribute('aria-valuetext', '占输入上限 40.1%')
+  const metric = (label: string) =>
+    dialog
+      .locator('dl > div')
+      .filter({ has: page.getByText(label, { exact: true }) })
+      .locator('dd')
+  await expect(metric('下次请求预计输入').getByText('38.47K Token')).toBeVisible()
+  await expect(metric('Lohu 单次输入上限').getByText('96K Token')).toBeVisible()
+  await expect(metric('模型上下文窗口').getByText('1.05M Token')).toBeVisible()
+  await expect(
+    dialog.getByText('剩余', { exact: false }).filter({ has: page.getByTitle('57,530 Token') }),
+  ).toBeVisible()
   await expect(dialog).toBeInViewport({ ratio: 1 })
   await page.keyboard.press('Escape')
   fail = true
@@ -868,7 +882,8 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   await expect(dialog.getByRole('status')).toHaveText('暂时无法分析上下文。')
   fail = false
   await dialog.getByRole('button', { name: '重新分析' }).click()
-  await expect(dialog.getByRole('meter')).toHaveAttribute('value', '180')
+  await expect(dialog.getByRole('meter')).toHaveAttribute('value', '38477')
+  await expect(trigger.getByText('已裁剪')).toBeVisible()
   await expect(dialog.locator('dl > div').filter({ hasText: '当前草稿' }).locator('dd')).toHaveText('7 Token')
   await expect(dialog.getByTitle('96,000 Token').getByText('96K Token', { exact: true })).toBeVisible()
   await expect(dialog.getByTitle('1,050,000 Token').getByText('1.05M Token', { exact: true })).toBeVisible()
@@ -881,6 +896,17 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   await trigger.click()
   await expect(dialog.getByText('当前模型的上下文窗口未知')).toBeVisible()
   await expect(dialog.getByRole('meter')).toHaveAttribute('max', '96000')
+  await page.keyboard.press('Escape')
+  await page.getByRole('textbox', { name: '任务内容' }).fill('超出上限')
+  await trigger.click()
+  await expect(dialog.getByText('超出上限').filter({ has: page.getByTitle('4,000 Token') })).toBeVisible()
+  await expect(dialog.getByRole('meter')).toHaveAttribute('aria-valuetext', '占输入上限 104.2%')
+  await page.keyboard.press('Escape')
+  await page.getByRole('textbox', { name: '任务内容' }).fill('未提供上限')
+  await trigger.click()
+  await expect(metric('Lohu 单次输入上限')).toHaveText('未提供')
+  await expect(metric('模型上下文窗口').getByText('1.05M Token')).toBeVisible()
+  await expect(dialog.getByRole('meter')).toHaveCount(0)
 })
 
 test.concurrent('设置中的 MCP 连接实时限制运行模式，并测试和显示工具列表', async ({
