@@ -1,9 +1,11 @@
 import { LocalizedError, messageText } from '@lohu/protocol'
 import type { Context } from 'cordis'
-import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { Script } from 'node:vm'
+import { openWorkspaceFile } from './workspace-files.ts'
+import { readdir, readFile, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { basename, resolve, relative, isAbsolute, join, posix, sep } from 'node:path'
 import type { ToolService, ToolDescription } from '../contracts.ts'
-import { decodeWorkspaceText, WorkspaceTextError, writableTextBytes } from './text-files.ts'
+import { decodeWorkspaceText, WorkspaceTextError } from './text-files.ts'
 import { grantedFileLocation } from '../work-permissions.ts'
 
 const pathProperty = { type: 'string', description: '工作区内的相对路径，根目录为 .' }
@@ -21,7 +23,6 @@ const rangeSourceLimit = 2 * 1024 * 1024
 const rangeLineLimit = 200
 const scanLimit = 2000
 const searchByteBudget = scanLimit * textLimit
-const scanLimitNotice = '已达到扫描上限。'
 const catalog: ToolDescription[] = [
   {
     name: 'list_files',
@@ -37,6 +38,7 @@ const catalog: ToolDescription[] = [
       ...parameters,
       properties: {
         path: pathProperty,
+        cursor: { type: 'string', description: 'Continue listing from the cursor in the previous response.' },
         pattern: {
           type: 'string',
           description: '支持 *、? 和 **。例如 *.svg 匹配所有层级的文件名，src/**/*.ts 匹配指定路径。',
@@ -69,14 +71,29 @@ const catalog: ToolDescription[] = [
     descriptionMessage: { code: 'TOOL_SEARCH_TEXT' },
     parameters: {
       ...parameters,
-      properties: { path: pathProperty, query: { type: 'string' } },
+      properties: {
+        path: pathProperty,
+        query: { type: 'string' },
+        regex: {
+          type: 'boolean',
+          description: 'Treat query as a regular expression. Default: literal, case insensitive.',
+        },
+        glob: {
+          type: 'string',
+          description: 'Filter filenames or relative paths, e.g. *.ts or src/**/*.md.',
+        },
+        cursor: {
+          type: 'string',
+          description: 'Continue the same search using the cursor returned by the previous page.',
+        },
+      },
       required: ['path', 'query'],
     },
   },
 ]
 
 /** Walks visible files without following links. A null item signals the scan budget was exhausted. */
-async function* workspaceFiles(directory: string, signal?: AbortSignal) {
+async function* workspaceFiles(directory: string, signal?: AbortSignal, skip = 0) {
   const dirs = [directory]
   let visited = 0
   while (dirs.length) {
@@ -86,69 +103,160 @@ async function* workspaceFiles(directory: string, signal?: AbortSignal) {
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       signal?.throwIfAborted()
       if (!visibleWorkspaceEntry(entry.name) || entry.isSymbolicLink()) continue
-      if (++visited > scanLimit) {
+      if (++visited > skip + scanLimit) {
         yield null
         return
       }
       const path = join(here, entry.name)
       if (entry.isDirectory()) dirs.push(path)
-      else if (entry.isFile()) yield path
+      else if (entry.isFile() && visited > skip) yield { path, index: visited - 1 }
     }
   }
 }
 
-async function search(root: string, directory: string, query: string, signal?: AbortSignal) {
-  const hits: string[] = []
-  const term = query.toLowerCase()
-  let searchedBytes = 0
-  for await (const path of workspaceFiles(directory, signal)) {
-    if (!path) return [...hits, scanLimitNotice].join('\n')
-    const { size } = await stat(path)
-    if (size > writableTextBytes) continue
-    if (searchedBytes + size > searchByteBudget)
-      return [...hits, '已达到搜索内容上限，请缩小目录范围。'].join('\n')
-    const bytes = await readFile(path, { signal })
-    searchedBytes += bytes.length
-    if (bytes.length > writableTextBytes) continue
-    let content: string
-    try {
-      content = decodeWorkspaceText(bytes)
-    } catch (error) {
-      if (error instanceof WorkspaceTextError) continue
-      throw error
+// End each window at a line boundary so cursors preserve UTF-8 and CRLF byte offsets.
+async function searchWindow(file: FileHandle, size: number, start: number, signal?: AbortSignal) {
+  const chunks: Buffer[] = []
+  let offset = start
+  while (offset < size) {
+    signal?.throwIfAborted()
+    const data = Buffer.allocUnsafe(Math.min(64 * 1024, size - offset))
+    const { bytesRead } = await file.read(data, 0, data.length, offset)
+    if (!bytesRead) break
+    const chunk = data.subarray(0, bytesRead)
+    offset += bytesRead
+    const newline = chunk.lastIndexOf(10)
+    if (newline >= 0 && offset < size) {
+      chunks.push(chunk.subarray(0, newline + 1))
+      break
     }
-    for (const [index, line] of content.split(/\r?\n/).entries()) {
-      const match = line.toLowerCase().indexOf(term)
-      if (match >= 0) {
-        const start = match < 200 ? 0 : match - 80
-        hits.push(
-          `${relative(root, path)}:${index + 1} ${start > 0 ? '…' : ''}${line.slice(start, start + 240)}`,
-        )
+    chunks.push(chunk)
+    if (offset - start > searchByteBudget) throw new LocalizedError({ code: 'TOOL_LINE_TOO_LARGE' })
+  }
+  return Buffer.concat(chunks)
+}
+
+const regexSearch = new Script('scan()')
+async function search(
+  root: string,
+  directory: string,
+  query: string,
+  options: { regex: unknown; glob: unknown; cursor: unknown },
+  signal?: AbortSignal,
+) {
+  if (typeof options.regex !== 'boolean') throw new LocalizedError({ code: 'SEARCH_OPTIONS_INVALID' })
+  let regex: RegExp | undefined
+  if (options.regex) {
+    try {
+      regex = new RegExp(query, 'iu')
+    } catch {
+      throw new LocalizedError({ code: 'SEARCH_REGEX_INVALID' })
+    }
+  }
+  const glob = options.glob === undefined ? undefined : checkedGlob(options.glob)
+  const cursor = options.cursor ?? '0:0:1'
+  if (typeof cursor !== 'string' || !/^\d{1,12}:\d{1,15}:[1-9]\d{0,12}$/.test(cursor))
+    throw new LocalizedError({ code: 'SEARCH_OPTIONS_INVALID' })
+  const [entryIndex, byteOffset, firstLine] = cursor.split(':').map(Number)
+  const term = query.toLowerCase()
+  const hits: string[] = []
+  let scanned = 0
+  const page = (entry: number, offset = 0, line = 1) =>
+    [...hits, `（本页已截断，继续搜索请传 cursor="${entry}:${offset}:${line}"。）`].join('\n')
+  for await (const entry of workspaceFiles(directory, signal, entryIndex)) {
+    if (!entry) return page(entryIndex + scanLimit)
+    const { index, path } = entry
+    if (glob && !matchesGlob(directory, path, glob)) continue
+    const name = relative(root, path).split(sep).join('/')
+    const { handle, size } = await openWorkspaceFile({ directory: root, extraRoots: [] }, name)
+    let offset = index === entryIndex ? byteOffset : 0
+    let lineNumber = index === entryIndex ? firstLine : 1
+    try {
+      while (offset < size) {
+        if (scanned >= searchByteBudget) return page(index, offset, lineNumber)
+        const bytes = await searchWindow(handle, size, offset, signal)
+        if (!bytes.length) break
+        const lines = decodeWorkspaceText(bytes).split('\n')
+        if (lines.at(-1) === '') lines.pop()
+        scanned += bytes.length
+        const scan = () => {
+          for (const raw of lines) {
+            const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw
+            const at = regex ? (regex.exec(line)?.index ?? -1) : line.toLowerCase().indexOf(term)
+            if (at >= 0) {
+              const start = at < 200 ? 0 : at - 80
+              hits.push(`${name}:${lineNumber} ${start ? '…' : ''}${line.slice(start, start + 240)}`)
+            }
+            offset += Buffer.byteLength(raw) + 1
+            lineNumber++
+            if (hits.length === 40) break
+          }
+        }
+        if (regex) {
+          try {
+            regexSearch.runInNewContext({ scan }, { timeout: 250 })
+          } catch (error) {
+            if (
+              error &&
+              typeof error === 'object' &&
+              'code' in error &&
+              error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT'
+            )
+              throw new LocalizedError({ code: 'SEARCH_REGEX_TIMEOUT' })
+            throw error
+          }
+        } else scan()
+        if (hits.length === 40) return offset < size ? page(index, offset, lineNumber) : page(index + 1)
       }
-      if (hits.length === 40) return [...hits, '已达到 40 条匹配上限。'].join('\n')
+    } catch (error) {
+      if (!(error instanceof WorkspaceTextError)) throw error
+    } finally {
+      await handle.close()
     }
   }
   return hits.join('\n') || '未找到匹配文本。'
 }
 
-async function findFiles(root: string, directory: string, pattern: unknown, signal?: AbortSignal) {
+function checkedGlob(pattern: unknown) {
   const glob = typeof pattern === 'string' ? pattern.trim().replace(/^\.\//, '') : ''
   if (
     glob.length > 200 ||
-    /[\\:[\]{}()!]/.test(glob) ||
+    /[\\:[\]()!]/.test(glob) ||
+    /[{}]/.test(glob.replace(/\{[\w.-]+(?:,[\w.-]+){1,15}\}/u, '')) ||
     (glob.match(/[*?]/g)?.length ?? 0) > 16 ||
     !glob.split('/').every((part) => part && visibleWorkspaceEntry(part))
   )
     throw new LocalizedError({ code: 'TOOL_PATTERN_REQUIRED' })
 
+  return glob
+}
+
+function matchesGlob(directory: string, path: string, glob: string) {
+  return posix.matchesGlob(
+    glob.includes('/') ? relative(directory, path).split(sep).join('/') : basename(path),
+    glob,
+  )
+}
+
+async function findFiles(
+  root: string,
+  directory: string,
+  pattern: unknown,
+  cursor: unknown,
+  signal?: AbortSignal,
+) {
+  const glob = checkedGlob(pattern)
+  const start = cursor ?? '0'
+  if (typeof start !== 'string' || !/^\d{1,12}$/.test(start))
+    throw new LocalizedError({ code: 'SEARCH_OPTIONS_INVALID' })
   const matches: string[] = []
-  const matchPath = glob.includes('/')
-  for await (const path of workspaceFiles(directory, signal)) {
-    if (!path) return [...matches, scanLimitNotice].join('\n')
-    const candidate = matchPath ? relative(directory, path).split(sep).join('/') : basename(path)
-    if (!posix.matchesGlob(candidate, glob)) continue
+  const page = (next: number) => [...matches, `（本页已截断，继续查找请传 cursor="${next}"。）`].join('\n')
+  for await (const entry of workspaceFiles(directory, signal, Number(start))) {
+    if (!entry) return page(Number(start) + scanLimit)
+    const { path } = entry
+    if (!matchesGlob(directory, path, glob)) continue
     matches.push(relative(root, path).split(sep).join('/'))
-    if (matches.length === 100) return [...matches, '已达到 100 个匹配上限。'].join('\n')
+    if (matches.length === 100) return page(entry.index + 1)
   }
   return matches.join('\n') || '未找到匹配文件。'
 }
@@ -236,11 +344,27 @@ export function createWorkspaceTools(workspace: string, extraRoots?: () => reado
       }
       if (!info.isDirectory()) throw new LocalizedError({ code: 'TOOL_NOT_A_DIRECTORY' })
       if (call.name === 'find_files')
-        return findFiles(root, path, 'pattern' in args ? args.pattern : undefined, signal)
+        return findFiles(
+          root,
+          path,
+          'pattern' in args ? args.pattern : undefined,
+          'cursor' in args ? args.cursor : undefined,
+          signal,
+        )
       if (call.name === 'search_text') {
         if (!('query' in args) || typeof args.query !== 'string' || !args.query.trim())
           throw new LocalizedError({ code: 'TOOL_SEARCH_TERM_REQUIRED' })
-        return search(root, path, args.query.trim(), signal)
+        return search(
+          root,
+          path,
+          args.query.trim(),
+          {
+            regex: 'regex' in args ? args.regex : false,
+            glob: 'glob' in args ? args.glob : undefined,
+            cursor: 'cursor' in args ? args.cursor : undefined,
+          },
+          signal,
+        )
       }
       const files = await readdir(path, { withFileTypes: true })
       return (
