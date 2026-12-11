@@ -1822,20 +1822,35 @@ test('附件、会话引用和定时任务管理可从工作台直接操作', as
   const cards = page.locator('.ha-composer').getByRole('list', { name: '附件' })
   await expect(cards.getByText('project material')).toBeVisible()
   await expect(composer).toHaveValue('')
-  await composer.evaluate((element) => {
+  const imageName = 'ig_' + '0640345efac0e4c8'.repeat(4) + '.png'
+  const viewImage = '查看图片 ' + imageName
+  await composer.evaluate((element, name) => {
     const clipboardData = new DataTransfer()
     const png = Uint8Array.from(
-      atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBz8AAAAASUVORK5CYII='),
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAADAAAABgCAAAAAB+566sAAAAKElEQVR4nO3LoQEAAAwCIP+/wlONy+vQSZ8iCIIgCIIgCIIgCIIgCGchHkCm8yxppwAAAABJRU5ErkJggg==',
+      ),
       (ch) => ch.charCodeAt(0),
     )
-    clipboardData.items.add(new File([png], 'pasted.png', { type: 'image/png' }))
+    clipboardData.items.add(new File([png], name, { type: 'image/png' }))
     element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }))
-  })
-  await cards.getByRole('button', { name: '查看图片 pasted.png' }).click()
-  const fullImage = page.getByRole('dialog', { name: 'pasted.png' }).getByRole('img', { name: 'pasted.png' })
+  }, imageName)
+  const thumbnail = cards.getByRole('button', { name: viewImage })
+  const picture = thumbnail.locator('img')
+  await picture.evaluate((img: HTMLImageElement) => img.decode())
+  expect(await picture.boundingBox()).toEqual(await thumbnail.boundingBox())
+  await expect(picture).toHaveCSS('object-fit', 'contain')
+
+  const desktop = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 844 })
+  await thumbnail.click()
+  const imageDialog = page.getByRole('dialog', { name: imageName })
+  const fullImage = imageDialog.getByRole('img', { name: imageName })
   await expect(fullImage).toBeVisible()
-  expect(await fullImage.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
+  expect(await fullImage.evaluate((img: HTMLImageElement) => img.naturalHeight)).toBe(96)
+  expect(await imageDialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
   await page.keyboard.press('Escape')
+  await page.setViewportSize(desktop)
   await composer.evaluate((element) => {
     const dataTransfer = new DataTransfer()
     dataTransfer.items.add(new File(['dropped notes'], 'dropped.txt', { type: 'text/plain' }))
@@ -1878,7 +1893,7 @@ test('附件、会话引用和定时任务管理可从工作台直接操作', as
   const sent = page.locator('.ha-question').getByRole('list', { name: '附件' })
   await expect(sent.getByText('project material')).toBeVisible()
   await page.reload()
-  await expect(sent.getByRole('button', { name: '查看图片 pasted.png' })).toBeVisible()
+  await expect(sent.getByRole('button', { name: viewImage })).toBeVisible()
   await expect(page.locator('.ha-bar-title')).not.toContainText('(attachment ')
   await page.getByRole('button', { name: '重新编辑提问' }).click()
   await expect(cards.getByText('project material')).toBeVisible()

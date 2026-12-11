@@ -152,7 +152,7 @@ it('keeps source attachments visible when a prepared Work brief omits their hand
     events: [{ kind: 'brief', text: '整理本周记录' }],
   }
   const view = render(<WorkTask runs={[run]} />)
-  expect(within(screen.getByRole('list', { name: '附件' })).getByText(name)).toBeTruthy()
+  expect(within(screen.getByRole('list', { name: '附件' })).getByTitle(name).textContent).toBe(name)
   view.rerender(<WorkTask runs={[{ ...run, events: [{ kind: 'brief', text: prompt }] }]} />)
   expect(within(screen.getByRole('list', { name: '附件' })).getAllByRole('listitem')).toHaveLength(1)
   expect(screen.queryByText(/\(attachment /)).toBeNull()

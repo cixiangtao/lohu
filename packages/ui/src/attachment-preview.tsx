@@ -73,6 +73,7 @@ function AttachmentCard({
   const { t } = useLocale()
   const load = useContext(AttachmentPreviewContext)
   const [preview, setPreview] = useState<Preview>()
+  const filename = preview?.kind === 'session' ? null : /^(.+)(\.[a-z\d]{1,10})$/i.exec(name)
   useEffect(() => {
     if (!load) return
     const controller = new AbortController()
@@ -106,7 +107,8 @@ function AttachmentCard({
       )}
       <span className="ha-attachment-copy">
         <span className="ha-attachment-name" title={name}>
-          {name}
+          <span>{filename?.[1] ?? name}</span>
+          {filename?.[2]}
         </span>
         {(preview?.kind === 'text' || preview?.kind === 'session') && preview.excerpt && (
           <span className="ha-attachment-excerpt">{preview.excerpt}</span>
