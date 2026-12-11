@@ -463,6 +463,8 @@
   }
 
   .ha-content {
+    /* Keep absolutely positioned copy feedback inside the scrolling transcript. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: auto;

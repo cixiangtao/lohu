@@ -693,6 +693,32 @@ test('复制提问和回答的原始 Markdown', async ({ page }) => {
   await expect.poll(clipboard).toBe('在示例目录执行 `node index.mjs`，程序会打印今日笔记。无需安装依赖。')
 })
 
+test.concurrent('长会话只滚动消息列表，输入框保持在视口内', async ({ page }) => {
+  await page.goto('/')
+  const composer = page.getByRole('textbox', { name: '任务内容' })
+  const prompt = Array.from({ length: 60 }, (_, index) => `第 ${index + 1} 行笔记`).join('\n')
+  await composer.fill(prompt)
+  await page.getByRole('button', { name: '发送任务' }).click()
+  await expect(page.getByRole('button', { name: '复制回答' })).toBeVisible()
+
+  const messages = page.locator('.ha-content')
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport)
+    await messages.evaluate((el) => el.scrollTo(0, 0))
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBe(viewport.height)
+    await expect(composer).toBeInViewport({ ratio: 1 })
+    const scrollTop = await messages.evaluate((el) => {
+      el.scrollTop = el.scrollHeight
+      return el.scrollTop
+    })
+    expect(scrollTop).toBeGreaterThan(0)
+    await expect(composer).toBeInViewport({ ratio: 1 })
+  }
+})
+
 test.concurrent('运行、回看、切换会话及刷新', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg')
