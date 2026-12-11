@@ -32,6 +32,7 @@ export type ToolApprovalTarget =
   | { kind: 'file'; path: string; operation: 'create' | 'edit' }
   | { kind: 'mcp'; server: string; tool: string }
   | { kind: 'computer'; tool: string }
+  | { kind: 'command'; command: string; directory: string }
 
 /** The local policy for built-in desktop tools in Work. */
 export type ComputerAccess = 'ask' | 'full'

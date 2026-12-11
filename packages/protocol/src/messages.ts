@@ -357,6 +357,13 @@ const messages = {
     '读取 SVG、源码、配置等 UTF-8 文本。整文件读取上限为 32 KiB，按行读取支持最大 2 MiB 的文件。',
     'Read UTF-8 text such as SVG, source files, or configuration. Read up to 32 KiB at once or request lines from files up to 2 MiB.',
   ],
+  TOOL_RUN_COMMAND: [
+    '在 Work 目录运行命令并返回退出状态和输出。可在后台运行。',
+    'Run a command in the Work directory and return the exit status and output. Set background for a long job.',
+  ],
+  TOOL_LIST_JOBS: ['列出本任务的命令作业。', 'List command jobs in this Work task.'],
+  TOOL_JOB_OUTPUT: ['读取作业状态和最近输出。', 'Read job status and recent output.'],
+  TOOL_STOP_JOB: ['停止本任务的后台作业。', 'Stop a background job in this task.'],
   TOOL_WEB_SEARCH: [
     '搜索最新公开资料，返回摘要和来源。请用 web_fetch 核对原文，并在回答中用 Markdown 链接引用来源。',
     'Search current public information. Verify sources with web_fetch and cite their URLs as Markdown links.',

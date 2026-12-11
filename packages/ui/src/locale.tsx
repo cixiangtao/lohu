@@ -12,6 +12,7 @@ const copy = {
   approvalHeading: ['需要确认', 'Approval required'],
   approvalCreateFile: ['新建文件', 'Create file'],
   approvalEditFile: ['修改文件', 'Edit file'],
+  approvalCommand: ['以本机账号执行命令', 'Run command as local user'],
   approvalCallMcp: ['调用 MCP 工具', 'Call MCP tool'],
   approvalComputerUse: ['使用本机桌面', 'Use the local desktop'],
   approvalAllowOnce: ['允许一次', 'Allow once'],

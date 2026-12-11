@@ -73,6 +73,7 @@ export interface ToolScope {
   directory: string
   /** Isolates tools with transient state when a new run starts. */
   runId?: string
+  sessionId?: string
   workspaceId?: string
   workspaceParentId?: string
 }

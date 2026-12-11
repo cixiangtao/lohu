@@ -119,6 +119,10 @@ MCP 规范定义传输和消息协议，本机连接的配置路径和字段由�
 
 选择模型后，可以直接要求它通过某个 MCP 服务处理任务。「可用工具」显示 `mcp_search_tools` 和 `mcp_call_tool`。Lohu 按服务搜索工具定义，再转发实际调用。客户端在首次搜索或调用时连接，后续复用，Lohu 退出时关闭连接。工具结果支持文本和结构化 JSON。使用 OpenAI Responses 模型时，本轮工具返回的图片也可以交给模型。HTTP 鉴权可配置请求头。
 
+### 在 Work 中运行验证命令
+
+Work 可通过 `run_command` 在任务目录运行测试和脚本。确认卡展示完整命令和起始目录，允许一次后以启动 Lohu 的本机账号运行。命令可访问该账号有权访问的文件。工具返回退出码与最近 32,000 个字符的输出。长任务可选择后台执行，同一 Work 任务内用 `list_jobs`、`job_output` 和 `stop_job` 查看或停止。单个作业最多运行 30 分钟，关闭服务会结束作业。
+
 ### 在 Work 中使用本机桌面
 
 Lohu 的依赖包含 Cua Driver SDK。安装依赖并启动 Lohu 后，打开 Work 的「可用工具」，可看到 `computer_list_apps`、`computer_get_window_state` 等桌面工具。它们操作的是 **Lohu 服务所在电脑的桌面**。 [Cua Driver 平台支持](https://cua.ai/docs/cua-driver/concepts/platform-support)

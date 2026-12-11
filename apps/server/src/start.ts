@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createRuntime, type ToolScope } from '@lohu/core'
+import { createCommandTools } from './command-tools.ts'
 import { webTools } from './web-tools.ts'
 import { openAIPlugin, searchWeb } from '@lohu/plugin-openai'
 import { skillsPlugin } from '@lohu/plugin-skills'
@@ -69,6 +70,8 @@ export async function startLohuServer(options: ServerOptions) {
         provide: ['toolProvider'],
         async apply(ctx) {
           ctx.effect(() => mcp.controller.close)
+          const commands = createCommandTools()
+          ctx.effect(() => () => commands.close())
           const computer = await openComputerUse().catch((error: unknown) => {
             console.warn('Lohu Computer Use:', error instanceof Error ? error.message : 'SDK unavailable')
           })
@@ -77,6 +80,7 @@ export async function startLohuServer(options: ServerOptions) {
             forScope: (scope: ToolScope) => [
               ...(computer?.provider.forScope(scope) ?? []),
               ...mcp.controller.provider.forScope(scope),
+              ...commands.forScope(scope),
               web,
             ],
           })
