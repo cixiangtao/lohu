@@ -9,6 +9,7 @@ import {
   FileText,
   FolderOpen,
   Pencil,
+  Paperclip,
   Route,
   Search,
   Square,
@@ -78,6 +79,9 @@ export function Composer({
   inputRef,
   onCancelEdit,
   editRemovesFollowing,
+  onFiles,
+  references,
+  attaching,
 }: {
   value: string
   onChange: (text: string) => void
@@ -94,9 +98,13 @@ export function Composer({
   inputRef?: import('react').Ref<HTMLTextAreaElement>
   onCancelEdit?: () => void
   editRemovesFollowing?: boolean
+  onFiles?: (files: File[]) => void
+  references?: ReactNode
+  attaching?: boolean
 }) {
   const { locale, t } = useLocale()
   const editHelp = useId()
+  const fileInput = useRef<HTMLInputElement>(null)
   const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : 'sendTask')
   const mode = model || (profile ? profileText(profile, locale) : undefined)
   const send = () => {
@@ -125,6 +133,21 @@ export function Composer({
           </InputGroupAddon>
         )}
         <InputGroupTextarea
+          onDragOver={(e) => {
+            if (onFiles && e.dataTransfer.types.includes('Files')) e.preventDefault()
+          }}
+          onDrop={(e) => {
+            if (onFiles && e.dataTransfer.files.length) {
+              e.preventDefault()
+              if (!disabled) onFiles(Array.from(e.dataTransfer.files))
+            }
+          }}
+          onPaste={(e) => {
+            if (onFiles && e.clipboardData.files.length) {
+              e.preventDefault()
+              if (!disabled) onFiles(Array.from(e.clipboardData.files))
+            }
+          }}
           ref={inputRef}
           aria-label={t('taskContent')}
           aria-describedby={onCancelEdit ? editHelp : undefined}
@@ -148,6 +171,34 @@ export function Composer({
               </span>
             ))}
           <div className="ha-composer-actions">
+            {onFiles && (
+              <>
+                <input
+                  type="file"
+                  multiple
+                  hidden
+                  ref={fileInput}
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? [])
+                    e.target.value = ''
+                    if (files.length) onFiles(files)
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  title={t('attachFiles')}
+                  aria-label={t('attachFiles')}
+                  disabled={disabled}
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <Paperclip aria-hidden="true" />
+                </Button>
+              </>
+            )}
+            {attaching && <output>{t('uploading')}</output>}
+            {references}
             {contextControl}
             {running ? (
               <Button

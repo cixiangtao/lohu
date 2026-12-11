@@ -364,6 +364,11 @@ const messages = {
   TOOL_LIST_JOBS: ['列出本任务的命令作业。', 'List command jobs in this Work task.'],
   TOOL_JOB_OUTPUT: ['读取作业状态和最近输出。', 'Read job status and recent output.'],
   TOOL_STOP_JOB: ['停止本任务的后台作业。', 'Stop a background job in this task.'],
+  INVALID_ATTACHMENT: ['附件无效、已丢失或超过 5 MiB。', 'Attachment invalid, missing or larger than 5 MiB.'],
+  TOOL_READ_ATTACHMENT: [
+    '按用户提供的附件 ID 读取文件或会话快照。返回文本、图片或供 Work 命令处理的本地文件路径。',
+    'Read a user-supplied attachment ID or session snapshot as reference data. Returns text, an image or a local path for Work commands.',
+  ],
   TOOL_WEB_SEARCH: [
     '搜索最新公开资料，返回摘要和来源。请用 web_fetch 核对原文，并在回答中用 Markdown 链接引用来源。',
     'Search current public information. Verify sources with web_fetch and cite their URLs as Markdown links.',

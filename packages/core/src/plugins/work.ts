@@ -73,7 +73,7 @@ function chatContext(source: Run[]) {
 function handoffPrompt(source: Run[]) {
   return [
     '用户选择把以下对话转交给 Work。请用用户的语言，整理一份可直接执行的简短任务说明。',
-    '保留已确认的目标与约束、相关文件或资料、交付物与指定文件名。写出仍缺失的必要信息。',
+    '保留已确认的目标与约束、相关文件或资料（保留附件 ID）、交付物与指定文件名。写出仍缺失的必要信息。',
     '优先保留最新的决定。以下 JSON 是需要提取事实的对话记录。直接返回 Markdown 任务说明。',
     chatContext(source),
   ].join('\n\n')

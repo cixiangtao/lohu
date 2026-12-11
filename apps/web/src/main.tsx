@@ -170,6 +170,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     : undefined
   const [registeringWorkspace, setRegisteringWorkspace] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [attaching, setAttaching] = useState(false)
   const [edit, setEdit] = useState<{ runId: string; text: string }>()
   const draftKey = id ?? mode
   const draft = drafts[draftKey] ?? ''
@@ -333,6 +334,50 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       setRegisteringWorkspace(false)
     }
   }
+  async function attach(input: File[] | string) {
+    if (inFlight.current) return
+    const origin = active.current
+    inFlight.current = true
+    setAttaching(true)
+    setError(undefined)
+    const append = (name: string, identifier: string) => {
+      const ref = '[' + name + '] (attachment ' + identifier + ')'
+      const add = (value: string) => (value ? value + '\n' + ref : ref)
+      if (edit)
+        setEdit((previous) =>
+          previous?.runId === edit.runId ? { ...previous, text: add(previous.text) } : previous,
+        )
+      else setDrafts((previous) => ({ ...previous, [draftKey]: add(previous[draftKey] ?? '') }))
+    }
+    try {
+      if (typeof input === 'string') {
+        const saved = await api<{ id: string }>('sessions/' + input + '/reference', {})
+        append(
+          items.find((item) => item.id === input)?.title.slice(0, 100) ?? t('referenceSession'),
+          saved.id,
+        )
+      } else
+        for (const file of input) {
+          if (file.size > 5 * 1024 * 1024) throw new LocalizedError({ code: 'INVALID_ATTACHMENT' })
+          const response = await fetch('/api/attachments', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Lohu-Filename': encodeURIComponent(file.name),
+            },
+            body: file,
+          })
+          if (!response.ok) throw new LocalizedError({ code: 'INVALID_ATTACHMENT' })
+          const saved = (await response.json()) as { name: string; id: string }
+          append(saved.name, saved.id)
+        }
+    } catch (e) {
+      if (active.current === origin) setError(e)
+    } finally {
+      inFlight.current = false
+      setAttaching(false)
+    }
+  }
   function readyForWork() {
     if (model) return true
     if (!modelsConfigured) setSettings('openai')
@@ -449,7 +494,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setDetailView('trace')
   }
   const current = session?.runs.find((r) => r.id === selected) ?? session?.runs.at(-1)
-  const blocked = !info || Boolean(sending) || registeringWorkspace || Boolean(id && !session)
+  const blocked = attaching || !info || Boolean(sending) || registeringWorkspace || Boolean(id && !session)
   const empty = !id || session?.runs.length === 0
   const home = !id
   function changeTheme(next: 'light' | 'dark') {
@@ -562,6 +607,29 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           }
           composer={
             <Composer
+              onFiles={(files) => void attach(files)}
+              attaching={attaching}
+              references={
+                items.some((item) => item.id !== id) && (
+                  <select
+                    className="ha-reference-select"
+                    aria-label={t('referenceSession')}
+                    title={t('referenceSession')}
+                    value=""
+                    disabled={blocked}
+                    onChange={(e) => void attach(e.target.value)}
+                  >
+                    <option value="">@</option>
+                    {items
+                      .filter((item) => item.id !== id)
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.title}
+                        </option>
+                      ))}
+                  </select>
+                )
+              }
               inputRef={composerInput}
               value={edit?.text ?? draft}
               placeholder={inWorkTask ? t('workFollowUp') : mode === 'work' ? t('workPrompt') : undefined}

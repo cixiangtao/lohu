@@ -2252,3 +2252,11 @@
     }
   }
 }
+
+.ha-reference-select {
+  width: 2.5rem;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}

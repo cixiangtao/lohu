@@ -21,6 +21,7 @@ import {
   type RunRequest,
   type WorkRequest,
 } from '@lohu/protocol'
+import { maxAttachmentBytes, type AttachmentStore } from './attachments.ts'
 import { follow } from './stream.ts'
 import { ModelUnavailable, SessionBusy, WorkspaceError } from '@lohu/core'
 import { ModelSettingsError, type ModelSettingsStore } from './model-settings.ts'
@@ -170,7 +171,12 @@ export function webServer(
   assets: string,
   settings?: ModelSettingsStore,
   chooseDirectory = pickWorkspaceDirectory,
-  extensions: { mcp?: McpSettings; skills?: SkillSettings; plugins?: PluginSettings } = {},
+  extensions: {
+    mcp?: McpSettings
+    skills?: SkillSettings
+    plugins?: PluginSettings
+    attachments?: AttachmentStore
+  } = {},
 ) {
   let pickingWorkspace = false
   const config = (locale: Locale): RuntimeInfo => ({
@@ -266,6 +272,27 @@ export function webServer(
         if (!Number.isSafeInteger(after) || after < 0 || after > session.cursor)
           return fail(400, 'INVALID_EVENT_CURSOR')
         return follow(runtime, feed[1], after, res, locale)
+      }
+      if (method === 'POST' && path === '/api/attachments' && extensions.attachments) {
+        if (
+          req.headers['content-type'] !== 'application/octet-stream' ||
+          typeof req.headers['x-lohu-filename'] !== 'string'
+        )
+          return fail(400, 'INVALID_ATTACHMENT')
+        let filename: string
+        try {
+          filename = decodeURIComponent(req.headers['x-lohu-filename'])
+        } catch {
+          return fail(400, 'INVALID_ATTACHMENT')
+        }
+        const chunks: Buffer[] = []
+        let size = 0
+        for await (const chunk of req) {
+          size += chunk.length
+          if (size > maxAttachmentBytes) return fail(413, 'INVALID_ATTACHMENT')
+          chunks.push(chunk)
+        }
+        return send(res, 201, await extensions.attachments.save(filename, Buffer.concat(chunks)))
       }
       if (method === 'POST' && req.headers['content-type']?.split(';')[0] !== 'application/json')
         return fail(415, 'JSON_REQUIRED')
@@ -380,6 +407,12 @@ export function webServer(
           res.off('close', abort)
         }
         return
+      }
+      const reference = /^\/api\/sessions\/([a-f0-9-]{36})\/reference$/.exec(path)
+      if (method === 'POST' && reference && extensions.attachments) {
+        const session = runtime.sessions.get(reference[1])
+        if (!session) return fail(404, 'SESSION_NOT_FOUND')
+        return send(res, 201, await extensions.attachments.reference(session))
       }
       if (method === 'POST' && path === '/api/sessions') {
         const value = await readJson(req, true).catch(() => undefined)

@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createRuntime, type ToolScope } from '@lohu/core'
 import { createCommandTools } from './command-tools.ts'
+import { attachmentStore } from './attachments.ts'
 import { webTools } from './web-tools.ts'
 import { openAIPlugin, searchWeb } from '@lohu/plugin-openai'
 import { skillsPlugin } from '@lohu/plugin-skills'
@@ -55,6 +56,7 @@ export async function startLohuServer(options: ServerOptions) {
     if (!config) throw new Error('Configure OpenAI in model settings to search the web')
     return searchWeb(config.apiKey, query, signal)
   })
+  const attachments = attachmentStore(join(data, 'attachments'))
   const runtime = await createRuntime({
     profile: 'scripted',
     toolApprovals: true,
@@ -82,13 +84,14 @@ export async function startLohuServer(options: ServerOptions) {
               ...mcp.controller.provider.forScope(scope),
               ...commands.forScope(scope),
               web,
+              attachments.reader,
             ],
           })
         },
       },
     },
   })
-  const server = webServer(runtime, assets, settings, undefined, { mcp, skills, plugins })
+  const server = webServer(runtime, assets, settings, undefined, { mcp, skills, plugins, attachments })
   try {
     server.listen(options.port, '127.0.0.1')
     await once(server, 'listening')

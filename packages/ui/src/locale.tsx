@@ -9,6 +9,9 @@ import {
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 
 const copy = {
+  attachFiles: ['添加文件', 'Attach files'],
+  referenceSession: ['引用会话', 'Reference session'],
+  uploading: ['正在添加…', 'Attaching…'],
   approvalHeading: ['需要确认', 'Approval required'],
   approvalCreateFile: ['新建文件', 'Create file'],
   approvalEditFile: ['修改文件', 'Edit file'],
