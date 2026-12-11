@@ -29,7 +29,7 @@ import { AttachmentList } from './attachment-preview.js'
 import { Markdown } from './markdown.js'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from './components/input-group.js'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
-import { Button } from './primitives.js'
+import { BrandMark, Button } from './primitives.js'
 import { ToolApprovalCard } from './tool-approval.js'
 
 const defaultCopy = copyFor(defaultLocale)
@@ -361,6 +361,30 @@ function UserPrompt({ prompt }: { prompt: string }) {
   )
 }
 
+function RunProgress({ run }: { run: Run }) {
+  const { locale, t } = useLocale()
+  const step = run.events.findLast(({ kind }) => kind === 'step' || kind === 'resumed')
+  const detail = step && eventText(step, locale)
+  if (run.profile === 'scripted') {
+    return <output className="ha-answer block">{detail || t('processing')}</output>
+  }
+
+  const phase = run.events.findLast(
+    ({ kind }) => kind === 'step' || kind === 'model-output' || kind === 'request',
+  )
+  if (phase?.kind === 'request') return null
+
+  return (
+    <output className="ha-thinking">
+      <BrandMark size={44} />
+      <span className="ha-thinking-copy">
+        <strong>{t('thinking')}</strong>
+        {detail && <small>{detail}</small>}
+      </span>
+    </output>
+  )
+}
+
 export function MessageList({
   runs,
   selected,
@@ -406,9 +430,7 @@ export function MessageList({
     <div className="ha-messages">
       {runs.map((run, index) => {
         const end = run.events.at(-1)
-        const complete = end && run.status !== 'running'
-        const step = run.events.findLast((event) => event.kind === 'step' || event.kind === 'resumed')
-        const reply = complete ? eventText(end, locale) : step ? eventText(step, locale) : t('processing')
+        const reply = end ? eventText(end, locale) : t('processing')
         const { activity, draft, activeActivity } = modelOutput(run.events)
         const streaming = run.status === 'running'
         const copyableAnswer = run.status === 'answer' ? reply : !streaming ? draft : ''
@@ -504,14 +526,11 @@ export function MessageList({
                 />
               ) : run.status === 'answer' ? (
                 <Markdown className="ha-answer">{reply}</Markdown>
-              ) : !streaming || !draft.trim() ? (
-                <p
-                  role={run.status === 'running' ? 'status' : undefined}
-                  className={cn('ha-answer', run.status === 'error' && 'ha-failure')}
-                >
-                  {reply}
-                </p>
-              ) : null}
+              ) : streaming ? (
+                !draft.trim() && <RunProgress run={run} />
+              ) : (
+                <p className={cn('ha-answer', run.status === 'error' && 'ha-failure')}>{reply}</p>
+              )}
               {copyableAnswer.trim() && (
                 <div className="ha-message-actions">
                   <CopyMessage text={copyableAnswer} label={t('copyReply')} />

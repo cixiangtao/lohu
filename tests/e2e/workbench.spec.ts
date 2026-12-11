@@ -67,6 +67,8 @@ for (const mode of ['chat', 'work'] as const) {
     onTestFinished,
   }) => {
     const gate = new EventEmitter()
+    const reason = once(gate, 'reason')
+    const answer = once(gate, 'answer')
     const next = once(gate, 'next')
     const finish = once(gate, 'finish')
     const runtime = await createRuntime({
@@ -82,7 +84,9 @@ for (const mode of ['chat', 'work'] as const) {
                 name: 'fixture-stream',
                 service: {
                   async decide(_messages, _tools, _signal, _instructions, _usage, reportOutput) {
+                    await reason
                     reportOutput?.({ channel: 'reasoning', text: '先检查项目入口。' })
+                    await answer
                     reportOutput?.({ channel: 'commentary', text: '我会列出启动步骤。' })
                     reportOutput?.({ channel: 'answer', text: '**第一步' })
                     await next
@@ -101,6 +105,8 @@ for (const mode of ['chat', 'work'] as const) {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     onTestFinished(async () => {
+      gate.emit('reason')
+      gate.emit('answer')
       gate.emit('next')
       gate.emit('finish')
       const closed = once(server, 'close')
@@ -118,11 +124,17 @@ for (const mode of ['chat', 'work'] as const) {
       `http://127.0.0.1:${(server.address() as AddressInfo).port}/?mode=${mode}&session=${session}`,
     )
 
-    const draft = page.locator('[data-streamdown="strong"]').filter({ hasText: /^第一步$/ })
-    await expect(draft).toBeVisible()
-    await expect(page.getByText('我会列出启动步骤。')).toBeVisible()
+    const thinking = page.getByRole('status').filter({ hasText: '正在思考' })
+    await expect(thinking).toContainText('fixture-stream')
+    gate.emit('reason')
     await page.getByRole('button', { name: '推理摘要', exact: true }).click()
     await expect(page.getByText('先检查项目入口。')).toBeVisible()
+    await expect(thinking).toBeVisible()
+    gate.emit('answer')
+    const draft = page.locator('[data-streamdown="strong"]').filter({ hasText: /^第一步$/ })
+    await expect(draft).toBeVisible()
+    await expect(thinking).toHaveCount(0)
+    await expect(page.getByText('我会列出启动步骤。')).toBeVisible()
     expect(runtime.sessions.get(session)?.runs[0]?.status).toBe('running')
 
     await page.reload()
@@ -1006,6 +1018,7 @@ test.concurrent('Work 文件写入等待一次性确认，刷新后可以处理�
     const job = runtime.createWork({ taskId: id, prompt })
     await page.goto(url + '/?mode=work&session=' + id)
     await expect(confirmation).toBeVisible()
+    await expect(page.getByText('正在思考', { exact: true })).toHaveCount(0)
     return job
   }
 

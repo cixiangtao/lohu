@@ -1369,6 +1369,65 @@
     line-height: 1.75;
   }
 
+  .ha-thinking {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-block: 16px 4px;
+  }
+
+  .ha-thinking .ha-mark {
+    padding: 4px;
+    border: 1px solid color-mix(in oklab, var(--lohu-primary) 18%, var(--background));
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--lohu-primary) 9%, var(--background));
+    color: var(--lohu-primary);
+  }
+
+  .ha-thinking .ha-mark use {
+    fill: currentColor;
+    opacity: calc(1 - var(--ha-petal) * 0.09);
+  }
+
+  .ha-thinking-copy {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ha-thinking-copy strong {
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 1.4;
+  }
+
+  .ha-thinking-copy small {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ha-thinking .ha-mark use {
+      animation: ha-thinking-petal 1.68s ease-in-out infinite;
+      animation-delay: calc((var(--ha-petal) - 6) * 280ms);
+    }
+  }
+
+  @keyframes ha-thinking-petal {
+    0%,
+    65%,
+    100% {
+      opacity: 0.36;
+      transform: translateY(0);
+    }
+    26% {
+      opacity: 1;
+      transform: translateY(-3px);
+    }
+  }
+
   .ha-model-reasoning,
   .ha-model-commentary {
     margin-top: 9px;

@@ -213,7 +213,13 @@ export function BrandMark({ size = 30 }: { size?: number }) {
         <path id={id} d="M31 5 Q33 3 35 6 L43 17 Q44 19 42 21 L35 29 Q33 31 31 29 L23 21 Q21 19 23 16Z" />
       </defs>
       {brandPetalColors.map((color, index) => (
-        <use key={color} href={'#' + id} transform={'rotate(' + index * 60 + ' 32 32)'} fill={color} />
+        <g
+          key={color}
+          transform={'rotate(' + index * 60 + ' 32 32)'}
+          style={{ '--ha-petal': index } as CSSProperties}
+        >
+          <use href={'#' + id} fill={color} />
+        </g>
       ))}
     </svg>
   )
