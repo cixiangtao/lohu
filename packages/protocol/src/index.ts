@@ -104,6 +104,7 @@ export interface ModelOutputDelta {
 
 /** Tool request batches keep the exact pairing needed to reconstruct model history. */
 export type AgentEvent = (
+  | { kind: 'workspace-changes'; text: string; changes: WorkspaceChange[]; unavailable?: boolean }
   | { kind: 'workflow'; text: string; update: WorkUpdate }
   | { kind: 'follow-up'; messageId: string; text: string }
   | { kind: 'step'; text: string }
@@ -419,6 +420,14 @@ export function parseModelReference(value: unknown) {
 /** Validates a model reference accepted by Chat, Work, previews and schedules. */
 export function isModelId(value: unknown): value is string {
   return parseModelReference(value) !== undefined
+}
+
+export interface WorkspaceChange {
+  path: string
+  status: 'added' | 'deleted' | 'modified'
+  preexisting: boolean
+  patch?: string
+  mode?: string
 }
 
 export interface WorkspaceEntry {

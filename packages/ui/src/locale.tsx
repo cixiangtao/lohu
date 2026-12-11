@@ -302,6 +302,16 @@ const copy = {
   openOriginal: ['打开原件', 'Open original'],
   downloadOriginal: ['下载原件', 'Download original'],
   downloadNamedFile: ['下载 {name}', 'Download {name}'],
+  roundFiles: ['本轮工作区改动（{count} 个文件）', 'Workspace changes this round ({count} files)'],
+  reviewUnavailable: ['本轮改动未能读取', 'Workspace changes unavailable'],
+  reviewIncomplete: [
+    '未能完整比较本轮开始与结束时的 Git 工作区。',
+    'The Git worktree could not be compared across this round.',
+  ],
+  'change.added': ['新增', 'Added'],
+  'change.modified': ['修改', 'Modified'],
+  'change.deleted': ['删除', 'Deleted'],
+  preexistingFile: ['轮前已有改动', 'Had earlier changes'],
   fileSnapshotMissing: ['这条旧记录只保存了文件路径。', 'This older record saved only the file path.'],
   filePatchMissing: [
     '此改动超出差异计算上限，可切换到文件内容查看写入结果。',

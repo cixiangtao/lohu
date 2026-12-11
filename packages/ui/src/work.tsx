@@ -1,3 +1,4 @@
+import { FilePatch } from './file-changes.js'
 import { useLocale } from './locale.js'
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ChevronRight, FileText } from 'lucide-react'
@@ -218,24 +219,5 @@ function FileRevisionView({ revision }: { revision: FileRevision }) {
       )}
       {revision.call && <ToolCallDetails call={revision.call} result={text} />}
     </div>
-  )
-}
-
-function FilePatch({ patch }: { patch: string }) {
-  const { t } = useLocale()
-  const start = patch.indexOf('\n@@ ')
-  const hunks = start < 0 ? patch : patch.slice(start + 1)
-  const lines = hunks.replace(/\n$/, '').split('\n')
-  return (
-    <pre className="ha-file-code ha-file-patch" aria-label={t('fileChanges')}>
-      {lines.length > 2000
-        ? hunks
-        : lines.map((line, index) => (
-            <span key={index} data-line={line[0]}>
-              {line}
-              {'\n'}
-            </span>
-          ))}
-    </pre>
   )
 }

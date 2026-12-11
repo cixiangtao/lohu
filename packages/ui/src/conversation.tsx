@@ -1,3 +1,4 @@
+import { RoundChanges } from './file-changes.js'
 import { copyFor, useLocale } from './locale.js'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
@@ -435,8 +436,12 @@ export function MessageList({
     <div className="ha-messages">
       {runs.map((run, index) => {
         const end = run.events.findLast(
-          (event) => event.kind !== 'work-permissions' && event.kind !== 'workflow',
+          (event) =>
+            event.kind !== 'work-permissions' &&
+            event.kind !== 'workflow' &&
+            event.kind !== 'workspace-changes',
         )
+        const review = run.events.findLast((event) => event.kind === 'workspace-changes')
         const reply = end ? eventText(end, locale) : t('processing')
         const { activity, draft, activeActivity } = modelOutput(run.events)
         const usageWithoutSummary =
@@ -568,6 +573,7 @@ export function MessageList({
                   <CopyMessage text={copyableAnswer} label={t('copyReply')} />
                 </div>
               )}
+              {review && <RoundChanges review={review} />}
               {run.id === last?.id && afterLast}
             </div>
           </article>

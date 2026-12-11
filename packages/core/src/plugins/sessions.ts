@@ -78,6 +78,9 @@ export const sqliteSessions = {
       );
       CREATE UNIQUE INDEX IF NOT EXISTS one_active_run ON runs(session) WHERE status = 'running';
       CREATE INDEX IF NOT EXISTS session_runs ON runs(session);
+      CREATE TABLE IF NOT EXISTS review_baselines (run TEXT PRIMARY KEY REFERENCES runs(id),snapshot TEXT NOT NULL);
+      CREATE TRIGGER IF NOT EXISTS clear_review_baseline AFTER UPDATE OF status ON runs
+        WHEN NEW.status IN ('answer','error','cancelled') BEGIN DELETE FROM review_baselines WHERE run=NEW.id; END;
       CREATE TABLE IF NOT EXISTS events (run TEXT NOT NULL REFERENCES runs(id), data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS work_tasks (
         session TEXT PRIMARY KEY REFERENCES sessions(id),
@@ -260,7 +263,18 @@ export const sqliteSessions = {
         AND (replacement.rowid IS NULL OR replacement.rowid>source.rowid)
       ORDER BY r.rowid
     `)
+    const loadReview = db.prepare('SELECT snapshot FROM review_baselines WHERE run=?')
+    const saveReview = db.prepare('INSERT OR IGNORE INTO review_baselines(run,snapshot) VALUES(?,?)')
     const store: SessionStore = {
+      reviewBaselines: {
+        get(run) {
+          const row = loadReview.get(run)
+          return row ? String(row.snapshot) : undefined
+        },
+        save(run, snapshot) {
+          saveReview.run(run, snapshot)
+        },
+      },
       annotate(session, run, cursor, event) {
         db.exec('BEGIN IMMEDIATE')
         try {

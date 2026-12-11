@@ -2627,3 +2627,19 @@
 .ha-file-row a:hover {
   text-decoration: underline;
 }
+
+.ha-round-changes {
+  margin-block: 0.65rem;
+}
+.ha-round-changes summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ha-round-changes details {
+  padding: 0.4rem 0.5rem;
+  border-inline-start: 1px solid var(--border);
+}
+.ha-round-changes small {
+  margin-inline-start: 0.5rem;
+  color: var(--muted-foreground);
+}

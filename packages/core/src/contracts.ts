@@ -199,6 +199,7 @@ export interface SessionStore {
     cursor: number,
     event: Extract<AgentEvent, { kind: 'workflow' }>,
   ): boolean
+  reviewBaselines?: { get(run: string): string | undefined; save(run: string, snapshot: string): void }
   workspaces?: WorkspaceStore
   /** Optional for stores that predate task-scoped grants. */
   workPermissions?: {

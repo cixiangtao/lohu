@@ -48,6 +48,7 @@ import { createHistoryTools } from './plugins/history.ts'
 import { createToolApprovals, type ComputerAccessStore } from './approvals.ts'
 import { openManagedWorkspaceRoot } from './plugins/managed-workspace.ts'
 import { resolveWorkPermissions } from './work-permissions.ts'
+import { captureWorktree, reviewWorktree } from './plugins/git-review.ts'
 import { createWorkFlow } from './plugins/workflow.ts'
 import type { WorkDecision } from '@lohu/protocol'
 
@@ -358,6 +359,7 @@ export async function createRuntime(config: RuntimeConfig) {
       ? createScriptedLoop(toolsFor(toolScope('chat', workspace)))
       : defaultLoop
   }
+  const finishing = new Set<string>()
   const jobs = new Map<string, { controller: AbortController; done: Promise<void>; followUps: string[] }>()
   const describe = ({ catalog }: ToolService) =>
     catalog.map(({ name, description, descriptionMessage }) => ({ name, description, descriptionMessage }))
@@ -368,13 +370,38 @@ export async function createRuntime(config: RuntimeConfig) {
     input: LoopInput,
     resumable: boolean,
   ) {
+    const reviewStore = resumable && sessions.reviewBaselines
+    let baseline: Awaited<ReturnType<typeof captureWorktree>> | undefined
+    const workspace = reviewStore
+      ? (workspaceFor(sessions.get(sessionId)?.workspaceId)?.directory ?? directory)
+      : directory
+    async function finish(event: AgentEvent) {
+      finishing.add(id)
+      if (baseline) {
+        const review = await reviewWorktree(workspace, baseline)
+        if (review) sessions.append(id, review)
+      }
+      sessions.append(id, event)
+    }
     try {
+      if (reviewStore) {
+        const saved = reviewStore.get(id)
+        baseline = saved
+          ? JSON.parse(saved)
+          : getRun(sessionId, id)?.events.some((e) => e.kind === 'resumed')
+            ? { state: 'unavailable' }
+            : await captureWorktree(workspace)
+        if (!saved) reviewStore.save(id, JSON.stringify(baseline))
+      }
       for await (const event of loop.run(input)) {
         // A tool may already have written a document when a cancellation arrives.
         if (event.kind !== 'result' && event.kind !== 'usage') input.signal.throwIfAborted()
-        sessions.append(id, event)
         const status = runStatusForEvent(event.kind)
-        if (status && status !== 'running') return
+        if (status && status !== 'running') {
+          await finish(event)
+          return
+        }
+        sessions.append(id, event)
       }
       throw new LocalizedError({ code: 'RUN_NO_TERMINAL_EVENT' })
     } catch (error) {
@@ -397,7 +424,7 @@ export async function createRuntime(config: RuntimeConfig) {
       else if (error instanceof LocalizedError && error.notice) event = runNotice('error', error.notice)
       else if (error instanceof Error) event = { kind: 'error', text: error.message }
       else event = runNotice('error', { code: 'RUN_FAILED' })
-      sessions.append(id, event)
+      await finish(event)
     }
   }
 
@@ -431,6 +458,7 @@ export async function createRuntime(config: RuntimeConfig) {
       },
       mode === 'work' && resumableWork,
     ).finally(() => {
+      finishing.delete(id)
       if (jobs.get(id)?.controller === controller) jobs.delete(id)
     })
     jobs.set(id, { controller, done, followUps })
@@ -721,7 +749,13 @@ export async function createRuntime(config: RuntimeConfig) {
       const existing = run.events.find((event) => event.kind === 'follow-up' && event.messageId === messageId)
       if (existing) return existing.text === text
       const job = jobs.get(id)
-      if (!job || job.controller.signal.aborted || run.status !== 'running' || run.profile !== 'model')
+      if (
+        !job ||
+        finishing.has(id) ||
+        job.controller.signal.aborted ||
+        run.status !== 'running' ||
+        run.profile !== 'model'
+      )
         return false
       if (!text.trim() || text.length > 8000 || job.followUps.join('').length + text.length > 32_000)
         throw new LocalizedError({ code: 'FOLLOW_UP_LIMIT' })
@@ -732,6 +766,7 @@ export async function createRuntime(config: RuntimeConfig) {
       return true
     },
     cancel(run: string) {
+      if (finishing.has(run)) return false
       const job = jobs.get(run)
       job?.controller.abort()
       return !!job

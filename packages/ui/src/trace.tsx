@@ -1,3 +1,4 @@
+import { RoundChanges } from './file-changes.js'
 import { useLocale, workAccessLabels } from './locale.js'
 import type { ReactNode } from 'react'
 import { cn } from 'cn'
@@ -132,6 +133,12 @@ export function RunTimeline({ run }: { run?: Run }) {
             e.kind === 'tool-started'
           )
             return null
+          if (e.kind === 'workspace-changes')
+            return (
+              <li key={i}>
+                <RoundChanges review={e} />
+              </li>
+            )
           if (e.kind === 'context')
             return (
               <li className="ha-context-step" key={i}>
