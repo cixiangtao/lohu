@@ -57,6 +57,7 @@ import type { WorkDecision } from '@lohu/protocol'
 
 const isWork = (session: Session) => session.mode === 'work' || Boolean(session.work)
 const serviceShutdown = Symbol('Lohu service shutdown')
+const goalPause = Symbol('Work goal paused by the user')
 const emptyHistory = createHistoryTools(() => ({ current: [], source: [] }))
 
 function historyLookup(source?: WorkSource) {
@@ -409,7 +410,7 @@ export async function createRuntime(config: RuntimeConfig) {
       resumeWork(session.id, session.runs.at(-1)!.id, session.cursor, automatic)
     },
     stop(run, pause) {
-      jobs.get(run)?.controller.abort(pause ? serviceShutdown : undefined)
+      jobs.get(run)?.controller.abort(pause ? goalPause : undefined)
     },
   })
   const describe = ({ catalog }: ToolService) =>
@@ -460,6 +461,7 @@ export async function createRuntime(config: RuntimeConfig) {
       if (
         resumable &&
         (input.signal.reason === serviceShutdown ||
+          input.signal.reason === goalPause ||
           (!input.signal.aborted && error instanceof ToolOutcomeUnknown))
       ) {
         const events = sessions.get(sessionId)?.runs.find((run) => run.id === id)?.events ?? []
@@ -511,7 +513,10 @@ export async function createRuntime(config: RuntimeConfig) {
     ).finally(() => {
       finishing.delete(id)
       if (jobs.get(id)?.controller === controller) jobs.delete(id)
-      if (mode === 'work' && !closing) setImmediate(() => goals.advance(sessionId, 'finish'))
+      if (mode === 'work' && !closing)
+        setImmediate(() =>
+          goals.advance(sessionId, controller.signal.reason === goalPause ? 'goal-pause' : 'finish'),
+        )
     })
     jobs.set(id, { controller, done, followUps })
     return { id, done }

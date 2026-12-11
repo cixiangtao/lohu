@@ -43,7 +43,7 @@ export function createWorkGoals(sessions: SessionStore, driver: Driver) {
     )
       throw new SessionBusy({ code: 'WORK_GOAL_STALE' })
   }
-  function advance(id: string, trigger: 'finish' | 'startup' | 'operator') {
+  function advance(id: string, trigger: 'finish' | 'startup' | 'operator' | 'goal-pause') {
     if (driver.closing()) return
     const session = sessions.get(id)
     const last = session?.runs.at(-1)
@@ -51,11 +51,14 @@ export function createWorkGoals(sessions: SessionStore, driver: Driver) {
     if (!session || !last || goal?.status !== 'active' || last.status === 'running') return
     const block = (reason: string) => save(session, { ...goal, status: 'blocked', reason })
     const round = session.runs.length - goal.firstRound + 1
-    if (trigger === 'startup' && !goal.autoResume)
-      return save(session, { ...goal, status: 'paused', reason: messageText({ code: 'WORK_GOAL_MANUAL' }) })
     try {
+      if (trigger === 'startup' && !goal.autoResume)
+        return save(session, { ...goal, status: 'paused', reason: messageText({ code: 'WORK_GOAL_MANUAL' }) })
       if (last.status === 'paused') {
         const pause = last.events.findLast((e) => e.kind === 'paused')
+        // A resume can arrive while the previous model call is still acknowledging the pause.
+        if (trigger === 'goal-pause' && pause?.notice?.code === 'WORK_PAUSED_INTERRUPTED')
+          return driver.resume(session, false)
         if (trigger === 'startup' && pause?.notice?.code === 'WORK_PAUSED_INTERRUPTED') {
           const resumed = last.events.findLast((e) => e.kind === 'resumed')
           if (resumed?.kind === 'resumed' && resumed.automatic)
