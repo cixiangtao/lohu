@@ -22,6 +22,23 @@ export function chatGateway(
   { id, name, baseURL, keyUrl, dialect }: Gateway,
   transport?: Transport,
 ): ModelAdapter {
+  const send = transport?.fetch ?? globalThis.fetch
+  function clientFor(apiKey: string, timeout: number, maxRetries = 0) {
+    // The SDK may merge OPENAI_CUSTOM_HEADERS. A gateway owns its entire outbound credential set.
+    const scoped: Transport = {
+      fetch: (input, init) =>
+        send(input, {
+          ...init,
+          redirect: 'error',
+          headers: {
+            authorization: 'Bearer ' + apiKey,
+            accept: 'application/json, text/event-stream',
+            ...(init?.body ? { 'content-type': 'application/json' } : {}),
+          },
+        }),
+    }
+    return chatClient(baseURL, apiKey, timeout, scoped, maxRetries)
+  }
   return {
     id,
     name,
@@ -30,7 +47,7 @@ export function chatGateway(
     remoteCatalog: true,
     async listModels(key) {
       try {
-        const client = chatClient(baseURL, key, 10_000, transport)
+        const client = clientFor(key, 10_000)
         const { data } = await client.get<{ data: CatalogEntry[] }>(
           dialect === 'openrouter' ? '/models/user' : '/models',
         )
@@ -50,7 +67,7 @@ export function chatGateway(
       }
     },
     createModel: (key, model, options) =>
-      chatModel(chatClient(baseURL, key, 60_000, transport, 2), model, options?.reasoningEffort, dialect),
+      chatModel(clientFor(key, 60_000, 2), model, options?.reasoningEffort, dialect),
   }
 }
 
@@ -66,4 +83,12 @@ export function openRouterProvider(transport?: Transport) {
     },
     transport,
   )
+}
+
+/** A named, user-configured endpoint implementing the Models and Chat Completions APIs. */
+export function compatibleProvider(
+  connection: Pick<Gateway, 'id' | 'name' | 'baseURL'>,
+  transport?: Transport,
+): ModelAdapter {
+  return { ...chatGateway({ ...connection, dialect: 'compatible' }, transport), baseURL: connection.baseURL }
 }

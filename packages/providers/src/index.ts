@@ -9,7 +9,7 @@ import { openRouterProvider } from './gateway.ts'
 export type { ModelAdapter, ModelCredential, Transport } from './adapter.ts'
 export { anthropicProvider } from './anthropic/index.ts'
 export { openAIProvider, searchWeb } from './openai/index.ts'
-export { openRouterProvider } from './gateway.ts'
+export { compatibleProvider, openRouterProvider } from './gateway.ts'
 
 /** Built-in adapters in workbench display order. Hosts can supply their own registry. */
 export const modelAdapters: readonly ModelAdapter[] = [

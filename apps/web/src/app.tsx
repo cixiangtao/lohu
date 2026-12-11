@@ -26,6 +26,7 @@ import {
   attachmentPromptTitle,
   isReasoningEffort,
   modelReference,
+  newCompatibleProvider,
   parseModelReference,
   LocalizedError,
   runStatusForEvent,
@@ -154,8 +155,10 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const modelSaves = useRef(Promise.resolve())
   function saveModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal) {
     const save = modelSaves.current.then(async () => {
-      const updated = await api<RuntimeInfo>('model-settings', draft, signal)
-      if (!signal.aborted) setInfo(updated)
+      signal.throwIfAborted()
+      // Once dispatched, the server can commit a new provider even if its settings row unmounts.
+      const updated = await api<RuntimeInfo>('model-settings', draft)
+      setInfo(updated)
     })
     modelSaves.current = save.catch(() => {})
     return save
@@ -912,10 +915,11 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
             />
           ),
         }}
-        connections={providers.map(({ id, name, keyUrl }) => ({
-          id,
-          name,
-          keyUrl,
+        connections={[
+          ...providers,
+          ...(info?.modelProviders ? [{ id: newCompatibleProvider, name: t('compatibleConnection') }] : []),
+        ].map((provider) => ({
+          ...provider,
           load: loadModelSettings,
           test: testModelSettings,
           save: saveModelSettings,

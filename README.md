@@ -34,11 +34,13 @@ npx @lohu/cli web
 
 ### 接入模型服务商
 
-1. 打开「设置 → 模型接入」，选择 OpenAI、Anthropic 或 OpenRouter，填写该服务商的 API Key。点击「测试连接」可检查模型列表访问权限，再点击「保存连接」。各家密钥可以同时保存。
+1. 打开「设置 → 模型接入」，选择 OpenAI、Anthropic 或 OpenRouter，填写该服务商的 API Key。其他提供 OpenAI 兼容接口的服务可通过「添加 OpenAI 兼容服务」接入，填写名称、API 根地址（保留服务商给出的版本路径，如 `/v1`）和密钥。点击「测试连接」可检查模型列表访问权限，再点击「保存连接」。
 2. 在输入框左下角选择本轮模型。菜单列出已配置服务商的预设，包括 OpenAI 的 GPT 系列和 Anthropic 的 Claude 系列。使用其他支持工具调用的模型时，在「其他模型 ID」中选择服务商并填写原始 ID。[OpenAI 模型目录](https://developers.openai.com/api/docs/models) · [Claude 模型目录](https://platform.claude.com/docs/en/models/overview)
 3. 在模型旁边选择推理强度。菜单显示该预设支持的档位，「默认」沿用服务商的设置。浏览器按服务商和模型记住选择。
 
 打开模型菜单时，OpenRouter 会读取当前账号可见的模型，按工具调用和文本输出能力筛选。也可以在「其他模型 ID」中选 OpenRouter 并填写完整上游 ID，例如 `anthropic/claude-sonnet-5.5`。任务会保存完整引用 `openrouter/anthropic/claude-sonnet-5.5`。[OpenRouter 账号模型目录](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails)
+
+自定义连接从 API 根地址下的 `/models` 读取目录，使用 `/chat/completions` 调用模型。目录暂不可用时，可以在「其他模型 ID」中选择连接并手动填写。每个地址独立保存密钥。即使多个地址提供同名模型，Work 和定时任务也会记住所选连接。
 
 密钥按服务商保存在本机数据目录的 `.model-settings.json`。旧版保存的 OpenAI 密钥、默认模型和浏览器选择继续可用。发送任务后，所选服务商会收到当前提问、相关对话历史和工具结果。本轮的后续工具调用继续使用启动时选定的服务商、模型和密钥。
 
@@ -203,7 +205,7 @@ flowchart TB
     Packages -->|"附带的 Skills"| Skills
     Adapter -->|"Responses 或 Chat Completions"| OpenAI["OpenAI API"]
     Adapter -->|"Messages"| Anthropic["Anthropic API"]
-    Adapter -->|"Chat Completions"| OpenRouter["OpenRouter"]
+    Adapter -->|"Chat Completions"| Gateways["OpenRouter、自定义兼容服务"]
     MCP <-->|"stdio 或 Streamable HTTP"| External["MCP Server"]
     Tools -->|"读取资料、创建 Work 交付文件"| Workspace["本地工作区"]
 ```
@@ -302,6 +304,8 @@ try {
 | `POST /api/sessions/:id/approvals/:approvalId`                 | 用 `allow` 决定一条待处理的工具确认                         |
 
 POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `model`。模型引用使用 `provider/model-id`，例如 `anthropic/claude-sonnet-5-5`。旧客户端的无前缀 ID 继续选择 OpenAI。`null` 启用本地测试模式，省略则使用运行时默认值。模型模式可选传入 `reasoningEffort`，例如 `high`，档位需与所选模型兼容。
+
+通过 API 添加兼容连接时，向 `POST /api/model-settings` 发送 `provider: "openai-compatible"`、`baseURL`、`apiKey` 和可选的 `name`。响应的 `modelProviders` 包含该地址的稳定 ID，后续读取目录、更新密钥或提交任务时使用这个 ID。
 
 `POST /api/sessions` 和 `POST /api/work` 可接收 `workspaceId`。省略时使用 `GET /api/config` 中的默认工作区策略 `managedWorkspaces`。默认自动分配开启时，`GET /api/sessions/:id` 会在 `workspace` 中返回实际目录。从会话交接时，任务继承源会话的 `workspaceId`。
 

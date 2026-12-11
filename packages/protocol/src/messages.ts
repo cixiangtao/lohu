@@ -105,6 +105,14 @@ const messages = {
   INVALID_API_KEY: ['API Key 格式无效。', 'Invalid API key format.'],
   API_KEY_REQUIRED: ['请填写此服务商的 API Key。', 'Enter an API key for this provider.'],
   INVALID_MODEL_PROVIDER: ['未知的模型服务商。', 'Unknown model provider.'],
+  INVALID_MODEL_BASE_URL: [
+    '请填写完整的 HTTP 或 HTTPS API 地址，地址中不能包含登录信息、查询参数或片段。',
+    'Enter an HTTP or HTTPS API base URL without embedded credentials, a query, or a fragment.',
+  ],
+  INVALID_PROVIDER_NAME: [
+    '服务商名称最多 80 个字符，且必须为单行。',
+    'Use a single line of up to 80 characters for the provider name.',
+  ],
   PROVIDER_KEY_REJECTED: [
     '{name} 拒绝了 API Key，请检查密钥。',
     '{name} rejected the API key. Check your key and try again.',

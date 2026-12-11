@@ -23,6 +23,7 @@ import type {
 import { openModelSettings } from '../../apps/server/src/model-settings.ts'
 import { openSchedules } from '../../apps/server/src/schedules.ts'
 import { claudeResult } from '../fixtures/model-stream.ts'
+import { openChatGateway } from '../fixtures/chat-gateway.ts'
 import { openPluginSettings } from '../../apps/server/src/plugin-settings.ts'
 import { openSkillSettings } from '../../apps/server/src/skill-settings.ts'
 import { openMcpSettings } from '../../apps/server/src/mcp-settings.ts'
@@ -1571,6 +1572,68 @@ test.concurrent('OpenRouter loads its remote catalog on demand and keeps native 
   await menu.getByRole('button', { name: '使用模型' }).click()
   await page.reload()
   await expect(picker).toContainText('openrouter/anthropic/custom:free')
+})
+
+test.concurrent('adds a named compatible connection and runs its selected model from the workbench', async ({
+  page,
+  onTestFinished,
+}) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-compatible-ui-'))
+  const gateway = await openChatGateway('custom-fixture-key')
+  const settings = await openModelSettings(join(directory, 'models.json'))
+  const runtime = await createRuntime({
+    profile: 'scripted',
+    directory,
+    database: ':memory:',
+    plugins: { modelProvider: settings.modelProvider },
+  })
+  const host = webServer(runtime, join(process.cwd(), 'apps/web/dist'), settings)
+  host.listen(0, '127.0.0.1')
+  await once(host, 'listening')
+  onTestFinished(async () => {
+    host.close()
+    host.closeAllConnections()
+    await gateway.close()
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  await page.goto('http://127.0.0.1:' + (host.address() as AddressInfo).port)
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  await dialog.getByRole('tab', { name: '模型接入' }).click()
+  await dialog.getByRole('button', { name: '添加 OpenAI 兼容服务' }).click()
+  const address = dialog.getByLabel('API 地址（Base URL）')
+  await dialog.getByLabel('服务商名称（可选）').fill('My Gateway')
+  await address.fill(gateway.baseURL + '/other')
+  const key = dialog.getByLabel('API Key')
+  await key.fill('typed-for-another-address')
+  await address.fill(gateway.baseURL)
+  await expect(key).toHaveValue('')
+  await key.fill('custom-fixture-key')
+  await dialog.getByRole('button', { name: '测试连接' }).click()
+  await expect(dialog.getByText('连接成功，可以读取模型列表。')).toBeVisible()
+  await dialog.getByRole('button', { name: '保存连接' }).click()
+  await expect(dialog.getByText('My Gateway 连接已保存。')).toBeVisible()
+  await dialog.getByRole('button', { name: '管理 My Gateway' }).click()
+  await expect(dialog.getByText(gateway.baseURL, { exact: true })).toBeVisible()
+  await expect(key).toHaveValue('')
+  await page.keyboard.press('Escape')
+  const picker = page.getByRole('button', { name: /选择模型，当前/ })
+  await picker.click()
+  await page
+    .getByRole('dialog', { name: '模型', exact: true })
+    .getByRole('button', { name: gateway.model, exact: true })
+    .click()
+  await page.getByRole('textbox', { name: '任务内容' }).fill('Run on my gateway')
+  await page.getByRole('button', { name: '发送任务' }).click()
+  await expect(page.getByText('Gateway answered', { exact: true }).first()).toBeVisible()
+  expect(gateway.requests.at(-1)).toEqual({
+    path: '/v1/chat/completions',
+    authorization: 'Bearer custom-fixture-key',
+    model: gateway.model,
+  })
+  await page.reload()
+  await expect(picker).toContainText(gateway.model + ' · My Gateway')
 })
 
 test.concurrent('从设置列表管理连接，并在手机上挑选近期模型和推理档位', async ({ page }) => {

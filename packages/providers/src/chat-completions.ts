@@ -24,7 +24,6 @@ export function chatClient(
   return new OpenAI({
     apiKey,
     baseURL,
-    fetchOptions: { redirect: 'error' },
     organization: null,
     project: null,
     timeout,

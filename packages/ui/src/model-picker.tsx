@@ -24,7 +24,7 @@ import { Button, IconButton, Input, Popover } from './primitives.js'
 
 /** A model alias and the capabilities available to the composer. The host supplies the catalog. */
 export type ModelOption = ModelPreset
-type PickerProvider = Pick<ModelProviderDefinition, 'id' | 'name' | 'remoteCatalog'>
+type PickerProvider = Pick<ModelProviderDefinition, 'id' | 'name' | 'remoteCatalog' | 'baseURL'>
 
 interface ModelPickerProps {
   value: string | null
@@ -63,7 +63,10 @@ export function ModelPicker({
   const { t } = useLocale()
   const [open, setOpen] = useState(false)
   const selected = models.find(({ id }) => id === value)
-  const label = selected?.label ?? value ?? t('localMode')
+  const ref = parseModelReference(value)
+  const connection = providers?.find(({ id, baseURL }) => baseURL && id === ref?.provider)
+  const label =
+    selected?.label ?? (connection && ref ? ref.model + ' · ' + connection.name : value) ?? t('localMode')
   const efforts = selected?.reasoningEfforts
   return (
     <div className="ha-model-controls">

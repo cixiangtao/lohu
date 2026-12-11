@@ -356,6 +356,14 @@ const copy = {
   collapseConnection: ['收起', 'Collapse'],
   manageConnection: ['管理', 'Manage'],
   configureConnection: ['配置', 'Configure'],
+  addConnection: ['添加', 'Add'],
+  compatibleConnection: ['OpenAI 兼容服务', 'OpenAI-compatible service'],
+  compatibleName: ['服务商名称（可选）', 'Provider name (optional)'],
+  compatibleBaseURL: ['API 地址（Base URL）', 'API base URL'],
+  compatibleURLHint: [
+    '填写服务商提供的 API 根地址，保留版本路径，例如 /v1。',
+    'Enter the provider’s API root, including any version path such as /v1.',
+  ],
   connectionTestPassed: [
     '连接成功，可以读取模型列表。',
     'Connection successful. The model list is accessible.',

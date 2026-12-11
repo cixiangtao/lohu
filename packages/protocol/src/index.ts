@@ -231,6 +231,8 @@ export interface ModelProviderDefinition {
   id: string
   name: string
   keyUrl?: string
+  /** The user-configured API root of a compatible connection. */
+  baseURL?: string
   /** Fetch the account catalog when the user opens the model picker. */
   remoteCatalog?: boolean
   models: readonly ModelPreset[]
@@ -240,10 +242,13 @@ export interface ModelProviderInfo extends ModelProviderDefinition {
   hasApiKey: boolean
 }
 
-/** A blank or omitted key keeps the server's last saved key. */
+/** Existing provider IDs may reuse their stored key. A new compatible connection supplies its own key. */
 export interface ModelSettingsUpdate {
   provider?: string
   apiKey?: string
+  /** Supply the endpoint and optional display name when adding a compatible connection. */
+  baseURL?: string
+  name?: string
 }
 
 export interface ModelCatalog {
@@ -320,6 +325,9 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 
 /** Existing unqualified model IDs and settings belong to this provider. */
 export const legacyModelProvider = 'openai'
+
+/** A settings action. Saved compatible connections each receive their own provider ID. */
+export const newCompatibleProvider = 'openai-compatible'
 
 export function isProviderModelId(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 200 && /^[\w.@~:+-]+(?:\/[\w.@~:+-]+)*$/.test(value)
