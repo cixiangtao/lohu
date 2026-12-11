@@ -56,6 +56,11 @@ export const sqliteSessions = {
         origin_session TEXT NOT NULL REFERENCES sessions(id),
         origin_run TEXT NOT NULL REFERENCES runs(id)
       );
+      CREATE TABLE IF NOT EXISTS chat_edits (
+        session TEXT PRIMARY KEY REFERENCES sessions(id),
+        source_run TEXT NOT NULL REFERENCES runs(id),
+        edited_run TEXT NOT NULL REFERENCES runs(id)
+      );
       CREATE INDEX IF NOT EXISTS run_events ON events(run);
     `)
     const workspaceFrom = (row: Record<string, unknown>): Workspace => {
@@ -182,6 +187,23 @@ export const sqliteSessions = {
     const lastRun = db.prepare('SELECT id, status FROM runs WHERE session=? ORDER BY rowid DESC LIMIT 1')
     const writeTransition = db.prepare('INSERT INTO events(run, data) VALUES (?, ?)')
     const claimPaused = db.prepare('UPDATE runs SET status=?, owner=? WHERE id=?')
+    const existingEdit = db.prepare(`
+      SELECT e.source_run, source.session AS source_session, edited.id, edited.prompt
+      FROM chat_edits e JOIN runs source ON source.id=e.source_run
+      JOIN runs edited ON edited.id=e.edited_run WHERE e.session=?
+    `)
+    const editSource = db.prepare(`
+      SELECT r.rowid AS position, r.status, s.workspace_id FROM runs r JOIN sessions s ON s.id=r.session
+      WHERE r.id=? AND s.id=? AND s.mode='chat'
+    `)
+    const priorTurns = db.prepare('SELECT id FROM runs WHERE session=? AND rowid<? ORDER BY rowid')
+    const copyTurn = db.prepare(`
+      INSERT INTO runs(id, session, profile, prompt, status, owner, started_at)
+      SELECT ?, ?, profile, prompt, status, owner, started_at FROM runs WHERE id=?
+    `)
+    const copyEvents = db.prepare(
+      'INSERT INTO events(run, data) SELECT ?, data FROM events WHERE run=? ORDER BY rowid',
+    )
     const store: SessionStore = {
       workspaces: {
         defaultWorkspace,
@@ -204,11 +226,13 @@ export const sqliteSessions = {
         return db
           .prepare(`
           SELECT s.id, s.mode, s.workspace_id, w.origin_session, w.origin_run,
-            (SELECT substr(prompt,1,80) FROM runs WHERE session=s.id ORDER BY rowid LIMIT 1) AS title,
+            coalesce(substr(edited.prompt,1,80),
+              (SELECT substr(prompt,1,80) FROM runs WHERE session=s.id ORDER BY rowid LIMIT 1)) AS title,
             (SELECT count(*) FROM runs WHERE session=s.id) AS count,
             (SELECT status FROM runs WHERE session=s.id ORDER BY rowid DESC LIMIT 1) AS status,
             (SELECT started_at FROM runs WHERE session=s.id ORDER BY rowid DESC LIMIT 1) AS updated_at
           FROM sessions s LEFT JOIN work_tasks w ON w.session=s.id
+          LEFT JOIN chat_edits e ON e.session=s.id LEFT JOIN runs edited ON edited.id=e.edited_run
           WHERE EXISTS (SELECT 1 FROM runs WHERE session=s.id)
           ORDER BY (SELECT max(seq) FROM change_log WHERE session=s.id) DESC
         `)
@@ -247,8 +271,10 @@ export const sqliteSessions = {
         try {
           const session = db
             .prepare(`
-            SELECT s.mode, s.workspace_id, w.origin_session, w.origin_run FROM sessions s
-            LEFT JOIN work_tasks w ON w.session=s.id WHERE s.id=?
+            SELECT s.mode, s.workspace_id, w.origin_session, w.origin_run, edited.prompt AS title
+            FROM sessions s LEFT JOIN work_tasks w ON w.session=s.id
+            LEFT JOIN chat_edits e ON e.session=s.id LEFT JOIN runs edited ON edited.id=e.edited_run
+            WHERE s.id=?
           `)
             .get(id)
           if (!session) return
@@ -258,6 +284,7 @@ export const sqliteSessions = {
           const workspaceId = String(session.workspace_id ?? defaultWorkspace.id)
           return {
             id,
+            title: typeof session.title === 'string' ? session.title : undefined,
             mode: session.mode === 'work' ? 'work' : 'chat',
             work: workSource(session),
             workspaceId,
@@ -291,6 +318,44 @@ export const sqliteSessions = {
         }
         updates.emit(session)
         return id
+      },
+      beginChatEdit(session, run, branch, profile, prompt) {
+        const id = crypto.randomUUID()
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          const existing = existingEdit.get(branch)
+          if (existing) {
+            if (
+              existing.source_run !== run ||
+              existing.source_session !== session ||
+              existing.prompt !== prompt
+            )
+              throw new SessionBusy({ code: 'CHAT_EDIT_ID_IN_USE' })
+            db.exec('COMMIT')
+            return { id: String(existing.id), started: false }
+          }
+          const source = editSource.get(run, session)
+          if (!source || source.status === 'running')
+            throw new SessionBusy({ code: 'CHAT_EDIT_SOURCE_INVALID' })
+          if (lastRun.get(session)?.status === 'running') throw new SessionBusy({ code: 'SESSION_BUSY' })
+          const inserted = db
+            .prepare('INSERT INTO sessions(id, workspace_id) VALUES (?, ?) ON CONFLICT(id) DO NOTHING')
+            .run(branch, source.workspace_id ?? null)
+          if (!inserted.changes) throw new SessionBusy({ code: 'CHAT_EDIT_ID_IN_USE' })
+          for (const previous of priorTurns.all(session, source.position ?? null)) {
+            const copyId = crypto.randomUUID()
+            copyTurn.run(copyId, branch, previous.id ?? null)
+            copyEvents.run(copyId, previous.id ?? null)
+          }
+          insertRun.run(id, branch, profile, prompt, process.pid, Date.now())
+          db.prepare('INSERT INTO chat_edits VALUES (?, ?, ?)').run(branch, run, id)
+          db.exec('COMMIT')
+        } catch (error) {
+          db.exec('ROLLBACK')
+          throw error
+        }
+        updates.emit(branch)
+        return { id, started: true }
       },
       beginWork(session, prompt, source, workspaceId = defaultWorkspace.id, workStart) {
         let allocated: string | undefined

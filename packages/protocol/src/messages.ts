@@ -143,6 +143,12 @@ const messages = {
   INVALID_SESSION: ['会话格式无效。', 'Invalid conversation request.'],
   SESSION_MODE_MISMATCH: ['请为当前模式选择有效的会话。', 'Select a conversation for the current mode.'],
   SESSION_BUSY: ['该会话已有运行中的任务', 'This conversation already has a task running.'],
+  CHAT_EDIT_SOURCE_INVALID: ['请选择一条已结束的对话消息重新编辑。', 'Select a finished Chat turn to edit.'],
+  CHAT_EDIT_UNSUPPORTED: [
+    '当前会话存储不支持重新编辑。',
+    'The current session store does not support editing.',
+  ],
+  CHAT_EDIT_ID_IN_USE: ['该会话编号已被使用。', 'This conversation ID is already in use.'],
   WORK_ID_IN_USE: ['Work 任务标识已被使用。', 'This Work task ID is already in use.'],
   WORK_UNSUPPORTED: [
     '当前会话存储不支持 Work 任务。',

@@ -93,6 +93,8 @@ export function runStatusForEvent(kind: AgentEvent['kind']): Run['status'] | und
 }
 export interface Session {
   id: string
+  /** For an edited Chat, use the revised prompt to distinguish it from its source conversation. */
+  title?: string
   mode?: Mode
   work?: WorkSource
   workspaceId?: string
@@ -151,6 +153,7 @@ export interface RuntimeInfo {
   workspace: string
   defaultWorkspaceId?: string
   managedWorkspaces?: boolean
+  chatEditing?: boolean
   workspaces?: Workspace[]
   tools: ToolSummary[]
   workTools?: RuntimeInfo['tools']
@@ -215,6 +218,11 @@ export interface RunRequest extends ModelRunOptions {
   model?: string | null
 }
 
+/** Resends an edited Chat prompt in a new conversation. The branch ID makes retries idempotent. */
+export interface ChatEditRequest extends RunRequest {
+  branchId: string
+}
+
 /** Identifies the mode and workspace of a draft or an existing session. */
 export interface SessionScope {
   mode: Mode
@@ -226,6 +234,8 @@ export interface SessionScope {
 export interface ContextPreviewRequest extends SessionScope {
   model: string
   prompt: string
+  /** In Chat, preview only the history preceding this turn. */
+  beforeRunId?: string
 }
 
 /** Estimated input tokens for the first model request, before any new tool calls. */

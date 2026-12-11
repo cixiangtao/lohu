@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import type {
   AgentPluginSummary,
   Change,
+  ChatEditRequest,
   ComputerAccess,
   DirectWorkRequest,
   McpCatalogTool,
@@ -12,6 +13,7 @@ import type {
   ModelSettingsUpdate,
   ReasoningEffort,
   RuntimeInfo,
+  Run,
   RunRequest,
   Session,
   SessionSummary,
@@ -168,6 +170,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     : undefined
   const [registeringWorkspace, setRegisteringWorkspace] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [edit, setEdit] = useState<{ runId: string; text: string }>()
   const draftKey = id ?? mode
   const draft = drafts[draftKey] ?? ''
   const setDraft = (value: string) => setDrafts((previous) => ({ ...previous, [draftKey]: value }))
@@ -197,11 +200,14 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     inFlight = useRef(false)
   const recent = useRef<Partial<Record<Mode, string | null>>>({})
   const workAttempt = useRef<{ key: string; taskId: string } | undefined>(undefined)
+  const editAttempt = useRef<{ key: string; branchId: string } | undefined>(undefined)
   function navigate(to: Route, push = true) {
     active.current = to
     if (!to.id) recent.current[to.mode] = null
     setRoute(to)
     setSession(undefined)
+    setEdit(undefined)
+    editAttempt.current = undefined
     select(undefined)
     setError(undefined)
     setStreamError(false)
@@ -287,9 +293,10 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const context = useContextPreview({
     mode,
     model,
-    prompt: draft.trim(),
+    prompt: (edit?.text ?? draft).trim(),
     sessionId: id ?? undefined,
     workspaceId: id ? undefined : draftWorkspaceId,
+    beforeRunId: edit?.runId,
     enabled: sessionReady,
     extensionsRevision,
     lastCompletedRun: session?.runs.findLast((run) =>
@@ -332,6 +339,15 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     else setError(new LocalizedError({ code: 'WORK_MODEL_SELECTION_REQUIRED' }))
     return false
   }
+  function editPrompt(run: Run) {
+    setEdit({ runId: run.id, text: run.prompt })
+    composerInput.current?.focus()
+  }
+  function cancelEdit() {
+    setEdit(undefined)
+    editAttempt.current = undefined
+    composerInput.current?.focus()
+  }
   async function send(text: string) {
     if (inFlight.current || running || paused || (mode === 'work' && !readyForWork())) return
     inFlight.current = true
@@ -339,10 +355,26 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setError(undefined)
     const origin = active.current
     try {
+      const request: RunRequest = { prompt: text, model, reasoningEffort }
+      if (edit && origin.id) {
+        const key = JSON.stringify([origin.id, edit.runId, request])
+        const branchId = editAttempt.current?.key === key ? editAttempt.current.branchId : crypto.randomUUID()
+        editAttempt.current = { key, branchId }
+        const edited: ChatEditRequest = { ...request, branchId }
+        const job = await api<{ id: string; sessionId: string }>(
+          `sessions/${origin.id}/runs/${edit.runId}/edit`,
+          edited,
+        )
+        if (active.current === origin) {
+          navigate({ mode: 'chat', id: job.sessionId })
+          select(job.id)
+        }
+        await refreshList()
+        return
+      }
       const target =
         origin.id ?? (await api<{ id: string }>('sessions', { workspaceId: selectedWorkspaceId })).id
       if (active.current !== origin) return
-      const request: RunRequest = { prompt: text, model, reasoningEffort }
       const job = await api<{ id: string }>('sessions/' + target + '/runs', request)
       if (active.current === origin) {
         if (!origin.id) navigate({ mode: 'chat', id: target })
@@ -498,7 +530,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         title={
           home
             ? t(mode === 'work' ? 'newTask' : 'newConversation')
-            : (session?.runs[0]?.prompt ?? t(mode === 'work' ? 'workTask' : 'conversation'))
+            : (session?.title ?? session?.runs[0]?.prompt ?? t(mode === 'work' ? 'workTask' : 'conversation'))
         }
         navOpen={navOpen}
         onNavChange={setNav}
@@ -533,9 +565,13 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           composer={
             <Composer
               inputRef={composerInput}
-              value={draft}
+              value={edit?.text ?? draft}
               placeholder={inWorkTask ? t('workFollowUp') : mode === 'work' ? t('workPrompt') : undefined}
-              onChange={setDraft}
+              onChange={(text) => {
+                if (edit) setEdit({ ...edit, text })
+                else setDraft(text)
+              }}
+              onCancelEdit={edit ? cancelEdit : undefined}
               disabled={blocked || !!paused}
               workspaceControl={
                 home && info?.defaultWorkspaceId && info.workspaces && draftWorkspaceId ? (
@@ -591,6 +627,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               selected={detailOpen && detailView === 'trace' ? current?.id : undefined}
               onInspect={inspect}
               work={inWorkTask}
+              onEditPrompt={info?.chatEditing && mode === 'chat' ? editPrompt : undefined}
+              editDisabled={blocked || !!running}
               onApproval={async (approval, allow, always) => {
                 await api('sessions/' + session.id + '/approvals/' + approval, { allow, always })
               }}

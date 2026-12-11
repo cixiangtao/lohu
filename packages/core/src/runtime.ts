@@ -3,6 +3,7 @@ import { basename, isAbsolute, resolve } from 'node:path'
 import { Context, type Component } from 'cordis'
 import { LocalizedError, runStatusForEvent } from '@lohu/protocol'
 import type {
+  ChatEditRequest,
   ContextPreviewRequest,
   ComputerAccess,
   DirectWorkRequest,
@@ -46,6 +47,14 @@ import { openManagedWorkspaceRoot } from './plugins/managed-workspace.ts'
 
 const isWork = (session: Session) => session.mode === 'work' || Boolean(session.work)
 const serviceShutdown = Symbol('Lohu service shutdown')
+
+function chatTurnsBefore(session: Session | undefined, runId: string) {
+  if (!session || isWork(session)) throw new SessionBusy({ code: 'CHAT_EDIT_SOURCE_INVALID' })
+  const index = session.runs.findIndex(({ id }) => id === runId)
+  if (index < 0 || session.runs[index].status === 'running')
+    throw new SessionBusy({ code: 'CHAT_EDIT_SOURCE_INVALID' })
+  return session.runs.slice(0, index)
+}
 
 function temporaryModelError(error: unknown) {
   if (!(error instanceof Error) || !('status' in error)) return false
@@ -215,6 +224,13 @@ export async function createRuntime(config: RuntimeConfig) {
       },
     }
   }
+  function chatLoop(workspace: Workspace | undefined, selected?: ModelSelection) {
+    if (plugins.loop) return defaultLoop
+    if (selected) return modelLoop(toolScope('chat', workspace), (tools) => createModelLoop(selected, tools))
+    return workspace && workspace.directory !== directory
+      ? createScriptedLoop(toolsFor(toolScope('chat', workspace)))
+      : defaultLoop
+  }
   const jobs = new Map<string, { controller: AbortController; done: Promise<void> }>()
   const describe = ({ catalog }: ToolService) =>
     catalog.map(({ name, description, descriptionMessage }) => ({ name, description, descriptionMessage }))
@@ -370,10 +386,11 @@ export async function createRuntime(config: RuntimeConfig) {
       const { tools } = await capabilities(toolScope(scope.mode, resolveScope(scope).workspace))
       return describe(tools)
     },
-    async analyzeContext({ model, prompt, ...scope }: ContextPreviewRequest) {
+    async analyzeContext({ model, prompt, beforeRunId, ...scope }: ContextPreviewRequest) {
       const service = selectModel(model)?.service
       if (!service?.analyzeContext || (scope.mode === 'chat' && plugins.loop)) return null
       const { session, workspace } = resolveScope(scope)
+      const runs = beforeRunId === undefined ? (session?.runs ?? []) : chatTurnsBefore(session, beforeRunId)
       const {
         tools: { catalog },
         instructions,
@@ -400,7 +417,7 @@ export async function createRuntime(config: RuntimeConfig) {
         }
       }
       return prepareContext(service, {
-        history: transcript(session?.runs ?? []),
+        history: transcript(runs),
         prompt,
         tools: catalog,
         taskInstructions: instructions,
@@ -426,15 +443,32 @@ export async function createRuntime(config: RuntimeConfig) {
       if (!selected && (model || options?.reasoningEffort))
         throw new ModelUnavailable({ code: 'MODEL_UNAVAILABLE' })
       const history = transcript(snapshot.runs)
-      let loop = defaultLoop
-      if (!plugins.loop) {
-        if (selected)
-          loop = modelLoop(toolScope('chat', workspace), (tools) => createModelLoop(selected, tools))
-        else if ((workspace?.directory ?? directory) !== directory)
-          loop = createScriptedLoop(toolsFor(toolScope('chat', workspace)))
-      }
+      const loop = chatLoop(workspace, selected)
       const id = sessions.begin(session, selected ? 'model' : defaultProfile, prompt)
       return launch(session, id, loop, prompt, history)
+    },
+    /** Starts a separate Chat at the edited turn and keeps the original conversation available. */
+    editChat(
+      sessionId: string,
+      runId: string,
+      { branchId, prompt, model, reasoningEffort }: ChatEditRequest,
+    ) {
+      if (!sessions.beginChatEdit) throw new SessionBusy({ code: 'CHAT_EDIT_UNSUPPORTED' })
+      const snapshot = sessions.get(sessionId)
+      const history = transcript(chatTurnsBefore(snapshot, runId))
+      const selected = model === null ? undefined : selectModel(model, { reasoningEffort })
+      if (!selected && (model || reasoningEffort)) throw new ModelUnavailable({ code: 'MODEL_UNAVAILABLE' })
+      const loop = chatLoop(workspaceFor(snapshot?.workspaceId), selected)
+      const { id, started } = sessions.beginChatEdit(
+        sessionId,
+        runId,
+        branchId,
+        selected ? 'model' : defaultProfile,
+        prompt,
+      )
+      return started
+        ? launch(branchId, id, loop, prompt, history)
+        : { id, done: jobs.get(id)?.done ?? Promise.resolve() }
     },
     startWork(sessionId: string, { taskId, sourceRunId, model, reasoningEffort }: WorkRequest) {
       const source = sessions.get(sessionId)

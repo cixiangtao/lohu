@@ -12,6 +12,7 @@ export function useContextPreview({
   prompt,
   sessionId,
   workspaceId,
+  beforeRunId,
   enabled,
   lastCompletedRun,
   extensionsRevision,
@@ -29,6 +30,7 @@ export function useContextPreview({
     prompt,
     sessionId,
     workspaceId,
+    beforeRunId,
     lastCompletedRun,
     extensionsRevision,
     attempt,
@@ -39,7 +41,7 @@ export function useContextPreview({
     if (!model || !enabled) return
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      const request: ContextPreviewRequest = { mode, model, prompt, sessionId, workspaceId }
+      const request: ContextPreviewRequest = { mode, model, prompt, sessionId, workspaceId, beforeRunId }
       void api<ContextAnalysis | null>('context', request, controller.signal)
         .then((analysis) => {
           if (!controller.signal.aborted) {
@@ -54,7 +56,7 @@ export function useContextPreview({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [key, enabled, mode, model, prompt, sessionId, workspaceId])
+  }, [key, enabled, mode, model, prompt, sessionId, workspaceId, beforeRunId])
 
   const state: ContextPreviewState = !model
     ? { status: 'local' }

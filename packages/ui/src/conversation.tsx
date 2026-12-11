@@ -1,7 +1,17 @@
 import { copyFor, useLocale } from './locale.js'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { cn } from 'cn'
-import { ArrowUp, ChevronRight, FileText, FolderOpen, Route, Search, Square, Terminal } from 'lucide-react'
+import {
+  ArrowUp,
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  Pencil,
+  Route,
+  Search,
+  Square,
+  Terminal,
+} from 'lucide-react'
 import { defaultLocale, eventText, type Locale, type Mode, type Profile, type Run } from '@lohu/protocol'
 import { Markdown } from './markdown.js'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from './components/input-group.js'
@@ -64,6 +74,7 @@ export function Composer({
   contextControl,
   placeholder,
   inputRef,
+  onCancelEdit,
 }: {
   value: string
   onChange: (text: string) => void
@@ -78,8 +89,11 @@ export function Composer({
   contextControl?: ReactNode
   placeholder?: string
   inputRef?: import('react').Ref<HTMLTextAreaElement>
+  onCancelEdit?: () => void
 }) {
   const { locale, t } = useLocale()
+  const editHelp = useId()
+  const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : 'sendTask')
   const mode = model || (profile ? profileText(profile, locale) : undefined)
   const send = () => {
     if (!running && !disabled && value.trim()) onSend(value.trim())
@@ -92,9 +106,24 @@ export function Composer({
       }}
     >
       <InputGroup className="ha-composer">
+        {onCancelEdit && (
+          <InputGroupAddon align="block-start" className="ha-composer-edit">
+            <span id={editHelp}>{t('editingPrompt')}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={disabled && !running}
+              onClick={onCancelEdit}
+            >
+              {t('cancelPromptEdit')}
+            </Button>
+          </InputGroupAddon>
+        )}
         <InputGroupTextarea
           ref={inputRef}
           aria-label={t('taskContent')}
+          aria-describedby={onCancelEdit ? editHelp : undefined}
           value={value}
           placeholder={placeholder ?? t('defaultPrompt')}
           maxLength={8000}
@@ -131,8 +160,8 @@ export function Composer({
               <Button
                 className="ha-send"
                 size="icon"
-                aria-label={t('sendTask')}
-                title={t('sendTask')}
+                aria-label={sendLabel}
+                title={sendLabel}
                 type="submit"
                 disabled={disabled || !value.trim()}
               >
@@ -204,6 +233,8 @@ export function MessageList({
   afterLast,
   work = false,
   onApproval,
+  onEditPrompt,
+  editDisabled,
 }: {
   runs: Run[]
   selected?: string
@@ -211,6 +242,8 @@ export function MessageList({
   afterLast?: ReactNode
   work?: boolean
   onApproval?: (id: string, allow: boolean, always?: boolean) => Promise<void>
+  onEditPrompt?: (run: Run) => void
+  editDisabled?: boolean
 }) {
   const { locale, t } = useLocale()
   const bottom = useRef<HTMLDivElement>(null)
@@ -254,8 +287,25 @@ export function MessageList({
         return (
           <article key={run.id}>
             {(!work || index > 0) && (
-              <div className="ha-question">
-                <p>{run.prompt}</p>
+              <div>
+                <div className="ha-question">
+                  <p>{run.prompt}</p>
+                </div>
+                {onEditPrompt && (
+                  <div className="ha-message-actions ha-question-actions">
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={t('editPrompt')}
+                      title={t('editPrompt')}
+                      disabled={editDisabled || streaming}
+                      onClick={() => onEditPrompt(run)}
+                    >
+                      <Pencil aria-hidden="true" />
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
             <div className="ha-response">

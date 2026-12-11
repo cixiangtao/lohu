@@ -15,6 +15,7 @@ import {
   type MessageParams,
   type RuntimeInfo,
   isReasoningEffort,
+  type ChatEditRequest,
   type ContextPreviewRequest,
   type DirectWorkRequest,
   type RunRequest,
@@ -55,6 +56,13 @@ async function runFrom(req: IncomingMessage): Promise<RunRequest> {
     throw new ModelSettingsError({ code: 'INVALID_RUN' })
   })
   return promptFrom(value)
+}
+
+async function chatEditFrom(req: IncomingMessage): Promise<ChatEditRequest> {
+  const value = await readJson(req).catch(() => undefined)
+  if (!value || typeof value !== 'object' || !('branchId' in value) || !isId(value.branchId))
+    throw new ModelSettingsError({ code: 'INVALID_RUN' })
+  return { ...promptFrom(value), branchId: value.branchId }
 }
 
 async function checkpointCursor(req: IncomingMessage) {
@@ -120,11 +128,15 @@ async function contextFrom(req: IncomingMessage): Promise<ContextPreviewRequest>
   const sessionId = 'sessionId' in value ? value.sessionId : undefined
   if (sessionId !== undefined && !isId(sessionId))
     throw new ModelSettingsError({ code: 'INVALID_SESSION_SELECTION' })
+  const beforeRunId = 'beforeRunId' in value ? value.beforeRunId : undefined
+  if (beforeRunId !== undefined && (value.mode !== 'chat' || !sessionId || !isId(beforeRunId)))
+    throw new ModelSettingsError({ code: 'INVALID_CONTEXT_PREVIEW' })
   return {
     mode: value.mode,
     model: value.model,
     prompt: value.prompt.trim(),
     sessionId,
+    beforeRunId,
     workspaceId: workspaceFrom(value),
   }
 }
@@ -167,6 +179,7 @@ export function webServer(
     workspace: runtime.workspace,
     defaultWorkspaceId: runtime.workspaces?.defaultId,
     managedWorkspaces: runtime.managedWorkspaces,
+    chatEditing: typeof runtime.sessions.beginChatEdit === 'function',
     workspaces: runtime.workspaces?.list().filter(({ parentId }) => !parentId),
   })
   function workbenchTools(locale: Locale) {
@@ -385,7 +398,7 @@ export function webServer(
         return send(res, 202, { sessionId: request.taskId, id: job.id })
       }
       const match =
-        /^\/api\/sessions\/([a-f0-9-]{36})(?:\/(runs)(?:\/([a-f0-9-]{36})\/(cancel|resume|end))?)?$/.exec(
+        /^\/api\/sessions\/([a-f0-9-]{36})(?:\/(runs)(?:\/([a-f0-9-]{36})\/(cancel|resume|end|edit))?)?$/.exec(
           path,
         )
       const approval = /^\/api\/sessions\/([a-f0-9-]{36})\/approvals\/([a-f0-9-]{36})$/.exec(path)
@@ -418,6 +431,12 @@ export function webServer(
           const job = runtime.start(id, prompt, model, { reasoningEffort })
           job.done.catch((error) => console.error('会话写入失败', error))
           return send(res, 202, { id: job.id })
+        }
+        if (method === 'POST' && runAction === 'edit') {
+          const request = await chatEditFrom(req)
+          const job = runtime.editChat(id, runId, request)
+          job.done.catch((error) => console.error('会话写入失败', error))
+          return send(res, 202, { sessionId: request.branchId, id: job.id })
         }
         if (method === 'POST' && runAction === 'resume') {
           const job = runtime.resumeWork(id, runId, await checkpointCursor(req))

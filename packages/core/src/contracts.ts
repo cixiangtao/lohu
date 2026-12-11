@@ -183,6 +183,14 @@ export interface SessionStore {
   get(id: string): Session | undefined
   /** Starts a run and atomically records its model selection when Work can resume. */
   begin(session: string, profile: Profile, prompt: string, workStart?: WorkStartEvent): string
+  /** Copies the earlier turns and starts an edited Chat turn in one transaction. */
+  beginChatEdit?(
+    session: string,
+    run: string,
+    branch: string,
+    profile: Profile,
+    prompt: string,
+  ): { id: string; started: boolean }
   /** Creates a task and its first run together. Returns undefined if the task ID already exists. */
   beginWork?(
     session: string,
