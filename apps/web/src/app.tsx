@@ -29,6 +29,7 @@ import type {
 import {
   attachmentPrompt,
   attachmentPromptTitle,
+  currentGoal,
   latestManualCompact,
   isReasoningEffort,
   modelReference,
@@ -349,6 +350,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     }
   }, [route, id])
   const toolQuery = new URLSearchParams({ mode })
+  const draftGoal = mode === 'work' && !id && goalEnabled ? true : undefined
+  const goalRevision = mode === 'work' && session ? currentGoal(session.runs)?.revision : undefined
+  if (draftGoal) toolQuery.set('draftGoal', '1')
   if (id) toolQuery.set('sessionId', id)
   else if (draftWorkspaceId) toolQuery.set('workspaceId', draftWorkspaceId)
   const toolRoute = 'tools?' + toolQuery.toString()
@@ -365,7 +369,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         if (!controller.signal.aborted) setToolList({ route: toolRoute, tools: [], error: e })
       })
     return () => controller.abort()
-  }, [detailOpen, detailView, sessionReady, toolRoute, extensionsRevision])
+  }, [detailOpen, detailView, sessionReady, toolRoute, extensionsRevision, goalRevision])
   const listVersion = useRef(0)
   async function refreshList() {
     const version = ++listVersion.current
@@ -381,6 +385,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const inWorkTask = mode === 'work' && id !== null
   const compactRecord = latestManualCompact(session?.runs ?? [])
   const context = useContextPreview({
+    draftGoal,
+    goalRevision,
     compactedThrough: compactRecord?.throughRunId,
     mode,
     model,

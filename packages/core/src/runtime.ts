@@ -241,7 +241,12 @@ export async function createRuntime(config: RuntimeConfig) {
       workspaceParentId: workspace?.parentId,
     }
   }
-  function toolsFor(scope: ToolScope, skillTools?: ToolService, history = emptyHistory): ToolService {
+  function toolsFor(
+    scope: ToolScope,
+    skillTools?: ToolService,
+    history = emptyHistory,
+    goalTools?: ToolService,
+  ): ToolService {
     const { mode, directory: root, permissions } = scope
     const extraRoots =
       permissions &&
@@ -253,12 +258,9 @@ export async function createRuntime(config: RuntimeConfig) {
       plugins.tools || (root === directory && !extraRoots) ? tools : createWorkspaceTools(root, extraRoots)
     const base = mode === 'work' ? workTools(root, readTools, extraRoots, permissions) : readTools
     const controls = mode === 'work' && workflow
-    const storedGoal =
-      mode === 'work' && scope.sessionId ? currentGoal(sessions.get(scope.sessionId)?.runs ?? []) : undefined
-    const goal = storedGoal?.status === 'active' ? storedGoal : undefined
     const contributions = [
       history,
-      ...(goal && scope.sessionId ? [goals.tools(scope.sessionId, scope.runId, goal)] : []),
+      ...(goalTools ? [goalTools] : []),
       ...(controls ? [controls.tools(scope)] : []),
       ...(toolProvider?.forScope(scope) ?? []),
     ]
@@ -280,14 +282,14 @@ export async function createRuntime(config: RuntimeConfig) {
     scope: ToolScope,
     prompt = '',
     history = emptyHistory,
-    draftDirectories?: string[],
+    draft?: Pick<ContextPreviewRequest, 'writableDirectories' | 'draftGoal'>,
   ) {
     const skills = await skillProvider?.forScope(scope, prompt)
     const directories =
       scope.mode === 'work' &&
       (scope.sessionId
         ? sessions.workPermissions?.get(scope.sessionId)?.writableDirectories
-        : draftDirectories)
+        : draft?.writableDirectories)
     const fileInstructions =
       directories && directories.length
         ? '本任务还允许内置文件工具使用以下目录中的绝对路径。工作区内仍使用相对路径。\n' +
@@ -295,13 +297,21 @@ export async function createRuntime(config: RuntimeConfig) {
         : undefined
     const board = scope.mode === 'work' && workflow?.board(scope.sessionId)
     const goal =
-      scope.mode === 'work' && scope.sessionId && currentGoal(sessions.get(scope.sessionId)?.runs ?? [])
+      scope.mode === 'work' && scope.sessionId
+        ? currentGoal(sessions.get(scope.sessionId)?.runs ?? [])
+        : undefined
+    const objective =
+      scope.mode === 'work' && !scope.sessionId && draft?.draftGoal
+        ? prompt
+        : goal?.status === 'active'
+          ? goal.objective
+          : undefined
     const goalInstructions =
-      goal &&
-      goal.status === 'active' &&
-      'Active user goal: ' +
-        goal.objective +
-        '\nUse prior completed work. Before the final answer call report_goal when the objective is achieved or blocked, with evidence. Otherwise record progress for the next round.'
+      objective === undefined
+        ? undefined
+        : 'Active user goal: ' +
+          objective +
+          '\nUse prior completed work. Before the final answer call report_goal when the objective is achieved or blocked, with evidence. Otherwise record progress for the next round.'
     const workflowInstructions =
       board &&
       [
@@ -317,7 +327,12 @@ export async function createRuntime(config: RuntimeConfig) {
         .filter(Boolean)
         .join('\n')
     return {
-      tools: toolsFor(scope, skills?.tools, history),
+      tools: toolsFor(
+        scope,
+        skills?.tools,
+        history,
+        objective === undefined ? undefined : goals.tools(scope.sessionId, scope.runId, goal),
+      ),
       instructions:
         [skills?.instructions, fileInstructions, workflowInstructions, goalInstructions]
           .filter(Boolean)
@@ -682,7 +697,12 @@ export async function createRuntime(config: RuntimeConfig) {
     },
     async availableTools(scope: SessionScope) {
       const { session, workspace } = resolveScope(scope)
-      const { tools } = await capabilities(toolScope(scope.mode, workspace, undefined, session?.id))
+      const { tools } = await capabilities(
+        toolScope(scope.mode, workspace, undefined, session?.id),
+        '',
+        emptyHistory,
+        scope,
+      )
       return describe(tools)
     },
     compact(id: string, model?: string | null): CompactResult {
@@ -710,7 +730,7 @@ export async function createRuntime(config: RuntimeConfig) {
         toolScope(scope.mode, workspace, undefined, session?.id, model),
         prompt,
         emptyHistory,
-        scope.writableDirectories,
+        scope,
       )
       if (scope.mode === 'work') {
         const context = session ? workContinuation(session.runs) : undefined

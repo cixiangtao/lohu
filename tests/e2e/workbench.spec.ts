@@ -519,6 +519,23 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
   const availableTools = page.getByRole('list', { name: '可用工具' })
   await expect(availableTools.getByText('project_marker', { exact: true })).toBeVisible()
   await expect(availableTools.getByText('create_document', { exact: true })).toBeVisible()
+  const toggleGoal = page.getByRole('button', { name: '跨轮目标', exact: true })
+  const nextBudget = (goal: boolean) =>
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/context') &&
+        Boolean(response.request().postDataJSON().draftGoal) === goal,
+    )
+  const activeBudget = nextBudget(true)
+  await toggleGoal.click()
+  await expect(availableTools.getByText('report_goal', { exact: true })).toBeVisible()
+  const activeAnalysis = await (await activeBudget).json()
+  const plainBudget = nextBudget(false)
+  await toggleGoal.click()
+  await expect(availableTools.getByText('report_goal', { exact: true })).toHaveCount(0)
+  const plainAnalysis = await (await plainBudget).json()
+  expect(activeAnalysis.tokens.toolDefinitions).toBeGreaterThan(plainAnalysis.tokens.toolDefinitions)
+  expect(activeAnalysis.tokens.instructions).toBeGreaterThan(plainAnalysis.tokens.instructions)
   await page.getByRole('button', { name: '关闭运行详情' }).click()
   const directRequest = page.waitForRequest(
     (request) => request.method() === 'POST' && request.url().endsWith('/api/work'),

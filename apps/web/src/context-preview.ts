@@ -18,12 +18,15 @@ export function useContextPreview({
   compactedThrough,
   extensionsRevision,
   writableDirectories,
+  draftGoal,
+  goalRevision,
 }: Omit<ContextPreviewRequest, 'model'> & {
   model: string | null
   enabled: boolean
   lastCompletedRun?: string
   compactedThrough?: string
   extensionsRevision?: number
+  goalRevision?: string
 }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<{ scope: string; prompt: string; state: ContextPreviewState }>()
@@ -38,6 +41,8 @@ export function useContextPreview({
     compactedThrough,
     extensionsRevision,
     writableDirectories,
+    draftGoal,
+    goalRevision,
     attempt,
   ])
 
@@ -56,6 +61,7 @@ export function useContextPreview({
         workspaceId,
         beforeRunId,
         writableDirectories: sessionId ? undefined : writableDirectories,
+        draftGoal,
       }
       void api<ContextAnalysis | null>('context', request, controller.signal)
         .then((analysis) => settle(analysis ? { status: 'ready', analysis } : { status: 'unavailable' }))
@@ -65,7 +71,18 @@ export function useContextPreview({
       clearTimeout(timer)
       controller.abort()
     }
-  }, [scope, enabled, mode, model, prompt, sessionId, workspaceId, beforeRunId, writableDirectories])
+  }, [
+    scope,
+    enabled,
+    mode,
+    model,
+    prompt,
+    sessionId,
+    workspaceId,
+    beforeRunId,
+    writableDirectories,
+    draftGoal,
+  ])
 
   let state: ContextPreviewState = { status: 'loading' }
   if (!model) state = { status: 'local' }

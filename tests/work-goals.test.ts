@@ -1,10 +1,75 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createRuntime, type ModelService } from '@lohu/core'
+import { createRuntime, estimateContextByBytes, type ModelService } from '@lohu/core'
 import { currentGoal } from '@lohu/protocol'
 import { expect, test } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
+
+test('启用跨轮目标的草稿预览与第一轮使用相同的目标指令和工具', async ({ onTestFinished }) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-goal-preview-'))
+  const objective = '核对两份资料'
+  const instructions: string[] = []
+  let available: string[] = []
+  const model: ModelService = {
+    analyzeContext(input) {
+      if (input.tools.length && input.taskInstructions) instructions.push(input.taskInstructions)
+      return estimateContextByBytes(input)
+    },
+    async decide(messages, tools, _signal, context) {
+      if (messages.at(-1)?.role === 'tool') return { kind: 'answer', text: '已完成' }
+      available = tools.map((t) => t.name)
+      expect(context).toContain(instructions[0])
+      return {
+        kind: 'tools',
+        text: '',
+        calls: [
+          {
+            id: 'done',
+            name: 'report_goal',
+            args: JSON.stringify({ status: 'completed', reason: '已核对' }),
+          },
+        ],
+      }
+    },
+  }
+  const runtime = await createRuntime({
+    directory,
+    profile: 'model',
+    database: ':memory:',
+    plugins: {
+      modelProvider: {
+        provide: ['modelProvider'],
+        apply: (ctx) =>
+          ctx.provide('modelProvider', { current: () => ({ name: 'fixture', service: model }) }),
+      },
+    },
+  })
+  onTestFinished(async () => {
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const scope = { mode: 'work' as const, model: 'fixture', prompt: objective }
+  const plain = await runtime.analyzeContext(scope)
+  instructions.length = 0
+  const preview = await runtime.analyzeContext({ ...scope, draftGoal: true })
+  expect(instructions[0]).toContain('Active user goal: ' + objective)
+  expect(preview!.tokens.instructions).toBeGreaterThan(plain!.tokens.instructions)
+  expect(preview!.tokens.toolDefinitions).toBeGreaterThan(plain!.tokens.toolDefinitions)
+  expect(preview!.tokens.draft).toEqual(plain!.tokens.draft)
+  const catalog = await runtime.availableTools({ mode: 'work', draftGoal: true })
+  const id = crypto.randomUUID()
+  await runtime.createWork({
+    taskId: id,
+    prompt: objective,
+    goal: { objective, autoResume: false, maxRounds: 1 },
+  }).done
+  expect(available).toEqual(catalog.map((t) => t.name))
+  expect(currentGoal(runtime.sessions.get(id)!.runs)?.status).toBe('completed')
+  expect(await runtime.availableTools({ mode: 'work', sessionId: id })).not.toContainEqual(
+    expect.objectContaining({ name: 'report_goal' }),
+  )
+})
 
 test('重启一次自动接续原轮，连续重启后等待人工选择', async ({ onTestFinished }) => {
   const directory = await mkdtemp(join(tmpdir(), 'lohu-recovery-'))

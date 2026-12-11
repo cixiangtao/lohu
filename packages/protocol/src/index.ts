@@ -370,6 +370,8 @@ export interface SessionScope {
   mode: Mode
   sessionId?: string
   workspaceId?: string
+  /** The new Work will use its prompt as a persistent goal. */
+  draftGoal?: boolean
 }
 
 /** Inputs for a local preview of the next Chat or Work request. */

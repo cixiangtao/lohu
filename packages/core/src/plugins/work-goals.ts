@@ -107,7 +107,11 @@ export function createWorkGoals(sessions: SessionStore, driver: Driver) {
     if (change.action === 'resume' || (change.action === 'save' && !goal)) advance(id, 'operator')
     else if (change.action === 'save' && goal?.status === 'completed') advance(id, 'operator')
   }
-  function tools(sessionId: string, runId: string | undefined, goal: WorkGoal): ToolService {
+  function tools(
+    sessionId: string | undefined,
+    runId: string | undefined,
+    goal: WorkGoal | undefined,
+  ): ToolService {
     return {
       catalog: [
         {
@@ -134,8 +138,10 @@ export function createWorkGoals(sessions: SessionStore, driver: Driver) {
           reason.length > 8000
         )
           throw new LocalizedError({ code: 'WORK_GOAL_INVALID' })
-        const session = sessions.get(sessionId)
+        const session = sessionId && sessions.get(sessionId)
         if (
+          !goal ||
+          !runId ||
           !session ||
           session.runs.at(-1)?.id !== runId ||
           currentGoal(session.runs)?.revision !== goal.revision

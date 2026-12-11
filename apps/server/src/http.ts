@@ -155,6 +155,9 @@ async function contextFrom(req: IncomingMessage): Promise<ContextPreviewRequest>
   if (beforeRunId !== undefined && (value.mode !== 'chat' || !sessionId || !isId(beforeRunId)))
     throw new ModelSettingsError({ code: 'INVALID_CONTEXT_PREVIEW' })
   const directories = 'writableDirectories' in value ? value.writableDirectories : undefined
+  const draftGoal = 'draftGoal' in value ? value.draftGoal : undefined
+  if (draftGoal !== undefined && (typeof draftGoal !== 'boolean' || value.mode !== 'work' || sessionId))
+    throw new ModelSettingsError({ code: 'INVALID_CONTEXT_PREVIEW' })
   if (
     directories !== undefined &&
     (value.mode !== 'work' ||
@@ -171,6 +174,7 @@ async function contextFrom(req: IncomingMessage): Promise<ContextPreviewRequest>
     beforeRunId,
     workspaceId: workspaceFrom(value),
     writableDirectories: directories,
+    draftGoal,
   }
 }
 
@@ -312,8 +316,10 @@ export function webServer(
         const mode = query.get('mode')
         const sessionId = query.get('sessionId') ?? undefined
         const workspaceId = query.get('workspaceId') ?? undefined
+        const draftGoal = query.get('draftGoal')
         if (
           (mode !== 'chat' && mode !== 'work') ||
+          (draftGoal !== null && (draftGoal !== '1' || mode !== 'work' || sessionId !== undefined)) ||
           (sessionId !== undefined && !isId(sessionId)) ||
           (workspaceId !== undefined && !isId(workspaceId))
         )
@@ -321,7 +327,10 @@ export function webServer(
         return send(
           res,
           200,
-          localizedTools(await runtime.availableTools({ mode, sessionId, workspaceId }), locale),
+          localizedTools(
+            await runtime.availableTools({ mode, sessionId, workspaceId, draftGoal: draftGoal === '1' }),
+            locale,
+          ),
         )
       }
       if (settings && method === 'GET' && (path === '/api/model-settings' || path === '/api/models')) {
