@@ -105,6 +105,24 @@ const messages = {
   INVALID_API_KEY: ['API Key 格式无效。', 'Invalid API key format.'],
   API_KEY_REQUIRED: ['请填写此服务商的 API Key。', 'Enter an API key for this provider.'],
   INVALID_MODEL_PROVIDER: ['未知的模型服务商。', 'Unknown model provider.'],
+  INVALID_MODEL_PROTOCOL: ['请选择支持的模型 API 协议。', 'Select a supported model API protocol.'],
+  INVALID_MODEL_PATH: ['请填写 API 根地址下的请求路径。', 'Enter a request path under the API base URL.'],
+  INVALID_MODEL_AUTH: [
+    '请检查鉴权方式和密钥请求头名称。',
+    'Check the authentication method and key header name.',
+  ],
+  INVALID_PROVIDER_MODELS: [
+    '请填写有效的模型 ID，每个连接最多 256 个。',
+    'Enter valid model IDs, up to 256 per connection.',
+  ],
+  MODEL_ENDPOINT_CHANGED: [
+    '请将新的地址、协议或请求路径另存为服务商。',
+    'Save a changed address, protocol, or request path as a new provider.',
+  ],
+  MODEL_PROBE_FAILED: [
+    '{name} 的模型测试失败，请检查协议、请求路径和模型 ID。',
+    'The model test for {name} failed. Check the protocol, request path, and model ID.',
+  ],
   INVALID_MODEL_BASE_URL: [
     '请填写完整的 HTTP 或 HTTPS API 地址，地址中不能包含登录信息、查询参数或片段。',
     'Enter an HTTP or HTTPS API base URL without embedded credentials, a query, or a fragment.',

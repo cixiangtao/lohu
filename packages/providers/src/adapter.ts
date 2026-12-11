@@ -1,4 +1,4 @@
-import type { ModelService } from '@lohu/core'
+import { estimateContextByBytes, type ModelService, type ModelContextInput } from '@lohu/core'
 import {
   LocalizedError,
   type MessageCode,
@@ -9,6 +9,8 @@ import {
 /** Server-side implementation of a provider. Only its catalog metadata is sent to the workbench. */
 export interface ModelAdapter extends ModelProviderDefinition {
   listModels(apiKey: string): Promise<string[]>
+  /** Explicit connection test for endpoints with a user-supplied model list. */
+  testModel?(apiKey: string): Promise<void>
   createModel(apiKey: string, model: string, options?: ModelRunOptions): ModelService
 }
 
@@ -20,6 +22,11 @@ export interface ModelCredential {
 
 export interface Transport {
   fetch?: typeof globalThis.fetch
+}
+
+export interface GatewayGenerationOptions {
+  stream: boolean
+  maxOutputTokens?: number
 }
 
 const catalogErrors: Partial<Record<number, MessageCode>> = {
@@ -42,4 +49,11 @@ export const instructions =
 /** Appends the scoped instruction block using the same representation as the preview. */
 export function combineInstructions(base: string, scoped?: string) {
   return scoped ? base + '\n\n' + scoped : base
+}
+
+export function estimateGatewayContext(input: ModelContextInput) {
+  return estimateContextByBytes({
+    ...input,
+    taskInstructions: combineInstructions(instructions, input.taskInstructions),
+  })
 }

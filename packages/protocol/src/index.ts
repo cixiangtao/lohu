@@ -226,6 +226,29 @@ export interface ModelPreset {
   reasoningEfforts?: readonly ReasoningEffort[]
 }
 
+/** Generation protocols supported by a user-defined model connection. Paths are relative to its API root. */
+export const modelProtocols = {
+  'chat-completions': { label: 'OpenAI Chat Completions', path: '/chat/completions', auth: 'bearer' },
+  responses: { label: 'OpenAI Responses', path: '/responses', auth: 'bearer' },
+  messages: { label: 'Anthropic Messages', path: '/messages', auth: 'header' },
+} as const
+export type ModelProtocol = keyof typeof modelProtocols
+export type ModelAuth = 'bearer' | 'header' | 'none'
+
+export interface CustomModelEndpoint {
+  protocol: ModelProtocol
+  requestPath: string
+  auth: ModelAuth
+  keyHeader?: string
+  stream: boolean
+}
+
+export interface CustomModelConnection extends CustomModelEndpoint {
+  name: string
+  baseURL: string
+  modelIds: string[]
+}
+
 /** Public catalog supplied by an adapter. Preset IDs are native to the provider. */
 export interface ModelProviderDefinition {
   id: string
@@ -233,6 +256,7 @@ export interface ModelProviderDefinition {
   keyUrl?: string
   /** The user-configured API root of a compatible connection. */
   baseURL?: string
+  custom?: CustomModelEndpoint
   /** Fetch the account catalog when the user opens the model picker. */
   remoteCatalog?: boolean
   models: readonly ModelPreset[]
@@ -243,12 +267,9 @@ export interface ModelProviderInfo extends ModelProviderDefinition {
 }
 
 /** Existing provider IDs may reuse their stored key. A new compatible connection supplies its own key. */
-export interface ModelSettingsUpdate {
+export interface ModelSettingsUpdate extends Partial<CustomModelConnection> {
   provider?: string
   apiKey?: string
-  /** Supply the endpoint and optional display name when adding a compatible connection. */
-  baseURL?: string
-  name?: string
 }
 
 export interface ModelCatalog {
@@ -326,7 +347,8 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 /** Existing unqualified model IDs and settings belong to this provider. */
 export const legacyModelProvider = 'openai'
 
-/** A settings action. Saved compatible connections each receive their own provider ID. */
+/** Settings actions. The earlier name defaults to the original Chat Completions connection. */
+export const newCustomProvider = 'custom'
 export const newCompatibleProvider = 'openai-compatible'
 
 export function isProviderModelId(value: unknown): value is string {

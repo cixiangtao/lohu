@@ -9,7 +9,7 @@ import { openRouterProvider } from './gateway.ts'
 export type { ModelAdapter, ModelCredential, Transport } from './adapter.ts'
 export { anthropicProvider } from './anthropic/index.ts'
 export { openAIProvider, searchWeb } from './openai/index.ts'
-export { compatibleProvider, openRouterProvider } from './gateway.ts'
+export { compatibleProvider, customProvider, openRouterProvider } from './gateway.ts'
 
 /** Built-in adapters in workbench display order. Hosts can supply their own registry. */
 export const modelAdapters: readonly ModelAdapter[] = [
@@ -40,7 +40,7 @@ export function modelProviderPlugin(
           const adapter = adapters.find(({ id }) => id === ref.provider)
           if (!adapter) return
           const config = read(ref.provider)
-          if (!config?.apiKey) return
+          if (!config || (!config.apiKey && adapter.custom?.auth !== 'none')) return
           return {
             name,
             reasoningEffort: options?.reasoningEffort,

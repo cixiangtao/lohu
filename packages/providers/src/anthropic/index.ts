@@ -11,6 +11,7 @@ import {
   catalogError,
   combineInstructions,
   instructions,
+  type GatewayGenerationOptions,
   type ModelAdapter,
   type Transport,
 } from '../adapter.ts'
@@ -82,11 +83,16 @@ function messagesFor(history: readonly Message[], batches: NativeBatches): Anthr
   return messages
 }
 
-function messagesModel(client: Anthropic, model: string, effort?: ReasoningEffort): ModelService {
+export function messagesModel(
+  client: Anthropic,
+  model: string,
+  effort?: ReasoningEffort,
+  gateway?: GatewayGenerationOptions,
+): ModelService {
   if (effort === 'none' || effort === 'minimal')
     throw new LocalizedError({ code: 'INVALID_REASONING_EFFORT' })
   const batches: NativeBatches = new WeakMap()
-  const preset = models.some(({ id }) => id === model)
+  const preset = !gateway && models.some(({ id }) => id === model)
   return {
     analyzeContext(input) {
       const estimate = estimateContextByBytes({
@@ -96,25 +102,27 @@ function messagesModel(client: Anthropic, model: string, effort?: ReasoningEffor
       return { ...estimate, contextWindow: preset ? 1_000_000 : null }
     },
     async decide(messages, tools, signal, scoped, reportUsage, reportOutput) {
-      const stream = client.messages.stream(
-        {
-          model,
-          max_tokens: preset ? 64_000 : 4096,
-          output_config: effort ? { effort } : undefined,
-          system: combineInstructions(instructions, scoped),
-          messages: messagesFor(messages, batches),
-          tools: tools.length
-            ? tools.map(({ name, description, parameters }) => ({
-                name,
-                description,
-                input_schema: { ...parameters, type: 'object' },
-              }))
-            : undefined,
-        },
-        { signal },
-      )
-      if (reportOutput) stream.on('text', (text) => reportOutput({ channel: 'answer', text }))
-      const response = await stream.finalMessage()
+      const request: Anthropic.MessageCreateParamsNonStreaming = {
+        model,
+        max_tokens: gateway?.maxOutputTokens ?? (preset ? 64_000 : 4096),
+        output_config: effort ? { effort } : undefined,
+        system: combineInstructions(instructions, scoped),
+        messages: messagesFor(messages, batches),
+        tools: tools.length
+          ? tools.map(({ name, description, parameters }) => ({
+              name,
+              description,
+              input_schema: { ...parameters, type: 'object' },
+            }))
+          : undefined,
+      }
+      let response: Anthropic.Message
+      if (gateway?.stream === false) response = await client.messages.create(request, { signal })
+      else {
+        const stream = client.messages.stream(request, { signal })
+        if (reportOutput) stream.on('text', (text) => reportOutput({ channel: 'answer', text }))
+        response = await stream.finalMessage()
+      }
       const usage = response.usage
       const input =
         usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0)

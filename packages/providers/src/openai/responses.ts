@@ -8,18 +8,18 @@ import type {
 } from 'openai/resources/responses/responses'
 import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems'
 import type { Message, ModelService, ReasoningEffort, ToolDescription } from '@lohu/core'
-import { combineInstructions } from '../adapter.ts'
+import { combineInstructions, estimateGatewayContext, type GatewayGenerationOptions } from '../adapter.ts'
 import { contextAnalyzer } from './context.ts'
 
 // Image tokens are estimated separately from the base64 transport encoding.
 const highDetailImageTokens = 4096
 
-function serialize(message: Message): ResponseInput {
+function serialize(message: Message, includePhase = true): ResponseInput {
   switch (message.role) {
     case 'user':
       return [{ role: 'user', content: message.text }]
     case 'assistant':
-      return [{ role: 'assistant', phase: 'final_answer', content: message.text }]
+      return [{ role: 'assistant', ...(includePhase && { phase: 'final_answer' }), content: message.text }]
     case 'tool': {
       const { id, text, images } = message
       return [
@@ -41,7 +41,8 @@ function serialize(message: Message): ResponseInput {
     }
     case 'request': {
       const items: ResponseInput = []
-      if (message.text) items.push({ role: 'assistant', phase: 'commentary', content: message.text })
+      if (message.text)
+        items.push({ role: 'assistant', ...(includePhase && { phase: 'commentary' }), content: message.text })
       for (const call of message.calls) {
         items.push({ type: 'function_call', call_id: call.id, name: call.name, arguments: call.args })
       }
@@ -72,6 +73,7 @@ async function readResponse(
   request: ResponseCreateParamsNonStreaming,
   signal: AbortSignal,
   reportOutput?: (delta: ModelOutputDelta) => void,
+  requestSummary = true,
 ) {
   const options = { signal, timeout: 300_000 }
   if (!reportOutput) return await client.responses.create(request, options)
@@ -79,7 +81,7 @@ async function readResponse(
   const open = (reasoning: typeof request.reasoning) =>
     client.responses.create({ ...request, reasoning, stream: true }, options)
   let stream
-  if (request.reasoning?.effort === 'none') stream = await open(request.reasoning)
+  if (!requestSummary || request.reasoning?.effort === 'none') stream = await open(request.reasoning)
   else {
     try {
       stream = await open({ ...request.reasoning, summary: 'auto' })
@@ -150,15 +152,18 @@ export function responsesModel(
   model: string,
   instructions: string,
   reasoningEffort?: ReasoningEffort,
+  gateway?: GatewayGenerationOptions,
 ): ModelService {
   const nativeBatches = new WeakMap<Extract<Message, { role: 'request' }>['calls'], ResponseInput>()
   return {
-    analyzeContext: contextAnalyzer(model, instructions, serialize, serializeTool, highDetailImageTokens),
+    analyzeContext: gateway
+      ? estimateGatewayContext
+      : contextAnalyzer(model, instructions, serialize, serializeTool, highDetailImageTokens),
     async decide(messages, tools, signal, contextInstructions, reportUsage, reportOutput) {
       const input = messages.flatMap((message) =>
         message.role === 'request'
-          ? (nativeBatches.get(message.calls) ?? serialize(message))
-          : serialize(message),
+          ? (nativeBatches.get(message.calls) ?? serialize(message, !gateway))
+          : serialize(message, !gateway),
       )
       const response = await readResponse(
         client,
@@ -166,12 +171,14 @@ export function responsesModel(
           model,
           instructions: combineInstructions(instructions, contextInstructions),
           store: false,
+          max_output_tokens: gateway?.maxOutputTokens,
           reasoning: reasoningEffort ? { effort: reasoningEffort } : undefined,
           input,
           tools: tools.length ? tools.map(serializeTool) : undefined,
         },
         signal,
-        reportOutput,
+        gateway?.stream === false ? undefined : reportOutput,
+        !gateway,
       )
       if (response.usage) {
         const { input_tokens, output_tokens, total_tokens, input_tokens_details, output_tokens_details } =

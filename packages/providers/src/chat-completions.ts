@@ -1,17 +1,18 @@
 import { LocalizedError } from '@lohu/protocol'
 import OpenAI from 'openai'
 import type {
+  ChatCompletionChunk,
   ChatCompletionCreateParamsNonStreaming,
   ChatCompletionMessageParam,
 } from 'openai/resources/chat/completions'
+import { type Message, type ModelService, type ReasoningEffort, type ToolDescription } from '@lohu/core'
 import {
-  estimateContextByBytes,
-  type Message,
-  type ModelService,
-  type ReasoningEffort,
-  type ToolDescription,
-} from '@lohu/core'
-import { combineInstructions, instructions, type Transport } from './adapter.ts'
+  combineInstructions,
+  estimateGatewayContext,
+  instructions,
+  type Transport,
+  type GatewayGenerationOptions,
+} from './adapter.ts'
 import { contextAnalyzer } from './openai/context.ts'
 
 export function chatClient(
@@ -67,6 +68,41 @@ interface GatewayFields {
   reasoning_details?: Record<string, unknown>[]
 }
 
+async function readCompletion(
+  client: OpenAI,
+  request: ChatCompletionCreateParamsNonStreaming,
+  signal: AbortSignal,
+  onChunk: ((chunk: ChatCompletionChunk) => void) | undefined,
+  compatible: boolean,
+) {
+  if (!onChunk) return await client.chat.completions.create(request, { signal })
+  let received = false
+  const read = (usage: boolean) =>
+    client.chat.completions
+      .stream(
+        { ...request, stream: true, ...(usage && { stream_options: { include_usage: true } }) },
+        { signal },
+      )
+      .on('chunk', (chunk) => {
+        received = true
+        onChunk(chunk)
+      })
+      .finalChatCompletion()
+  try {
+    return await read(true)
+  } catch (error) {
+    if (
+      !compatible ||
+      received ||
+      !(error instanceof OpenAI.APIError) ||
+      (error.status !== 400 && error.status !== 422) ||
+      !/stream_options|include_usage/i.test((error.param ?? '') + ' ' + error.message)
+    )
+      throw error
+    return await read(false)
+  }
+}
+
 /** Gateways can split a single signed reasoning block across several SSE chunks. */
 function appendReasoning(target: GatewayFields, delta: GatewayFields) {
   if (delta.reasoning) target.reasoning = (target.reasoning ?? '') + delta.reasoning
@@ -101,6 +137,7 @@ export function chatModel(
   model: string,
   reasoningEffort?: ReasoningEffort,
   dialect: Dialect = 'openai',
+  gateway?: GatewayGenerationOptions,
 ): ModelService {
   const nativeBatches = new WeakMap<Extract<Message, { role: 'request' }>['calls'], AssistantMessage>()
 
@@ -134,14 +171,11 @@ export function chatModel(
     analyzeContext:
       dialect === 'openai'
         ? contextAnalyzer(model, instructions, serialize, serializeTool)
-        : (input) =>
-            estimateContextByBytes({
-              ...input,
-              taskInstructions: combineInstructions(instructions, input.taskInstructions),
-            }),
+        : estimateGatewayContext,
     async decide(messages, tools, signal, contextInstructions, reportUsage, reportOutput) {
       const request = {
         model,
+        max_tokens: gateway?.maxOutputTokens,
         ...(dialect === 'openrouter'
           ? {
               reasoning: reasoningEffort ? { effort: reasoningEffort } : undefined,
@@ -155,17 +189,16 @@ export function chatModel(
         tools: tools.length ? tools.map(serializeTool) : undefined,
       } satisfies ChatCompletionCreateParamsNonStreaming
       const streamed: GatewayFields = {}
-      const completion = reportOutput
-        ? await client.chat.completions
-            .stream({ ...request, stream_options: { include_usage: true } }, { signal })
-            .on('chunk', ({ choices }) => {
+      const onChunk =
+        reportOutput && gateway?.stream !== false
+          ? ({ choices }: ChatCompletionChunk) => {
               const delta = choices.find(({ index }) => index === 0)?.delta
               if (dialect !== 'openai' && delta) appendReasoning(streamed, delta as GatewayFields)
               const text = delta?.content ?? delta?.refusal
               if (text) reportOutput({ channel: 'answer', text })
-            })
-            .finalChatCompletion()
-        : await client.chat.completions.create(request, { signal })
+            }
+          : undefined
+      const completion = await readCompletion(client, request, signal, onChunk, dialect === 'compatible')
       if (completion.usage) {
         const {
           prompt_tokens,
