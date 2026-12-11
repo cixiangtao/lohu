@@ -1,12 +1,12 @@
 import { execFile } from 'node:child_process'
-import { once } from 'node:events'
-import { EventEmitter } from 'node:events'
+import { once, EventEmitter } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { createRuntime, type ModelService } from '@lohu/core'
 import { expect, test } from 'vitest'
+import { captureWorktree, reviewWorktree } from '../packages/core/src/plugins/git-review.ts'
 
 test('整轮比较跨暂停重启涵盖命令和外部改动，并排除原有改动与同仓库其他目录', async ({ onTestFinished }) => {
   const parent = await realpath(await mkdtemp(join(tmpdir(), 'lohu-git-review-')))
@@ -91,4 +91,52 @@ test('整轮比较跨暂停重启涵盖命令和外部改动，并排除原有�
   })
   expect(result.changes[2].patch).not.toContain('original')
   expect(await readFile(indexFile)).toEqual(index)
+})
+
+test('子模块的提交切换和轮前已有的本地编辑显示为修改', async ({ onTestFinished }) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'lohu-gitlink-')))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  const nested = join(root, 'module')
+  await mkdir(nested)
+  const git = (directory: string, ...args: string[]) =>
+    promisify(execFile)('git', [
+      '-C',
+      directory,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      ...args,
+    ])
+  await Promise.all([git(root, 'init', '-q'), git(nested, 'init', '-q')])
+  const file = join(nested, 'note.txt')
+  await writeFile(file, 'one')
+  await git(nested, 'add', '.')
+  await git(nested, 'commit', '-qm', 'first')
+  await git(root, 'add', 'module')
+  await git(root, 'commit', '-qm', 'register')
+  const clean = await captureWorktree(root)
+  await writeFile(file, 'two')
+  await git(nested, 'commit', '-qam', 'second')
+  expect((await reviewWorktree(root, clean))?.changes).toEqual([
+    expect.objectContaining({
+      path: 'module',
+      status: 'modified',
+      preexisting: false,
+      patch: expect.stringContaining('Subproject commit'),
+    }),
+  ])
+  await writeFile(file, 'work in progress')
+  const dirty = await captureWorktree(root)
+  await writeFile(file, 'finished')
+  expect((await reviewWorktree(root, dirty))?.changes).toEqual([
+    expect.objectContaining({
+      path: 'module',
+      status: 'modified',
+      preexisting: true,
+      patch: expect.stringContaining('-dirty-'),
+    }),
+  ])
 })

@@ -50,6 +50,7 @@ async function workingFile(
   directory: string,
   path: string,
   algorithm: string,
+  indexed: Revision | undefined,
 ): Promise<Revision | undefined> {
   const target = join(directory, path)
   try {
@@ -66,6 +67,23 @@ async function workingFile(
           .digest('hex'),
         text: preview(content),
       }
+    }
+    if (info.isDirectory() && indexed?.mode === '160000') {
+      if ((await git(target, ['rev-parse', '--show-prefix'])).toString().trim()) return indexed
+      const head = (await git(target, ['rev-parse', '--verify', 'HEAD'])).toString().trim()
+      const nested = await captureWorktree(target)
+      if (nested.state !== 'ready') throw new Error('Submodule state unavailable')
+      let hash = head
+      if (nested.dirty.length) {
+        const entries = new Map(nested.entries)
+        const digest = createHash('sha256')
+        for (const name of nested.dirty.sort()) {
+          const file = entries.get(name)
+          digest.update(JSON.stringify([name, file?.mode, file?.hash]))
+        }
+        hash = head + '-dirty-' + digest.digest('hex').slice(0, 16)
+      }
+      return { mode: '160000', hash }
     }
     if (!info.isFile()) return
     const handle = await open(
@@ -108,13 +126,16 @@ export async function captureWorktree(directory: string): Promise<Snapshot> {
   try {
     if ((await realpath(directory)) !== directory) return { state: 'unavailable' }
     const index = await git(directory, ['ls-files', '--stage', '-z', '--', '.'])
-    const [changed, staged, format] = await Promise.all([
+    const [untracked, changed, staged, format] = await Promise.all([
+      git(directory, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.']),
       git(directory, [
-        'ls-files',
-        '--modified',
-        '--deleted',
-        '--others',
-        '--exclude-standard',
+        'diff-files',
+        '--relative',
+        '--name-only',
+        '--ignore-submodules=none',
+        '--no-renames',
+        '--no-ext-diff',
+        '--no-textconv',
         '-z',
         '--',
         '.',
@@ -134,7 +155,7 @@ export async function captureWorktree(directory: string): Promise<Snapshot> {
       git(directory, ['rev-parse', '--show-object-format']),
     ])
     const files = new Map<string, Revision>()
-    const dirty = new Set(paths(changed))
+    const dirty = new Set([...paths(changed), ...paths(untracked)])
     for (const entry of paths(index)) {
       const tab = entry.indexOf('\t')
       const [mode, hash, stage] = entry.slice(0, tab).split(' ')
@@ -147,7 +168,7 @@ export async function captureWorktree(directory: string): Promise<Snapshot> {
     for (let i = 0; i < names.length; i += 12) {
       const batch = names.slice(i, i + 12)
       const revisions = await Promise.all(
-        batch.map((path) => workingFile(directory, path, format.toString().trim())),
+        batch.map((path) => workingFile(directory, path, format.toString().trim(), files.get(path))),
       )
       for (const [j, path] of batch.entries()) {
         const value = revisions[j]
@@ -179,8 +200,8 @@ export async function captureWorktree(directory: string): Promise<Snapshot> {
 
 async function contents(directory: string, revision?: Revision) {
   if (!revision) return ''
+  if (revision.mode === '160000') return 'Subproject commit ' + revision.hash + '\n'
   if (!revision.blob) return revision.text
-  if (revision.mode === '160000') return revision.hash
   const size = Number((await git(directory, ['cat-file', '-s', revision.hash])).toString())
   if (size <= previewLimit) return preview(await git(directory, ['cat-file', 'blob', revision.hash]))
 }
