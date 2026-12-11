@@ -34,13 +34,15 @@ npx @lohu/cli web
 
 ### 接入模型服务商
 
-1. 打开「设置 → 模型接入」，选择 OpenAI、Anthropic 或 OpenRouter，填写该服务商的 API Key。其他提供 OpenAI 兼容接口的服务可通过「添加 OpenAI 兼容服务」接入，填写名称、API 根地址（保留服务商给出的版本路径，如 `/v1`）和密钥。点击「测试连接」可检查模型列表访问权限，再点击「保存连接」。
+1. 打开「设置 → 模型接入」。内置连接包括 OpenAI、Anthropic 和 OpenRouter。接入其他网关时，点击「自定义服务商」旁的「添加」，选择服务商文档指定的 API 协议，填写含版本路径的 API 根地址和密钥，然后保存。
 2. 在输入框左下角选择本轮模型。菜单列出已配置服务商的预设，包括 OpenAI 的 GPT 系列和 Anthropic 的 Claude 系列。使用其他支持工具调用的模型时，在「其他模型 ID」中选择服务商并填写原始 ID。[OpenAI 模型目录](https://developers.openai.com/api/docs/models) · [Claude 模型目录](https://platform.claude.com/docs/en/models/overview)
 3. 在模型旁边选择推理强度。菜单显示该预设支持的档位，「默认」沿用服务商的设置。浏览器按服务商和模型记住选择。
 
 打开模型菜单时，OpenRouter 会读取当前账号可见的模型，按工具调用和文本输出能力筛选。也可以在「其他模型 ID」中选 OpenRouter 并填写完整上游 ID，例如 `anthropic/claude-sonnet-5.5`。任务会保存完整引用 `openrouter/anthropic/claude-sonnet-5.5`。[OpenRouter 账号模型目录](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails)
 
-自定义连接从 API 根地址下的 `/models` 读取目录，使用 `/chat/completions` 调用模型。目录暂不可用时，可以在「其他模型 ID」中选择连接并手动填写。每个地址独立保存密钥。即使多个地址提供同名模型，Work 和定时任务也会记住所选连接。
+自定义服务商可选择 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages。假设根地址是 `https://gateway.example/v1`，三种协议分别请求该地址下的 `/chat/completions`、`/responses` 和 `/messages`。界面会显示实际的生成请求地址。「高级设置」可覆盖请求路径，选择 Bearer Token、自定义密钥请求头（如 `x-api-key`）或无鉴权，也可以为只返回完整响应的网关关闭流式输出。
+
+模型 ID 留空时，工作台从根地址下的 `/models` 读取目录，「测试连接」检查目录访问权限。如果服务商只给了模型 ID，可以每行填写一个。手填的模型会直接出现在选择器中，「测试连接」会向第一个模型发起一次简短的推理请求。管理已有连接时可更改名称、模型列表或密钥。更换地址、协议或请求路径后，点击「另存为新服务商」，已有 Work 和定时任务继续使用原来的连接。
 
 密钥按服务商保存在本机数据目录的 `.model-settings.json`。旧版保存的 OpenAI 密钥、默认模型和浏览器选择继续可用。发送任务后，所选服务商会收到当前提问、相关对话历史和工具结果。本轮的后续工具调用继续使用启动时选定的服务商、模型和密钥。
 
@@ -205,7 +207,8 @@ flowchart TB
     Packages -->|"附带的 Skills"| Skills
     Adapter -->|"Responses 或 Chat Completions"| OpenAI["OpenAI API"]
     Adapter -->|"Messages"| Anthropic["Anthropic API"]
-    Adapter -->|"Chat Completions"| Gateways["OpenRouter、自定义兼容服务"]
+    Adapter -->|"Chat Completions"| OpenRouter["OpenRouter"]
+    Adapter -->|"连接选定的协议"| Gateways["自定义服务商"]
     MCP <-->|"stdio 或 Streamable HTTP"| External["MCP Server"]
     Tools -->|"读取资料、创建 Work 交付文件"| Workspace["本地工作区"]
 ```
@@ -287,7 +290,7 @@ try {
 | `POST /api/workspaces/pick`                                    | 用 macOS 选择器登记工作区，取消时返回 `null`                |
 | `GET /api/model-settings`                                      | 按可选的 `provider` 查询参数读取密钥保存状态                |
 | `POST /api/model-settings`                                     | 为指定的 `provider` 保存 `apiKey` 并返回运行配置            |
-| `POST /api/model-settings/test`                                | 测试指定服务商的密钥能否访问模型列表                        |
+| `POST /api/model-settings/test`                                | 检查模型目录，或向手填列表中的第一个模型发送测试请求        |
 | `GET /api/models`                                              | 按可选的 `provider` 查询参数读取可见模型                    |
 | `GET /api/extensions/mcp` · `POST /api/extensions/mcp`         | 读取和更新 MCP 连接与可用模式                               |
 | `POST /api/extensions/mcp/test`                                | 测试连接并返回工具列表                                      |
@@ -305,7 +308,7 @@ try {
 
 POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `model`。模型引用使用 `provider/model-id`，例如 `anthropic/claude-sonnet-5-5`。旧客户端的无前缀 ID 继续选择 OpenAI。`null` 启用本地测试模式，省略则使用运行时默认值。模型模式可选传入 `reasoningEffort`，例如 `high`，档位需与所选模型兼容。
 
-通过 API 添加兼容连接时，向 `POST /api/model-settings` 发送 `provider: "openai-compatible"`、`baseURL`、`apiKey` 和可选的 `name`。响应的 `modelProviders` 包含该地址的稳定 ID，后续读取目录、更新密钥或提交任务时使用这个 ID。
+通过 API 添加自定义服务商时，向 `POST /api/model-settings` 发送 `provider: "custom"`、`baseURL` 和 `protocol`（`chat-completions`、`responses` 或 `messages`）。可选配置有 `name`、`requestPath`、`modelIds`、`stream` 和 `auth`（`bearer`、`header` 或 `none`）。使用密钥时提供 `apiKey`，使用自定义密钥请求头时可用 `keyHeader` 指定头名。响应的 `modelProviders` 包含后续读取目录、更新密钥或提交任务所需的稳定 ID。旧版 `openai-compatible` 配置继续使用 Chat Completions。
 
 `POST /api/sessions` 和 `POST /api/work` 可接收 `workspaceId`。省略时使用 `GET /api/config` 中的默认工作区策略 `managedWorkspaces`。默认自动分配开启时，`GET /api/sessions/:id` 会在 `workspace` 中返回实际目录。从会话交接时，任务继承源会话的 `workspaceId`。
 

@@ -3,6 +3,7 @@ import { expect } from 'playwright/test'
 import { beforeAll, inject, test as baseTest } from 'vitest'
 import { EventEmitter, once } from 'node:events'
 import { createServer } from 'node:http'
+import { json as readJson } from 'node:stream/consumers'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -22,7 +23,7 @@ import type {
 } from '@lohu/protocol'
 import { openModelSettings } from '../../apps/server/src/model-settings.ts'
 import { openSchedules } from '../../apps/server/src/schedules.ts'
-import { claudeResult } from '../fixtures/model-stream.ts'
+import { claudeResult, responsesResult } from '../fixtures/model-stream.ts'
 import { openChatGateway } from '../fixtures/chat-gateway.ts'
 import { openPluginSettings } from '../../apps/server/src/plugin-settings.ts'
 import { openSkillSettings } from '../../apps/server/src/skill-settings.ts'
@@ -1601,7 +1602,7 @@ test.concurrent('adds a named compatible connection and runs its selected model 
   await page.getByRole('button', { name: '设置', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '设置', exact: true })
   await dialog.getByRole('tab', { name: '模型接入' }).click()
-  await dialog.getByRole('button', { name: '添加 OpenAI 兼容服务' }).click()
+  await dialog.getByRole('button', { name: '添加自定义服务商' }).click()
   const address = dialog.getByLabel('API 地址（Base URL）')
   await dialog.getByLabel('服务商名称（可选）').fill('My Gateway')
   await address.fill(gateway.baseURL + '/other')
@@ -1634,6 +1635,130 @@ test.concurrent('adds a named compatible connection and runs its selected model 
   })
   await page.reload()
   await expect(picker).toContainText(gateway.model + ' · My Gateway')
+})
+
+test.concurrent('configures manual models on custom Responses and Messages endpoints without a model catalog', async ({
+  page,
+  onTestFinished,
+}) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-custom-protocol-ui-'))
+  const calls: { path: string; model?: string; key?: string; bearer?: string; stream?: boolean }[] = []
+  const upstream = createServer(async (req, res) => {
+    const body =
+      req.method === 'POST' ? ((await readJson(req)) as { model: string; stream?: boolean }) : undefined
+    const path = req.url ?? ''
+    calls.push({
+      path,
+      model: body?.model,
+      key: String(req.headers['x-team-key'] ?? ''),
+      bearer: req.headers.authorization,
+      stream: body?.stream,
+    })
+    if (path === '/v1/responses') {
+      const result = responsesResult({
+        status: 'completed',
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Responses gateway answered' }],
+          },
+        ],
+      })
+      res.writeHead(200, { 'content-type': 'text/event-stream' }).end(await result.text())
+    } else if (path === '/v1/invoke?api-version=1' && req.headers['x-team-key'] === 'team-secret') {
+      res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          id: 'msg_fixture',
+          type: 'message',
+          role: 'assistant',
+          model: body?.model,
+          stop_reason: 'end_turn',
+          stop_sequence: null,
+          content: [{ type: 'text', text: 'Messages gateway answered' }],
+          usage: { input_tokens: 2, output_tokens: 3 },
+        }),
+      )
+    } else res.writeHead(404).end()
+  })
+  upstream.listen(0, '127.0.0.1')
+  await once(upstream, 'listening')
+  const baseURL = 'http://127.0.0.1:' + (upstream.address() as AddressInfo).port + '/v1'
+  const settings = await openModelSettings(join(directory, 'models.json'))
+  const runtime = await createRuntime({
+    profile: 'scripted',
+    directory,
+    database: ':memory:',
+    plugins: { modelProvider: settings.modelProvider },
+  })
+  const host = webServer(runtime, join(process.cwd(), 'apps/web/dist'), settings)
+  host.listen(0, '127.0.0.1')
+  await once(host, 'listening')
+  onTestFinished(async () => {
+    host.close()
+    host.closeAllConnections()
+    upstream.close()
+    upstream.closeAllConnections()
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  await page.goto('http://127.0.0.1:' + (host.address() as AddressInfo).port)
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  async function openSettings() {
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await dialog.getByRole('tab', { name: '模型接入' }).click()
+  }
+  await openSettings()
+  await dialog.getByRole('button', { name: '添加自定义服务商' }).click()
+  await dialog.getByLabel('服务商名称（可选）').fill('Responses gateway')
+  await chooseSetting(page, dialog.getByRole('combobox', { name: 'API 协议' }), 'OpenAI Responses')
+  await dialog.getByLabel('API 地址（Base URL）').fill(baseURL)
+  await dialog.getByLabel('模型 ID（可选）').fill('org/shared')
+  await dialog.getByText('高级设置', { exact: true }).click()
+  await chooseSetting(page, dialog.getByRole('combobox', { name: '鉴权方式' }), '无鉴权')
+  await expect(dialog.getByLabel('API Key')).toHaveCount(0)
+  await dialog.getByRole('button', { name: '测试连接' }).click()
+  await expect(dialog.getByText('模型测试成功。')).toBeVisible()
+  await dialog.getByRole('button', { name: '保存连接' }).click()
+  await expect(dialog.getByText('Responses gateway 连接已保存。')).toBeVisible()
+  await page.keyboard.press('Escape')
+  const picker = page.getByRole('button', { name: /选择模型，当前/ })
+  const menu = page.getByRole('dialog', { name: '模型', exact: true })
+  await picker.click()
+  await menu.getByRole('button', { name: 'org/shared', exact: true }).click()
+  await page.getByRole('textbox', { name: '任务内容' }).fill('Send to Responses')
+  await page.getByRole('button', { name: '发送任务' }).click()
+  await expect(page.getByText('Responses gateway answered', { exact: true }).first()).toBeVisible()
+  await openSettings()
+  await dialog.getByRole('button', { name: '管理 Responses gateway' }).click()
+  await dialog.getByLabel('服务商名称（可选）').fill('Messages gateway')
+  await chooseSetting(page, dialog.getByRole('combobox', { name: 'API 协议' }), 'Anthropic Messages')
+  await dialog.getByText('高级设置', { exact: true }).click()
+  await dialog.getByLabel('模型请求路径').fill('/invoke?api-version=1')
+  await dialog.getByLabel('密钥请求头名称').fill('X-Team-Key')
+  await dialog.getByRole('checkbox', { name: '流式输出' }).uncheck()
+  await dialog.getByLabel('API Key').fill('team-secret')
+  await dialog.getByRole('button', { name: '测试连接' }).click()
+  await expect(dialog.getByText('模型测试成功。')).toBeVisible()
+  await dialog.getByRole('button', { name: '另存为新服务商' }).click()
+  await expect(dialog.getByRole('button', { name: '管理 Messages gateway' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await picker.click()
+  await expect(menu.getByRole('button', { name: 'org/shared · Responses gateway' })).toBeVisible()
+  await menu.getByRole('button', { name: 'org/shared · Messages gateway' }).click()
+  await page.getByRole('textbox', { name: '任务内容' }).fill('Send to Messages')
+  await page.getByRole('button', { name: '发送任务' }).click()
+  await expect(page.getByText('Messages gateway answered', { exact: true }).first()).toBeVisible()
+  expect(calls.map(({ path }) => path)).toEqual([
+    '/v1/responses',
+    '/v1/responses',
+    '/v1/invoke?api-version=1',
+    '/v1/invoke?api-version=1',
+  ])
+  expect(calls.every(({ model, bearer }) => model === 'org/shared' && !bearer)).toBe(true)
+  expect(calls[0].stream).toBe(true)
+  expect(calls.at(-1)?.stream).toBeFalsy()
 })
 
 test.concurrent('从设置列表管理连接，并在手机上挑选近期模型和推理档位', async ({ page }) => {

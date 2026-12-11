@@ -2211,6 +2211,27 @@
     gap: 7px;
   }
 
+  .ha-provider-target {
+    overflow-wrap: anywhere;
+  }
+
+  .ha-provider-advanced > summary {
+    cursor: pointer;
+    color: var(--muted-foreground);
+    font-size: 13px;
+  }
+
+  .ha-provider-advanced[open] > summary {
+    margin-bottom: 12px;
+  }
+
+  .ha-provider-stream {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+
   .ha-settings-field [data-slot='input'] {
     min-height: 36px;
   }

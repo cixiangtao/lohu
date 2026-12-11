@@ -1,13 +1,24 @@
 import { useLocale } from './locale.js'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronDown, Cpu, ExternalLink } from 'lucide-react'
-import { newCompatibleProvider, type ModelSettingsUpdate } from '@lohu/protocol'
+import {
+  newCompatibleProvider,
+  newCustomProvider,
+  type ModelProviderDefinition,
+  type ModelSettingsUpdate,
+} from '@lohu/protocol'
+import {
+  CustomModelFields,
+  customModelDraft,
+  modelSettingsFor,
+  type CustomModelDraft,
+} from './custom-model-fields.js'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from './components/field.js'
 import { Alert } from './layout.js'
 import { Button, Input } from './primitives.js'
 
 /** A service listed in Settings. The host owns transport and credential storage. */
-export interface ModelConnection {
+export interface ModelConnection extends Partial<Pick<ModelProviderDefinition, 'custom' | 'models'>> {
   id: string
   name: string
   keyUrl?: string
@@ -44,14 +55,16 @@ type ConnectionState =
   | { kind: 'ready'; hasApiKey: boolean }
 
 function ConnectionRow({
-  connection: { id: provider, name, keyUrl, baseURL, load, save, test },
+  connection,
   initiallyOpen,
 }: {
   connection: ModelConnection
   initiallyOpen: boolean
 }) {
   const { t, errorText } = useLocale()
-  const creating = provider === newCompatibleProvider
+  const { id: provider, name, keyUrl, baseURL, custom, load, save, test } = connection
+  const creating = provider === newCustomProvider || provider === newCompatibleProvider
+  const customizable = creating || Boolean(custom)
   const [expanded, setExpanded] = useState(initiallyOpen)
   const [state, setState] = useState<ConnectionState>(
     creating ? { kind: 'ready', hasApiKey: false } : { kind: 'loading' },
@@ -61,8 +74,7 @@ function ConnectionRow({
   const [notice, setNotice] = useState<{ ok: true } | { ok: false; error: unknown }>()
   const [savedName, setSavedName] = useState('')
   const [apiKey, setApiKey] = useState('')
-  const [address, setAddress] = useState('')
-  const [displayName, setDisplayName] = useState('')
+  const [draft, setDraft] = useState(() => customModelDraft(creating ? undefined : connection))
   const lifecycle = useRef<AbortController | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const id = useId()
@@ -90,28 +102,53 @@ function ConnectionRow({
   }, [savedName])
 
   const hasApiKey = state.kind === 'ready' && state.hasApiKey
+  const configured = hasApiKey || custom?.auth === 'none'
+  const fields = modelSettingsFor(draft)
+  const changedEndpoint = Boolean(
+    custom &&
+    (fields.baseURL !== baseURL ||
+      fields.protocol !== custom.protocol ||
+      fields.requestPath !== custom.requestPath),
+  )
+  const useSavedKey = hasApiKey && !changedEndpoint
+  const modelTest = customizable && fields.modelIds.length > 0
   const status =
     state.kind === 'loading'
       ? t('connectionLoading')
       : state.kind === 'failed'
         ? t('connectionLoadFailed')
-        : hasApiKey
+        : configured
           ? t('connectionConfigured')
           : t('connectionMissing')
   const action = expanded
     ? t('collapseConnection')
     : creating
       ? t('addConnection')
-      : hasApiKey
+      : configured
         ? t('manageConnection')
         : t('configureConnection')
-  const canSave = Boolean(apiKey.trim() && (!creating || address.trim()))
+  const canTest = customizable
+    ? Boolean(
+        fields.baseURL &&
+        (useSavedKey || apiKey.trim() || draft.auth === 'none') &&
+        (draft.auth !== 'header' || fields.keyHeader),
+      )
+    : Boolean(hasApiKey || apiKey.trim())
+  const canSave = customizable ? canTest : Boolean(apiKey.trim())
+
+  function changeDraft(patch: Partial<CustomModelDraft>) {
+    if ('baseURL' in patch || 'protocol' in patch || 'requestPath' in patch || patch.auth === 'none')
+      setApiKey('')
+    setDraft((previous) => ({ ...previous, ...patch }))
+    setNotice(undefined)
+  }
 
   function toggleConnection() {
     setExpanded(!expanded)
     setNotice(undefined)
     setSavedName('')
-    if (expanded) setApiKey('')
+    setApiKey('')
+    setDraft(customModelDraft(creating ? undefined : connection))
   }
 
   async function submit(action: 'test' | 'save') {
@@ -119,20 +156,21 @@ function ConnectionRow({
     if (!signal || signal.aborted || busy) return
     setBusy(action)
     setNotice(undefined)
-    const draft = creating ? { provider, apiKey, name: displayName, baseURL: address } : { provider, apiKey }
+    const update: ModelSettingsUpdate = customizable
+      ? { ...fields, provider: creating || changedEndpoint ? newCustomProvider : provider, apiKey }
+      : { provider, apiKey }
     try {
       if (action === 'test') {
-        await test(draft, signal)
+        await test(update, signal)
         if (!signal.aborted) setNotice({ ok: true })
       } else {
-        await save(draft, signal)
+        await save(update, signal)
         if (!signal.aborted) {
-          setState({ kind: 'ready', hasApiKey: !creating })
+          if (!creating && !changedEndpoint)
+            setState({ kind: 'ready', hasApiKey: !customizable || draft.auth !== 'none' })
           setExpanded(false)
           setApiKey('')
-          setSavedName(creating ? displayName.trim() || address.trim() : name)
-          setAddress('')
-          setDisplayName('')
+          setSavedName(customizable ? fields.name.trim() || fields.baseURL : name)
         }
       }
     } catch (error) {
@@ -141,6 +179,37 @@ function ConnectionRow({
       if (!signal.aborted) setBusy(undefined)
     }
   }
+
+  const keyField = (
+    <Field className="ha-settings-field" data-disabled={Boolean(busy)}>
+      <FieldLabel htmlFor={keyId}>API Key</FieldLabel>
+      <Input
+        id={keyId}
+        type="password"
+        value={apiKey}
+        placeholder={useSavedKey ? t('storedKeyPlaceholder') : t('keyPlaceholder', { name })}
+        autoComplete="off"
+        spellCheck={false}
+        aria-describedby={keyHint}
+        maxLength={4096}
+        disabled={Boolean(busy)}
+        onChange={(event) => {
+          setApiKey(event.target.value)
+          setNotice(undefined)
+        }}
+      />
+      <div className="ha-connection-help">
+        <FieldDescription className="ha-settings-hint" id={keyHint}>
+          {t('keyStorageHelp')}
+        </FieldDescription>
+        {keyUrl && (
+          <a className="ha-settings-link" href={keyUrl} target="_blank" rel="noreferrer">
+            {t('getApiKey')} <ExternalLink size={12} aria-hidden="true" />
+          </a>
+        )}
+      </div>
+    </Field>
+  )
 
   return (
     <li className="ha-connection">
@@ -152,7 +221,7 @@ function ConnectionRow({
           <strong>{name}</strong>
           {baseURL && <span className="ha-settings-hint">{baseURL}</span>}
           {!creating && (
-            <span className="ha-connection-status" data-configured={hasApiKey}>
+            <span className="ha-connection-status" data-configured={configured}>
               {status}
             </span>
           )}
@@ -162,7 +231,9 @@ function ConnectionRow({
           className="ha-connection-toggle"
           variant="ghost"
           disabled={Boolean(busy)}
-          aria-label={t('connectionAction', { action, name })}
+          aria-label={
+            creating && !expanded ? t('addCustomProvider') : t('connectionAction', { action, name })
+          }
           aria-expanded={expanded}
           aria-controls={contentId}
           onClick={toggleConnection}
@@ -201,88 +272,37 @@ function ConnectionRow({
             }}
           >
             <FieldGroup>
-              {creating && (
-                <>
-                  <Field className="ha-settings-field">
-                    <FieldLabel htmlFor={id + '-name'}>{t('compatibleName')}</FieldLabel>
-                    <Input
-                      id={id + '-name'}
-                      value={displayName}
-                      maxLength={80}
-                      disabled={Boolean(busy)}
-                      onChange={(event) => setDisplayName(event.target.value)}
-                    />
-                  </Field>
-                  <Field className="ha-settings-field">
-                    <FieldLabel htmlFor={id + '-url'}>{t('compatibleBaseURL')}</FieldLabel>
-                    <Input
-                      id={id + '-url'}
-                      type="url"
-                      value={address}
-                      placeholder="https://api.example.com/v1"
-                      aria-describedby={id + '-url-help'}
-                      autoComplete="off"
-                      spellCheck={false}
-                      maxLength={2048}
-                      required
-                      disabled={Boolean(busy)}
-                      onChange={(event) => {
-                        setAddress(event.target.value)
-                        setApiKey('')
-                        setNotice(undefined)
-                      }}
-                    />
-                    <FieldDescription className="ha-settings-hint" id={id + '-url-help'}>
-                      {t('compatibleURLHint')}
-                    </FieldDescription>
-                  </Field>
-                </>
+              {customizable ? (
+                <CustomModelFields id={id} draft={draft} change={changeDraft} disabled={Boolean(busy)}>
+                  {draft.auth !== 'none' && keyField}
+                </CustomModelFields>
+              ) : (
+                keyField
               )}
-              <Field className="ha-settings-field" data-disabled={Boolean(busy)}>
-                <FieldLabel htmlFor={keyId}>API Key</FieldLabel>
-                <Input
-                  id={keyId}
-                  type="password"
-                  value={apiKey}
-                  placeholder={hasApiKey ? t('storedKeyPlaceholder') : t('keyPlaceholder', { name })}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-describedby={keyHint}
-                  maxLength={4096}
-                  disabled={Boolean(busy)}
-                  onChange={(event) => {
-                    setApiKey(event.target.value)
-                    setNotice(undefined)
-                  }}
-                />
-                <div className="ha-connection-help">
-                  <FieldDescription className="ha-settings-hint" id={keyHint}>
-                    {t('keyStorageHelp')}
-                  </FieldDescription>
-                  {keyUrl && (
-                    <a className="ha-settings-link" href={keyUrl} target="_blank" rel="noreferrer">
-                      {t('getApiKey')} <ExternalLink size={12} aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
-              </Field>
             </FieldGroup>
+            {modelTest && (
+              <p className="ha-settings-hint">{t('providerProbeHint', { model: fields.modelIds[0] })}</p>
+            )}
             {notice &&
               (notice.ok ? (
-                <output className="ha-settings-success">{t('connectionTestPassed')}</output>
+                <output className="ha-settings-success">
+                  {t(modelTest ? 'providerProbePassed' : 'connectionTestPassed')}
+                </output>
               ) : (
                 <Alert>{errorText(notice.error)}</Alert>
               ))}
             <div className="ha-settings-actions">
               <Button
                 variant="outline"
-                disabled={(!hasApiKey && !canSave) || Boolean(busy)}
+                disabled={!canTest || Boolean(busy)}
                 onClick={() => void submit('test')}
               >
                 {busy === 'test' ? t('connectionTesting') : t('connectionTest')}
               </Button>
               <Button type="submit" disabled={!canSave || Boolean(busy)}>
-                {busy === 'save' ? t('connectionSaving') : t('connectionSave')}
+                {busy === 'save'
+                  ? t('connectionSaving')
+                  : t(changedEndpoint ? 'providerSaveAsNew' : 'connectionSave')}
               </Button>
             </div>
           </form>

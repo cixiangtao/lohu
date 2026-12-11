@@ -26,7 +26,7 @@ import {
   attachmentPromptTitle,
   isReasoningEffort,
   modelReference,
-  newCompatibleProvider,
+  newCustomProvider,
   parseModelReference,
   LocalizedError,
   runStatusForEvent,
@@ -186,7 +186,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const [effortPreferences, setEffortPreferences] = useState(readEffortPreferences)
   const providers = info?.modelProviders ?? []
   const configuredProviders = useMemo(
-    () => info?.modelProviders?.filter(({ hasApiKey }) => hasApiKey) ?? [],
+    () => info?.modelProviders?.filter(({ hasApiKey, custom }) => hasApiKey || custom?.auth === 'none') ?? [],
     [info?.modelProviders],
   )
   const modelsConfigured = configuredProviders.length > 0
@@ -917,7 +917,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         }}
         connections={[
           ...providers,
-          ...(info?.modelProviders ? [{ id: newCompatibleProvider, name: t('compatibleConnection') }] : []),
+          ...(info?.modelProviders ? [{ id: newCustomProvider, name: t('customProvider') }] : []),
         ].map((provider) => ({
           ...provider,
           load: loadModelSettings,
