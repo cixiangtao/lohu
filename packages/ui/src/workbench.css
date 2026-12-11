@@ -1217,7 +1217,12 @@
 
   .ha-message-actions {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
     margin-top: 4px;
+    color: var(--muted-foreground);
+    font-size: 12px;
   }
 
   .ha-question-actions {

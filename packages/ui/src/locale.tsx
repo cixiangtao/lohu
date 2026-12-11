@@ -140,6 +140,13 @@ const copy = {
   modelMode: ['模型模式', 'Model mode'],
   defaultPrompt: ['描述一个任务，或继续追问…', 'Describe a task or ask a follow-up…'],
   taskContent: ['任务内容', 'Task prompt'],
+  copyPrompt: ['复制提问', 'Copy prompt'],
+  copyReply: ['复制回答', 'Copy answer'],
+  messageCopied: ['已复制', 'Copied'],
+  messageCopyFailed: [
+    '复制失败，请选中文字手动复制。',
+    'Could not copy. Select the text to copy it manually.',
+  ],
   editPrompt: ['重新编辑提问', 'Edit prompt'],
   editingPrompt: ['正在编辑提问，发送后将开启新对话', 'Editing prompt. Sending starts a new conversation.'],
   cancelPromptEdit: ['取消编辑', 'Cancel edit'],

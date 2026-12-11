@@ -1,9 +1,11 @@
 import { copyFor, useLocale } from './locale.js'
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { cn } from 'cn'
 import {
   ArrowUp,
+  Check,
   ChevronRight,
+  Copy,
   FileText,
   FolderOpen,
   Pencil,
@@ -226,6 +228,42 @@ function modelOutput(events: Run['events']) {
   return { activity, draft, activeActivity: open?.index }
 }
 
+function CopyMessage({ text, label }: { text: string; label: string }) {
+  const { t } = useLocale()
+  const [feedback, setFeedback] = useState<'messageCopied' | 'messageCopyFailed'>()
+  useEffect(() => {
+    if (!feedback) return
+    const timeout = setTimeout(() => setFeedback(undefined), feedback === 'messageCopied' ? 2000 : 5000)
+    return () => clearTimeout(timeout)
+  }, [feedback])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setFeedback('messageCopied')
+    } catch {
+      setFeedback('messageCopyFailed')
+    }
+  }
+  const Icon = feedback === 'messageCopied' ? Check : Copy
+  return (
+    <>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        aria-label={label}
+        title={feedback === 'messageCopied' ? t(feedback) : label}
+        onClick={() => void copy()}
+      >
+        <Icon aria-hidden="true" />
+      </Button>
+      <output className={feedback === 'messageCopyFailed' ? undefined : 'sr-only'}>
+        {feedback && t(feedback)}
+      </output>
+    </>
+  )
+}
+
 export function MessageList({
   runs,
   selected,
@@ -276,6 +314,7 @@ export function MessageList({
         const reply = complete ? eventText(end, locale) : step ? eventText(step, locale) : t('processing')
         const { activity, draft, activeActivity } = modelOutput(run.events)
         const streaming = run.status === 'running'
+        const copyableAnswer = run.status === 'answer' ? reply : !streaming ? draft : ''
         const calls = run.events.flatMap((event) => (event.kind === 'request' ? event.calls : []))
         const tools = [...new Set(calls.map((call) => call.name))].join(' · ')
         const traceLabel = !calls.length
@@ -291,8 +330,9 @@ export function MessageList({
                 <div className="ha-question">
                   <p>{run.prompt}</p>
                 </div>
-                {onEditPrompt && (
-                  <div className="ha-message-actions ha-question-actions">
+                <div className="ha-message-actions ha-question-actions">
+                  <CopyMessage text={run.prompt} label={t('copyPrompt')} />
+                  {onEditPrompt && (
                     <Button
                       type="button"
                       size="icon-sm"
@@ -304,8 +344,8 @@ export function MessageList({
                     >
                       <Pencil aria-hidden="true" />
                     </Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             )}
             <div className="ha-response">
@@ -368,6 +408,11 @@ export function MessageList({
                   {reply}
                 </p>
               ) : null}
+              {copyableAnswer.trim() && (
+                <div className="ha-message-actions">
+                  <CopyMessage text={copyableAnswer} label={t('copyReply')} />
+                </div>
+              )}
               {run.id === last?.id && afterLast}
             </div>
           </article>

@@ -624,6 +624,19 @@ test.concurrent('默认 Chat 创建独立工作目录并在刷新后显示原路
   await expect(page.getByRole('list', { name: '可选工作区' }).getByRole('listitem')).toHaveCount(2)
 })
 
+test('复制提问和回答的原始 Markdown', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/')
+  const prompt = '请说明如何运行这个示例。\n附上命令。'
+  await page.getByRole('textbox', { name: '任务内容' }).fill(prompt)
+  await page.getByRole('button', { name: '发送任务' }).click()
+  await page.getByRole('button', { name: '复制提问' }).click()
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  await expect.poll(clipboard).toBe(prompt)
+  await page.getByRole('button', { name: '复制回答' }).click()
+  await expect.poll(clipboard).toBe('在示例目录执行 `node index.mjs`，程序会打印今日笔记。无需安装依赖。')
+})
+
 test.concurrent('运行、回看、切换会话及刷新', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg')
