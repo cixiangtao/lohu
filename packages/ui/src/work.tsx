@@ -12,7 +12,7 @@ import {
   type ToolRequest,
   type WorkDecision,
 } from '@lohu/protocol'
-import type { FileHref } from './workspace-files.js'
+import { WorkspaceFileLink, type FileHref } from './workspace-files.js'
 import { WorkFlowPanel } from './workflow.js'
 import { AttachmentList } from './attachment-preview.js'
 import { Markdown } from './markdown.js'
@@ -52,9 +52,11 @@ export function WorkTask({
   onDecision,
   onGoal,
   fileHref,
+  onPreview,
 }: {
   runs: readonly Run[]
   fileHref?: FileHref
+  onPreview?: (path: string) => void
   sourceHref?: string
   onDecision?: (id: string, decision: WorkDecision) => Promise<void>
   onGoal?: (expected: string | null, change: GoalAction) => Promise<void>
@@ -87,7 +89,7 @@ export function WorkTask({
           <AttachmentList attachments={attachments} />
         </section>
       )}
-      <FileDeliveries runs={runs} fileHref={fileHref} />
+      <FileDeliveries runs={runs} fileHref={fileHref} onPreview={onPreview} />
       {onGoal && <WorkGoalPanel runs={runs} update={onGoal} />}
       {onDecision && <WorkFlowPanel runs={runs} reply={onDecision} />}
     </section>
@@ -102,7 +104,15 @@ type FileRevision = {
 }
 
 /** Lists successful Work writes and opens their immutable snapshots for review. */
-export function FileDeliveries({ runs, fileHref }: { runs: readonly Run[]; fileHref?: FileHref }) {
+export function FileDeliveries({
+  runs,
+  fileHref,
+  onPreview,
+}: {
+  runs: readonly Run[]
+  fileHref?: FileHref
+  onPreview?: (path: string) => void
+}) {
   const { t } = useLocale()
   const [selection, setSelection] = useState<{ path: string; revision: string }>()
   const files = new Map<string, FileRevision[]>()
@@ -191,6 +201,18 @@ export function FileDeliveries({ runs, fileHref }: { runs: readonly Run[]; fileH
             </fieldset>
             {fileHref && revisions.at(-1)?.event.change?.operation !== 'delete' && (
               <div className="ha-file-actions">
+                {onPreview && (
+                  <WorkspaceFileLink
+                    path={selection.path}
+                    href={fileHref}
+                    onPreview={(path) => {
+                      setSelection(undefined)
+                      onPreview(path)
+                    }}
+                  >
+                    {t('previewCurrentFile')}
+                  </WorkspaceFileLink>
+                )}
                 <a href={fileHref(selection.path)} target="_blank" rel="noopener noreferrer">
                   {t('openOriginal')}
                 </a>

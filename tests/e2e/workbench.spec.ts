@@ -2598,3 +2598,160 @@ test('Work 审批期间可以追加要求并撤回待执行的文件写入', asy
   await expect(page.getByRole('button', { name: '允许一次' })).toHaveCount(0)
   await expect(readFile(join(root, 'report.md'))).rejects.toThrow()
 })
+
+test('会话预览保留 PDF 页码并交付修订原件，文件树可看源码、Markdown、HTML 和图片', async ({
+  page,
+  onTestFinished,
+}) => {
+  const root = await mkdtemp(join(tmpdir(), 'lohu-preview-e2e-'))
+  const path = '报告.pdf'
+  const generator = await page.context().newPage()
+  async function makeReport(revised: boolean) {
+    await generator.setContent(
+      '<h1>First page</h1><section style="break-before:page"><h1 style="color:' +
+        (revised ? 'blue' : 'red') +
+        '">' +
+        (revised ? 'Revised second page' : 'Original second page') +
+        '</h1></section>',
+    )
+    return generator.pdf({ format: 'A4', printBackground: true })
+  }
+  const initial = await makeReport(false)
+  const revision = await makeReport(true)
+  await generator.screenshot({ path: join(root, 'sample.png'), clip: { x: 0, y: 0, width: 50, height: 30 } })
+  await generator.close()
+  await Promise.all([
+    writeFile(join(root, 'notes.md'), '# 验收记录\n\n正文。'),
+    writeFile(join(root, 'source.ts'), '// 中文注释\n'.repeat(4000) + 'export const end = true'),
+    writeFile(
+      join(root, 'result.html'),
+      '<h1>静态报告</h1><script>document.body.textContent="内容已替换"</script>',
+    ),
+    writeFile(
+      join(root, 'mark.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><circle cx="8" cy="8" r="6"/></svg>',
+    ),
+  ])
+  const settings = await openModelSettings(join(root, '.models.json'))
+  await settings.save({ apiKey: 'fixture-key' })
+  const model: ModelProvider = {
+    current: () => ({
+      name: 'fixture-pdf',
+      service: {
+        async decide(messages) {
+          const last = messages.at(-1)!
+          const revised = messages.findLast((m) => m.role === 'user')?.text.includes('修改第二页')
+          if (last.role === 'user')
+            return {
+              kind: 'tools',
+              text: '',
+              calls: [{ id: 'generate', name: 'generate_report', args: JSON.stringify({ revised }) }],
+            }
+          if (last.role === 'tool' && last.id === 'generate')
+            return {
+              kind: 'tools',
+              text: '',
+              calls: [{ id: 'present', name: 'present_file', args: JSON.stringify({ path }) }],
+            }
+          return { kind: 'answer', text: revised ? '第二页已修改。' : '报告已生成。' }
+        },
+      },
+    }),
+  }
+  const files: ToolProvider = {
+    forScope: () => [
+      {
+        catalog: [
+          {
+            name: 'generate_report',
+            description: 'Generate the test report',
+            parameters: { type: 'object', properties: { revised: { type: 'boolean' } } },
+          },
+        ],
+        async execute(call) {
+          await writeFile(join(root, path), JSON.parse(call.args).revised ? revision : initial)
+          return path
+        },
+      },
+    ],
+  }
+  const runtime = await createRuntime({
+    profile: 'model',
+    directory: root,
+    database: ':memory:',
+    plugins: {
+      modelProvider: { provide: ['modelProvider'], apply: (ctx) => ctx.provide('modelProvider', model) },
+      toolProvider: { provide: ['toolProvider'], apply: (ctx) => ctx.provide('toolProvider', files) },
+    },
+  })
+  const server = webServer(runtime, join(process.cwd(), 'apps/web/dist'), settings)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await runtime.close()
+    await rm(root, { recursive: true, force: true })
+  })
+  const id = crypto.randomUUID()
+  await runtime.createWork({ taskId: id, prompt: '生成两页 PDF' }).done
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/?mode=work&session=' + id
+  await page.goto(url)
+  await page.getByRole('link', { name: '预览文件 · ' + path }).click()
+  const preview = page.getByRole('region', { name: '预览文件', exact: true })
+  await expect(preview.getByText('第 1 / 2 页')).toBeVisible()
+  await preview.getByRole('button', { name: '下一页' }).click()
+  const canvas = preview.locator('canvas[aria-busy="false"]')
+  await expect(canvas).toHaveAttribute('aria-label', '报告.pdf 第 2 页')
+  const download = preview.getByRole('link', { name: '下载 ' + path })
+  const initialUrl = await download.getAttribute('href')
+  const firstImage = await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL())
+  const compose = page.getByRole('textbox', { name: '任务内容' })
+  await compose.fill('修改第二页')
+  await compose.press('Enter')
+  await expect(page.getByText('第二页已修改。', { exact: true })).toBeVisible()
+  await expect(download).not.toHaveAttribute('href', initialUrl!)
+  await expect(canvas).toHaveAttribute('aria-label', '报告.pdf 第 2 页')
+  expect(await canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL())).not.toBe(firstImage)
+  const downloaded = page.waitForEvent('download')
+  await download.click()
+  const attachment = await downloaded
+  expect(attachment.suggestedFilename()).toBe(path)
+  expect(await readFile((await attachment.path())!)).toEqual(revision)
+  expect(await readFile(join(root, path))).toEqual(revision)
+
+  const tree = page.getByRole('region', { name: '文件', exact: true })
+  async function view(name: string) {
+    await preview.getByRole('button', { name: '返回文件' }).click()
+    await tree.getByRole('link', { name, exact: true }).click()
+  }
+  await view('notes.md')
+  await expect(preview.getByRole('heading', { name: '验收记录' })).toBeVisible()
+  await preview.getByRole('button', { name: '显示源码' }).click()
+  await expect(preview.locator('pre')).toContainText('# 验收记录')
+  await view('result.html')
+  await expect(preview.frameLocator('iframe').getByRole('heading', { name: '静态报告' })).toBeVisible()
+  await view('source.ts')
+  await expect(preview.locator('pre')).not.toContainText('export const end')
+  await preview.getByRole('button', { name: '下一页' }).click()
+  await expect(preview.locator('pre')).toContainText('export const end')
+  await preview.getByRole('button', { name: '上一页' }).click()
+  await expect(preview.getByText('第 1 页', { exact: true })).toBeVisible()
+  await view('sample.png')
+  await expect
+    .poll(() => preview.locator('img').evaluate((el) => (el as HTMLImageElement).naturalWidth))
+    .toBe(50)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await view('mark.svg')
+  await expect
+    .poll(() => preview.locator('img').evaluate((el) => (el as HTMLImageElement).naturalWidth))
+    .toBe(24)
+  await expect(preview).toBeInViewport()
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollHeight <= window.innerHeight + 1 &&
+        document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true)
+})

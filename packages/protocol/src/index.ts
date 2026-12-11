@@ -474,6 +474,14 @@ export interface WorkspaceEntry {
   kind: 'directory' | 'file'
 }
 
+export interface WorkspacePreview {
+  kind: 'text' | 'markdown' | 'html' | 'image' | 'pdf' | 'binary'
+  revision: string
+  size: number
+  text?: string
+  next?: number
+}
+
 export interface Change {
   sequence: number
   runId: string

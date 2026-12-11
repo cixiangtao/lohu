@@ -2,6 +2,11 @@ import { defaultLocale, type Locale } from './locale.ts'
 import { formatTokenCount } from './token-format.ts'
 
 const messages = {
+  INVALID_FILE_PAGE: ['文件分页位置无效，请重新打开预览。', 'Invalid file page. Reopen the preview.'],
+  FILE_PREVIEW_CHANGED: [
+    '工作区中的文件已更新，请重新读取。',
+    'The workspace file has changed. Reload it to continue.',
+  ],
   TOOL_APPLY_PATCH: [
     '用一个补丁新增、更新、移动或删除多个 UTF-8 文件，返回受影响的路径。',
     'Add, edit, move or delete UTF-8 files with one patch. Returns the affected paths.',

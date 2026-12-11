@@ -13,7 +13,9 @@ export default defineConfig({
         id === 'cn' ||
         id === '@lohu/protocol' ||
         id === 'lucide-react' ||
-        id === 'streamdown',
+        id === 'streamdown' ||
+        id === 'pdfjs-dist' ||
+        id.startsWith('pdfjs-dist/'),
     },
   },
 })

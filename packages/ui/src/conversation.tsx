@@ -20,6 +20,7 @@ import {
 import {
   attachmentPrompt,
   splitAttachmentPrompt,
+  workArtifacts,
   defaultLocale,
   eventText,
   type Locale,
@@ -28,6 +29,7 @@ import {
   type Run,
 } from '@lohu/protocol'
 import { AttachmentList } from './attachment-preview.js'
+import { WorkspaceFileLink } from './workspace-files.js'
 import { Markdown } from './markdown.js'
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from './components/input-group.js'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
@@ -392,6 +394,7 @@ function RunProgress({ run }: { run: Run }) {
 
 export function MessageList({
   fileHref,
+  onPreview,
   runs,
   selected,
   onInspect,
@@ -405,6 +408,7 @@ export function MessageList({
   selected?: string
   onInspect: (id: string) => void
   fileHref?: (path: string) => string
+  onPreview?: (path: string) => void
   afterLast?: ReactNode
   work?: boolean
   onApproval?: (id: string, allow: boolean, always?: boolean) => Promise<void>
@@ -459,15 +463,7 @@ export function MessageList({
         const copyableAnswer = run.status === 'answer' ? reply : !streaming ? draft : ''
         const calls = run.events.flatMap((event) => (event.kind === 'request' ? event.calls : []))
         const tools = [...new Set(calls.map((call) => call.name))].join(' · ')
-        const presented = fileHref && [
-          ...new Set(
-            run.events.flatMap((event) =>
-              event.kind === 'result' && !event.failed && event.artifact && !event.change
-                ? [event.artifact]
-                : [],
-            ),
-          ),
-        ]
+        const presented = fileHref && workArtifacts([run])
         const traceLabel = !calls.length
           ? t('trace')
           : calls.length === 1
@@ -567,9 +563,9 @@ export function MessageList({
               {fileHref &&
                 presented?.map((path) => (
                   <div className="ha-file-actions" key={path}>
-                    <a href={fileHref(path)} target="_blank" rel="noopener noreferrer">
-                      {t('openOriginal')} · {path}
-                    </a>
+                    <WorkspaceFileLink path={path} href={fileHref} onPreview={onPreview}>
+                      {t(onPreview ? 'filePreview' : 'openOriginal')} · {path}
+                    </WorkspaceFileLink>
                   </div>
                 ))}
               {copyableAnswer.trim() && (

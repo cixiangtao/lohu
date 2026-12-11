@@ -29,7 +29,7 @@ import {
 import { maxAttachmentBytes, type AttachmentStore } from './attachments.ts'
 import type { ScheduleStore } from './schedules.ts'
 import { follow } from './stream.ts'
-import { sendWorkspaceFile } from './workspace-file-response.ts'
+import { previewWorkspaceFile, sendWorkspaceFile } from './workspace-file-response.ts'
 import {
   listWorkspaceDirectory,
   ModelUnavailable,
@@ -348,14 +348,32 @@ export function webServer(
           return fail(400, 'INVALID_EVENT_CURSOR')
         return follow(runtime, feed[1], after, res, locale)
       }
-      const files = /^\/api\/sessions\/([a-f0-9-]{36})\/(files|file)$/.exec(path)
+      const files = /^\/api\/sessions\/([a-f0-9-]{36})\/(files|file|preview)$/.exec(path)
       if (method === 'GET' && files) {
         const scope = runtime.fileScope(files[1])
         if (!scope) return fail(404, 'SESSION_NOT_FOUND')
         const query = new URL(req.url ?? '/', 'http://localhost').searchParams
         const location = query.get('path') ?? '.'
         if (files[2] === 'files') return send(res, 200, await listWorkspaceDirectory(scope, location))
-        await sendWorkspaceFile(res, scope, location, query.get('download') === '1')
+        if (files[2] === 'preview')
+          return send(
+            res,
+            200,
+            await previewWorkspaceFile(
+              scope,
+              location,
+              Number(query.get('offset') ?? 0),
+              query.get('revision'),
+            ),
+          )
+        await sendWorkspaceFile(
+          res,
+          scope,
+          location,
+          query.get('download') === '1',
+          query.get('revision'),
+          query.get('image') === '1',
+        )
         return
       }
       const attachment = /^\/api\/attachments\/([a-f0-9-]{36})\/(preview|image)$/.exec(path)
@@ -690,13 +708,32 @@ export function webServer(
       }
       const publicAssetMime =
         path === '/' ? 'text/html' : path === '/favicon.svg' ? 'image/svg+xml' : undefined
-      if (method === 'GET' && (publicAssetMime || /^\/assets\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(path))) {
+      const pdfResource =
+        path === '/assets/pdf/LICENSE' ||
+        /^\/assets\/pdf\/(?:cmaps|standard_fonts|wasm|iccs)\/(?:[a-zA-Z0-9_.-]+\.(?:bcmap|ttf|pfb|wasm|icc|js)|LICENSE[\w-]*)$/.test(
+          path,
+        )
+      if (
+        method === 'GET' &&
+        (pdfResource || publicAssetMime || /^\/assets\/[a-zA-Z0-9_.-]+\.(m?js|css)$/.test(path))
+      ) {
         const file = await readFile(join(assets, path === '/' ? 'index.html' : path.slice(1))).catch(
           () => undefined,
         )
         if (!file) return fail(404, 'ASSETS_NOT_FOUND')
-        const mime = publicAssetMime ?? (path.endsWith('.js') ? 'text/javascript' : 'text/css')
-        res.writeHead(200, { 'Content-Type': mime + '; charset=utf-8', 'X-Content-Type-Options': 'nosniff' })
+        const mime =
+          publicAssetMime ??
+          (/\.m?js$/.test(path)
+            ? 'text/javascript'
+            : path.endsWith('.css')
+              ? 'text/css'
+              : path.endsWith('.wasm')
+                ? 'application/wasm'
+                : 'application/octet-stream')
+        res.writeHead(200, {
+          'Content-Type': mime.startsWith('text/') ? mime + '; charset=utf-8' : mime,
+          'X-Content-Type-Options': 'nosniff',
+        })
         return res.end(file)
       }
       return fail(404, 'NOT_FOUND')

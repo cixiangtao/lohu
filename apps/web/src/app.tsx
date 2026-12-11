@@ -23,6 +23,7 @@ import type {
   WorkPermissions,
   Workspace,
   WorkspaceEntry,
+  WorkspacePreview,
   WorkRequest,
 } from '@lohu/protocol'
 import {
@@ -263,6 +264,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const [navOpen, setNav] = useState(false),
     [detailOpen, setDetail] = useState(false)
   const [detailView, setDetailView] = useState<InspectorView>('trace')
+  const [previewPath, setPreviewPath] = useState<string>()
   const [toolList, setToolList] = useState<{ route: string; tools: RuntimeInfo['tools']; error?: unknown }>()
   const [error, setError] = useState<unknown>(),
     [streamError, setStreamError] = useState(false),
@@ -300,6 +302,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setNav(false)
     setDetail(false)
     setDetailView('trace')
+    setPreviewPath(undefined)
     if (push) {
       const query = new URLSearchParams()
       if (to.mode === 'work') query.set('mode', 'work')
@@ -654,6 +657,19 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       api<WorkspaceEntry[]>('sessions/' + id + '/files?' + new URLSearchParams({ path }), undefined, signal),
     [id],
   )
+  const readPreview = useCallback(
+    (path: string, offset: number, revision: string | undefined, signal: AbortSignal) => {
+      const query = new URLSearchParams({ path, offset: String(offset) })
+      if (revision) query.set('revision', revision)
+      return api<WorkspacePreview>('sessions/' + id + '/preview?' + query, undefined, signal)
+    },
+    [id],
+  )
+  function openPreview(path: string) {
+    setPreviewPath(path)
+    setDetailView('files')
+    setDetail(true)
+  }
   const current = session?.runs.find((r) => r.id === selected) ?? session?.runs.at(-1)
   const blocked =
     compacting || attaching || !info || Boolean(sending) || registeringWorkspace || Boolean(id && !session)
@@ -735,7 +751,20 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   : errorText(scopedTools.error)
                 : t('loadingTools')
             }
-            files={session && <WorkspaceFiles key={session.id} list={listFiles} href={fileHref} />}
+            files={
+              session && (
+                <WorkspaceFiles
+                  key={session.id}
+                  list={listFiles}
+                  href={fileHref}
+                  selected={previewPath}
+                  onPreview={openPreview}
+                  onBack={() => setPreviewPath(undefined)}
+                  readPreview={readPreview}
+                  previewKey={session.runs.findLast((r) => r.status !== 'running')?.id}
+                />
+              )
+            }
             view={detailView}
             onViewChange={setDetailView}
           />
@@ -951,6 +980,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
             <WorkTask
               key={session.id}
               fileHref={fileHref}
+              onPreview={openPreview}
               onGoal={async (expected, change) => {
                 await api('sessions/' + session.id + '/goal', { expected, ...change })
               }}
@@ -964,6 +994,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           {session?.runs.length ? (
             <MessageList
               fileHref={inWorkTask ? fileHref : undefined}
+              onPreview={inWorkTask ? openPreview : undefined}
               runs={session.runs}
               selected={detailOpen && detailView === 'trace' ? current?.id : undefined}
               onInspect={inspect}

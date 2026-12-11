@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createRuntime, type ModelService } from '@lohu/core'
 import { webServer } from '@lohu/server'
+import type { WorkspacePreview } from '@lohu/protocol'
 import { expect, test } from 'vitest'
 
 test('文件树绑定会话目录，显式交付从磁盘读取 PDF 原件并拒绝跨目录读取', async ({ onTestFinished }) => {
@@ -69,9 +70,68 @@ test('文件树绑定会话目录，显式交付从磁盘读取 PDF 原件并拒
     'dist',
     'missing',
   ])
-    expect((await fetchFile(id, 'file', invalid)).ok).toBe(false)
+    for (const route of ['file', 'preview']) expect((await fetchFile(id, route, invalid)).ok).toBe(false)
   const workspace = await runtime.workspaces!.add(other)
   const chat = runtime.createSession(workspace.id)
   expect(await (await fetchFile(chat, 'files', '.')).json()).toEqual([{ kind: 'file', name: 'private.txt' }])
   expect((await fetchFile(chat, 'file', path)).ok).toBe(false)
+})
+
+test('预览按 UTF-8 字节分页，拒绝混读不同版本并保留原件下载', async ({ onTestFinished }) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-file-pages-'))
+  const runtime = await createRuntime({ directory, database: ':memory:', profile: 'scripted' })
+  const session = runtime.createSession()
+  const server = webServer(runtime, directory)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/api/sessions/' + session + '/'
+  const request = (route: string, path: string, extra: Record<string, string> = {}) =>
+    fetch(base + route + '?' + new URLSearchParams({ path, ...extra }))
+  const content = '# 报告\r\n' + '🙂中文'.repeat(7800) + '\n最后一行'
+  await writeFile(join(directory, '报告.md'), content)
+  const first = (await (await request('preview', '报告.md')).json()) as WorkspacePreview
+  expect(first).toMatchObject({ kind: 'markdown', size: Buffer.byteLength(content), text: '# 报告\r\n' })
+  let combined = first.text
+  let next = first.next
+  let pages = 1
+  while (next !== undefined) {
+    const response = await request('preview', '报告.md', { revision: first.revision, offset: String(next) })
+    expect(response.status).toBe(200)
+    const page = (await response.json()) as WorkspacePreview
+    expect(page.revision).toBe(first.revision)
+    expect(Buffer.byteLength(page.text!)).toBeLessThanOrEqual(32768)
+    combined += page.text!
+    next = page.next
+    pages++
+  }
+  expect(pages).toBeGreaterThan(2)
+  expect(combined).toBe(content)
+  for (const offset of ['-1', '1.3', 'NaN', '9999999'])
+    expect(await (await request('preview', '报告.md', { offset })).json()).toMatchObject({
+      code: 'INVALID_FILE_PAGE',
+    })
+  await writeFile(join(directory, '报告.md'), '第二版')
+  for (const route of ['preview', 'file'])
+    expect(await (await request(route, '报告.md', { revision: first.revision })).json()).toMatchObject({
+      code: 'FILE_PREVIEW_CHANGED',
+    })
+  const current = (await (await request('preview', '报告.md')).json()) as WorkspacePreview
+  expect(current.text).toBe('第二版')
+  expect(await (await request('file', '报告.md', { revision: current.revision, download: '1' })).text()).toBe(
+    '第二版',
+  )
+  await writeFile(join(directory, 'empty.txt'), '')
+  await writeFile(join(directory, 'opaque.bin'), Buffer.from([0, 255, 1]))
+  expect(await (await request('preview', 'empty.txt')).json()).toMatchObject({
+    kind: 'text',
+    text: '',
+    size: 0,
+  })
+  expect(await (await request('preview', 'opaque.bin')).json()).toMatchObject({ kind: 'binary', size: 3 })
 })

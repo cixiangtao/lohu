@@ -2608,6 +2608,63 @@
   padding: 0.75rem;
   overflow-wrap: anywhere;
 }
+.ha-workspace-preview {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+.ha-workspace-preview h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.ha-preview-toolbar,
+.ha-preview-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.ha-preview-toolbar > :first-child {
+  margin-inline-end: auto;
+}
+.ha-preview-toolbar a {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius);
+}
+.ha-preview-toolbar a:hover {
+  background: var(--muted);
+}
+.ha-preview-pages {
+  justify-content: space-between;
+}
+.ha-preview-pages output {
+  font-size: 0.8rem;
+  color: var(--muted-foreground);
+}
+.ha-preview-pdf,
+.ha-preview-image,
+.ha-preview-html {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+.ha-preview-html {
+  width: 100%;
+  height: min(60dvh, 42rem);
+  background: white;
+  border: 1px solid var(--border);
+}
+.ha-workspace-preview > button {
+  justify-self: start;
+}
+.ha-workspace-preview .ha-file-code {
+  overflow: auto;
+  max-width: 100%;
+}
 .ha-file-tree ul {
   list-style: none;
   margin: 0;
