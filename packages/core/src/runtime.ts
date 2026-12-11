@@ -193,12 +193,14 @@ export async function createRuntime(config: RuntimeConfig) {
     workspace: Workspace | undefined,
     runId?: string,
     sessionId?: string,
+    model?: string,
   ): ToolScope {
     return {
       mode,
       directory: workspace?.directory ?? directory,
       runId,
       sessionId,
+      model,
       workspaceId: workspace?.id,
       workspaceParentId: workspace?.parentId,
     }
@@ -232,7 +234,10 @@ export async function createRuntime(config: RuntimeConfig) {
   }
   function chatLoop(workspace: Workspace | undefined, selected?: ModelSelection) {
     if (plugins.loop) return defaultLoop
-    if (selected) return modelLoop(toolScope('chat', workspace), (tools) => createModelLoop(selected, tools))
+    if (selected)
+      return modelLoop(toolScope('chat', workspace, undefined, undefined, selected.name), (tools) =>
+        createModelLoop(selected, tools),
+      )
     return workspace && workspace.directory !== directory
       ? createScriptedLoop(toolsFor(toolScope('chat', workspace)))
       : defaultLoop
@@ -355,7 +360,7 @@ export async function createRuntime(config: RuntimeConfig) {
     const id = sessions.beginWork(taskId, prompt, origin?.source, workspace?.id, workStart(executor))
     if (id) {
       const bound = managedRoot ? workspaceFor(sessions.get(taskId)?.workspaceId) : workspace
-      const loop = modelLoop(toolScope('work', bound, id, taskId), (tools) =>
+      const loop = modelLoop(toolScope('work', bound, id, taskId, executor.name), (tools) =>
         createWorkLoop(executor, tools, { preparation: handoff, limits }),
       )
       return launch(taskId, id, loop, prompt, [], resumableWork)
@@ -451,7 +456,7 @@ export async function createRuntime(config: RuntimeConfig) {
         if (!selected) throw new ModelUnavailable({ code: 'WORK_MODEL_REQUIRED' })
         const { history, instructions } = workContinuation(snapshot.runs)
         const id = sessions.begin(session, 'model', prompt, workStart(selected))
-        const loop = modelLoop(toolScope('work', workspace, id, session), (tools) =>
+        const loop = modelLoop(toolScope('work', workspace, id, session, selected.name), (tools) =>
           createWorkLoop(selected, tools, {
             preparation: { kind: 'continue', instructions },
             limits,
@@ -537,8 +542,9 @@ export async function createRuntime(config: RuntimeConfig) {
         : source.length
           ? { kind: 'handoff' as const, source, summarizer: model }
           : undefined
-      const loop = modelLoop(toolScope('work', workspaceFor(snapshot.workspaceId), runId, session), (tools) =>
-        createWorkLoop(model, tools, { preparation, limits, events: run.events }),
+      const loop = modelLoop(
+        toolScope('work', workspaceFor(snapshot.workspaceId), runId, session, model.name),
+        (tools) => createWorkLoop(model, tools, { preparation, limits, events: run.events }),
       )
       if (!sessions.transitionWork?.(session, runId, cursor, 'resumed'))
         throw new SessionBusy({ code: 'WORK_NOT_PAUSED' })

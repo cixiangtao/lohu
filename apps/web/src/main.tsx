@@ -55,6 +55,7 @@ import {
   WorkspacePicker,
 } from '@lohu/ui'
 import '@lohu/ui/styles.css'
+import { Schedules } from './schedules'
 import { api, applyChange } from './api'
 import { openAIModels } from './model-catalog'
 import { useContextPreview } from './context-preview'
@@ -562,7 +563,16 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       workspace={workspaceName}
       workspacePath={boundWorkspace?.directory}
       onNew={newSession}
-      footer={<SettingsButton onClick={openSettings} />}
+      footer={
+        <>
+          <Schedules
+            model={model}
+            workspaceId={recordWorkspaceId ?? draftWorkspaceId}
+            onOpenTask={(id) => navigate({ mode: 'work', id })}
+          />
+          <SettingsButton onClick={openSettings} />
+        </>
+      }
     >
       <SessionList key={mode} {...sessionListProps} />
     </Navigation>

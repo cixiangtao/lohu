@@ -23,17 +23,21 @@ export function ToolApprovalCard({
   const operation =
     target.kind === 'file'
       ? t(target.operation === 'create' ? 'approvalCreateFile' : 'approvalEditFile')
-      : target.kind === 'command'
-        ? t('approvalCommand')
-        : t(target.kind === 'computer' ? 'approvalComputerUse' : 'approvalCallMcp')
+      : target.kind === 'schedule'
+        ? t('approvalSchedule')
+        : target.kind === 'command'
+          ? t('approvalCommand')
+          : t(target.kind === 'computer' ? 'approvalComputerUse' : 'approvalCallMcp')
   const destination =
     target.kind === 'file'
       ? target.path
       : target.kind === 'computer'
         ? target.tool
-        : target.kind === 'command'
-          ? target.directory + ' · ' + target.command
-          : `${target.server} / ${target.tool}`
+        : target.kind === 'schedule'
+          ? target.details
+          : target.kind === 'command'
+            ? target.directory + ' · ' + target.command
+            : `${target.server} / ${target.tool}`
   async function submit(allow: boolean, always?: boolean) {
     if (busy) return
     setBusy(true)

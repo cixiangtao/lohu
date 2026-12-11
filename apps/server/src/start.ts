@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { createRuntime, type ToolScope } from '@lohu/core'
 import { createCommandTools } from './command-tools.ts'
 import { attachmentStore } from './attachments.ts'
+import { openSchedules, type ScheduleStore } from './schedules.ts'
 import { webTools } from './web-tools.ts'
 import { openAIPlugin, searchWeb } from '@lohu/plugin-openai'
 import { skillsPlugin } from '@lohu/plugin-skills'
@@ -57,6 +58,7 @@ export async function startLohuServer(options: ServerOptions) {
     return searchWeb(config.apiKey, query, signal)
   })
   const attachments = attachmentStore(join(data, 'attachments'))
+  let schedules: ScheduleStore | undefined
   const runtime = await createRuntime({
     profile: 'scripted',
     toolApprovals: true,
@@ -83,6 +85,7 @@ export async function startLohuServer(options: ServerOptions) {
               ...(computer?.provider.forScope(scope) ?? []),
               ...mcp.controller.provider.forScope(scope),
               ...commands.forScope(scope),
+              ...(schedules ? [schedules.forScope(scope)] : []),
               web,
               attachments.reader,
             ],
@@ -91,7 +94,14 @@ export async function startLohuServer(options: ServerOptions) {
       },
     },
   })
-  const server = webServer(runtime, assets, settings, undefined, { mcp, skills, plugins, attachments })
+  schedules = openSchedules(join(data, 'schedules.sqlite'), runtime)
+  const server = webServer(runtime, assets, settings, undefined, {
+    mcp,
+    skills,
+    plugins,
+    attachments,
+    schedules,
+  })
   try {
     server.listen(options.port, '127.0.0.1')
     await once(server, 'listening')
@@ -104,6 +114,7 @@ export async function startLohuServer(options: ServerOptions) {
   }
 
   async function close() {
+    schedules?.close()
     server.close()
     server.closeAllConnections()
     await runtime.close()

@@ -32,7 +32,21 @@ export type ToolApprovalTarget =
   | { kind: 'file'; path: string; operation: 'create' | 'edit' }
   | { kind: 'mcp'; server: string; tool: string }
   | { kind: 'computer'; tool: string }
+  | { kind: 'schedule'; operation: string; details: string }
   | { kind: 'command'; command: string; directory: string }
+
+export interface ScheduleSummary {
+  id: string
+  prompt: string
+  model: string
+  workspaceId: string | null
+  cron: string | null
+  at: number | null
+  timeZone: string
+  enabled: boolean
+  nextAt: number | null
+  history: { due: number; taskId?: string; status: Run['status'] | 'pending'; error: string | null }[]
+}
 
 /** The local policy for built-in desktop tools in Work. */
 export type ComputerAccess = 'ask' | 'full'

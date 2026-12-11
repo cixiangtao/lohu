@@ -22,6 +22,7 @@ import {
   type WorkRequest,
 } from '@lohu/protocol'
 import { maxAttachmentBytes, type AttachmentStore } from './attachments.ts'
+import type { ScheduleStore } from './schedules.ts'
 import { follow } from './stream.ts'
 import { ModelUnavailable, SessionBusy, WorkspaceError } from '@lohu/core'
 import { ModelSettingsError, type ModelSettingsStore } from './model-settings.ts'
@@ -175,6 +176,7 @@ export function webServer(
     mcp?: McpSettings
     skills?: SkillSettings
     plugins?: PluginSettings
+    schedules?: ScheduleStore
     attachments?: AttachmentStore
   } = {},
 ) {
@@ -259,6 +261,8 @@ export function webServer(
         return send(res, 200, settings.public())
       if (settings && method === 'GET' && path === '/api/models')
         return send(res, 200, await settings.catalog())
+      if (method === 'GET' && path === '/api/schedules' && extensions.schedules)
+        return send(res, 200, extensions.schedules.list())
       if (method === 'GET' && path === '/api/sessions') return send(res, 200, runtime.sessions.list())
       const feed = /^\/api\/sessions\/([a-f0-9-]{36})\/events$/.exec(path)
       if (method === 'GET' && feed) {
@@ -296,6 +300,14 @@ export function webServer(
       }
       if (method === 'POST' && req.headers['content-type']?.split(';')[0] !== 'application/json')
         return fail(415, 'JSON_REQUIRED')
+      if (method === 'POST' && path === '/api/schedules' && extensions.schedules) {
+        const input = await readJson(req).catch(() => undefined)
+        if (!input || typeof input !== 'object') return fail(400, 'INVALID_SCHEDULE')
+        if ('action' in input && 'id' in input && typeof input.id === 'string')
+          return send(res, 200, extensions.schedules.change(input.id, input.action))
+        if (!('model' in input) || !settings?.public().hasApiKey) return fail(400, 'WORK_MODEL_REQUIRED')
+        return send(res, 201, extensions.schedules.create(input, input.model, workspaceFrom(input)))
+      }
       if (method === 'POST' && path === '/api/context')
         return send(res, 200, await runtime.analyzeContext(await contextFrom(req)))
       if (method === 'POST' && path === '/api/computer-access' && runtime.computerAccess) {

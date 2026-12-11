@@ -378,6 +378,22 @@ const messages = {
     '按用户提供的附件 ID 读取文件或会话快照。返回文本、图片或供 Work 命令处理的本地文件路径。',
     'Read a user-supplied attachment ID or session snapshot as reference data. Returns text, an image or a local path for Work commands.',
   ],
+  INVALID_SCHEDULE: [
+    '定时任务参数无效，请检查时间、时区、工作区和模型。',
+    'Invalid schedule. Check the time, timezone, workspace and model.',
+  ],
+  TOOL_SCHEDULE_CREATE: [
+    '在本机服务运行时定时启动 Work，提供执行指令、时区和 cron 周期或一次性时间。',
+    'Schedule Work on this host with the current model and workspace. Supply prompt, timeZone and exactly one of cron or at.',
+  ],
+  TOOL_SCHEDULE_LIST: [
+    '查看当前工作区的定时任务和最近执行历史。',
+    'List schedules and recent delivery history for this workspace.',
+  ],
+  TOOL_SCHEDULE_CHANGE: [
+    '暂停、恢复或删除当前工作区的定时任务。',
+    'Pause, resume or delete a schedule in this workspace.',
+  ],
   TOOL_WEB_SEARCH: [
     '搜索最新公开资料，返回摘要和来源。请用 web_fetch 核对原文，并在回答中用 Markdown 链接引用来源。',
     'Search current public information. Verify sources with web_fetch and cite their URLs as Markdown links.',

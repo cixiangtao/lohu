@@ -74,6 +74,7 @@ export interface ToolScope {
   /** Isolates tools with transient state when a new run starts. */
   runId?: string
   sessionId?: string
+  model?: string
   workspaceId?: string
   workspaceParentId?: string
 }
