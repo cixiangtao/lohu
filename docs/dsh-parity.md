@@ -1,0 +1,366 @@
+# Lohu 对标 DeepSeek Harness 的功能 TODO
+
+这份清单追踪用户、插件作者和集成方在 DeepSeek Harness（dsh）能完成的事。2026-12-11 核对的基线是 dsh `0.2.3-alpha.4`（`da0d984`）与 Lohu `17e5b29`。范围包括默认配置、可选插件、实验能力和需要外部服务的集成。第三方生态追踪发现、安装和使用扩展的能力。[dsh 源码快照][dsh] · [上游清单与逐项映射](dsh-inventory.md)
+
+本次基线共 **123 项**，其中 **18 项已覆盖、48 项部分覆盖、55 项待做、2 项待验**。已勾选表示 Lohu 已能通过该条描述的场景。未勾选项标为 **部分**（写明已有行为与差距）、**待做**（当前实现未找到对应入口）或 **待验**（已有可行入口，还缺端到端证据）。P0、P1、P2 是建议的开发顺序，分别对应先打通的流程、日常使用与集成、进阶或依赖外部条件的能力。
+
+## 建议先做的三件事
+
+| 顺序 | 可以直接开工的条目                                         | 第一轮验收                                                                                                                |
+| ---- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 1    | [会话权限](#r02) → [命令沙箱](#r03)                        | 同时打开两个 Work。一个只允许写指定目录，另一个使用完全访问。分别运行同一条写临时文件的命令，观察实际落盘位置和审批记录。 |
+| 2    | [结构化提问](#a01) → [计划审阅](#a02) → [任务进度](#a03)   | 让助手先规划一次文档修改，退回一处意见，批准新版计划后开始修改。刷新后仍看得到批准的版本和已完成的步骤。                  |
+| 3    | [工作区文件树](#f06) → [显式交付](#f08) → [整轮改动](#f07) | 让 Work 用脚本生成一个 PDF，再修改一份源码。用户能从回答打开 PDF，从本轮改动找到源码差异。                                |
+
+[会话与输入](#sessions) · [文件与交付](#files) · [模型与上下文](#models) · [执行与权限](#runtime) · [规划、协作与自动化](#agents) · [插件与开发](#extensions) · [连接器与协作平台](#integrations) · [工作台体验](#ui) · [宿主与集成入口](#distribution)
+
+<a id="sessions"></a>
+
+## 会话与输入
+
+- [x] <a id="s01"></a>**S01 工作区与会话绑定。** 选择已有项目或使用默认目录，重开会话后仍能读原目录。Lohu 从 Chat 转入 Work 时也会继承工作区。[运行时测试][runtime-tests] · [工作台测试][e2e]
+- [ ] <a id="s02"></a>**S02 整理工作区和会话**（部分 · P1）。已有工作区分组、按日期浏览和标题过滤。补齐重命名、置顶、手动排序、归档与恢复、平铺视图，以及移除工作区时对已有会话和磁盘文件的处理。[当前侧栏][sidebar] · [上游工作区界面][up-workspace-ui]
+- [ ] <a id="s03"></a>**S03 侧栏里的运行、待处理和未读状态**（待做 · P1）。在另一个会话运行期间看到等待答复或已结束的提醒。两端同时打开同一 Host 时，手动已读标记同步。[上游会话状态][up-status]
+- [ ] <a id="s04"></a>**S04 会话自动命名**（部分 · P2）。当前标题取自提问。补首次提问的模型命名、按后续提问刷新标题的可选策略，生成失败时保留可用标题。[会话存储][sessions] · [上游命名策略][up-title]
+- [x] <a id="s05"></a>**S05 流式回答与断线回放。** Chat 和 Work 能逐段显示 Markdown、阶段说明与模型提供的推理摘要。刷新后按游标补齐在途事件。[事件测试][events] · [浏览器测试][e2e]
+- [x] <a id="s06"></a>**S06 在运行中纠正要求或停止。** 追加文字进入当前轮，待审批的旧操作撤回，后续决策能读到新要求。停止后可以继续发下一轮。[追问测试][followup] · [运行时测试][runtime-tests]
+- [ ] <a id="s07"></a>**S07 草稿和下一轮队列**（部分 · P1）。页面内已有分会话的草稿和本轮追加。补刷新恢复草稿、下一轮排队、编辑或移除队列项，以及把排队消息改为立即引导本轮。[当前输入状态][web-app] · [上游输入框][up-conversation]
+- [ ] <a id="s08"></a>**S08 从历史轮次分叉及侧聊**（部分 · P1）。已有在原 Chat 编辑重发。补从指定轮次新开独立会话、保留原记录，以及在侧栏同时查看和继续分支。[浏览器测试][e2e] · [上游会话控制][up-session-controller] · [上游侧聊][up-sidechat]
+- [x] <a id="s09"></a>**S09 附件、截图与会话引用。** 文件选择、拖放或粘贴后可再次打开附件，引用另一会话会保存选择时的内容。支持图像的适配器可收到图片。[附件测试][attachments] · [浏览器测试][e2e]
+- [ ] <a id="s10"></a>**S10 输入框引用工作区文件和目录**（部分 · P1）。已有 `@` 会话。补文件、目录候选、下钻和带空格路径的复制粘贴。选中后给模型一个能在该工作区定位的路径。[当前输入框][composer] · [上游引用][up-reference]
+- [ ] <a id="s11"></a>**S11 引用消息选区**（部分 · P1）。已有复制整条提问或回答。补选择回答中的一段文字、插入草稿、切换会话后再发送，并能在记录中辨认引用内容。[浏览器测试][e2e] · [上游消息引用][up-quotes]
+- [ ] <a id="s12"></a>**S12 检索历史会话和事件**（部分 · P1）。已有标题过滤、会话快照和单轮轨迹。补模型可用的工作区与会话目录、按正文和工具查历史、按事件读取原文及追踪父子关系。用两个目录验证可见范围。启用的目录工具可列全局元数据，历史正文查询限定为相同工作目录。[当前侧栏][sidebar] · [上游目录工具][up-session-list] · [上游历史查询][up-history]
+- [ ] <a id="s13"></a>**S13 导出完整会话**（部分 · P1）。已有单条 Markdown 复制。补整段对话复制和日志 ZIP 下载，解包可找回原会话、子代理记录和附件。[浏览器测试][e2e] · [上游导出][up-export]
+- [ ] <a id="s14"></a>**S14 导入 DeepSeek 聊天记录**（待做 · P2）。选定工作区，导入官方导出的 ZIP，能打开导入的历史并继续对话。[上游导入插件][up-import]
+- [ ] <a id="s15"></a>**S15 向另一会话投递消息**（待做 · P1）。用户明确指定目标后，运行中的目标收到追加要求，空闲目标开始一轮。发送方可见投递回执，归档目标有清晰结果。[上游投递语义][up-message]
+- [ ] <a id="s16"></a>**S16 目录选择与会话工作目录变更**（部分 · P1）。Lohu 支持登记路径及 macOS 原生选择器。补 Web 内浏览与创建目录、嵌套工作区，以及会话运行中变更目录后的工具解析、历史归属和恢复。[当前选择器][picker] · [上游工作目录][up-cwd] · [目录浏览器][up-directory]
+
+<a id="files"></a>
+
+## 文件、代码导航与交付物
+
+- [x] <a id="f01"></a>**F01 工作区文本检索与分段读取。** 在项目中按 glob 找文件、按文字搜内容、按行读 UTF-8，返回命中的路径和行号。[工作区工具测试][runtime-tests]
+- [ ] <a id="f02"></a>**F02 大仓库搜索**（部分 · P1）。现有工具做字面文本搜索，跳过隐藏文件和指定构建目录。补正则、按文件 glob 过滤、超限标识与完整结果取回，用同一份多目录样例核对命中集合。[当前搜索][file-tools] · [上游搜索工具][up-search-files]
+- [x] <a id="f03"></a>**F03 创建和定点修改文本。** Work 能创建文本、按唯一原文替换，重名或有冲突时返回原因，并留下写入记录。[文件写入测试][runtime-tests]
+- [ ] <a id="f04"></a>**F04 补丁与精细编辑**（部分 · P1）。在现有文本工具之外，支持多文件 `apply_patch` 的增删改、按行插入和可选的先读后写策略。用冲突补丁核对失败结果及实际文件。[当前写入][documents] · [上游文件工具表][up-tools]
+- [ ] <a id="f05"></a>**F05 直接读取工作区图片**（部分 · P1）。当前可读已上传的图片。让视觉模型直接按工作区路径读取 PNG，记录来源，纯文本模型得到能力提示。[附件实现][attachment-server] · [上游文件工具表][up-tools]
+- [ ] <a id="f06"></a>**F06 用户可操作的工作区文件树**（待做 · P0）。从会话展开子目录，点开源文件或本轮生成的文件，能保存原件或交给系统应用打开。切换会话时指向正确工作区。[上游文件侧栏][up-files-ui] · [文件操作][up-file-actions]
+- [ ] <a id="f07"></a>**F07 整轮改动审阅**（部分 · P0）。已有 Lohu 文件工具的写入快照和行差异。补 Git 工作树在轮次开始和结束时的比较，覆盖命令或外部工具造成的新增、修改、删除。用轮前已有改动的工作树验证归属。[当前审阅][work-ui] · [上游变更采集][up-changes]
+- [ ] <a id="f08"></a>**F08 显式交付已有文件**（部分 · P0）。已有内置写入工具生成的交付卡。补 `present` 等价入口，能交付命令生成的 PDF、Office 文件或其他已存在的文件，从回答中的卡片打开对应原件。[当前 Work 循环][work-loop] · [上游交付工具][up-present]
+- [ ] <a id="f09"></a>**F09 工作区多格式预览**（部分 · P1）。已有图片附件、文本摘录和文本交付快照。补源码、Markdown、HTML、PDF、图片的文件预览，支持长文本分页、原件下载及在会话旁切换文件。[附件预览][previews] · [上游预览器][up-preview]
+- [ ] <a id="f10"></a>**F10 Office 文件审阅**（待做 · P1）。Word 和演示文稿能按页预览，工作簿能切换工作表、查看单元格和值或公式。用含中文、合并单元格和图表的样例确认呈现边界。[上游预览器][up-preview]
+- [ ] <a id="f11"></a>**F11 Office 生成、渲染、转换与重算**（待做 · P1）。通过 Office Skill 创建 DOCX、PPTX、XLSX，渲染指定页供模型检查、导出 PDF、重算工作簿公式。引擎不可用时给出可定位的结果。[上游 Office Skill][up-office-skill] · [Office Kit][up-office]
+- [ ] <a id="f12"></a>**F12 桌面原生 Office 只读预览**（待做 · P2）。启用可选插件后可在桌面窗口查看原生渲染的页面，关闭预览时释放对应进程或画面资源。[上游桌面预览][up-office-native]
+- [ ] <a id="f13"></a>**F13 LSP 代码导航**（待做 · P1）。在配置了语言服务的项目中用同一符号验证跳转定义、查引用、查实现和悬停文档，结果可定位到文件与行列。[上游 LSP][up-lsp]
+- [ ] <a id="f14"></a>**F14 会话 Git worktree**（待做 · P1）。从本地基线创建或进入已命名的 worktree，后续工具在该目录执行。退出后原会话回到源目录，分支和工作树仍可审阅。[上游 worktree][up-worktree]
+
+<a id="models"></a>
+
+## 模型、上下文与研究
+
+- [x] <a id="m01"></a>**M01 三种模型协议与自定义端点。** OpenAI Chat Completions、OpenAI Responses、Anthropic Messages 均可通过设置配置。切换连接时能保持模型 ID、端点和凭据的对应关系。[自定义协议测试][custom] · [网关测试][gateways]
+- [ ] <a id="m02"></a>**M02 DeepSeek 原生 API Key 路由**（部分 · P1）。当前可填写兼容网关。补专用入口、官方模型目录的刷新与回退，以及 DeepSeek 的推理和工具历史。用两轮工具调用核对协议行为。[当前适配器][providers] · [上游模型指南][up-models]
+- [ ] <a id="m03"></a>**M03 DeepSeek 账号与额度**（待做 · P2）。上游支持系统浏览器登录、取消、退出、账号模型、平台用量入口及通知。需要可用的服务端授权接入才能联调。要分别记录客户端流程和真实账号结果。[上游账号][up-account] · [上游模型指南][up-models]
+- [ ] <a id="m04"></a>**M04 Gemini API 协议**（待做 · P1）。用原生协议接自定义端点，验证模型发现、流式文本、工具调用和图片输入，连接测试能定位鉴权或模型错误。[当前协议测试][custom] · [上游模型指南][up-models]
+- [ ] <a id="m05"></a>**M05 服务商目录、鉴权和模型能力**（部分 · P1）。已有 OpenAI、Anthropic、OpenRouter 预设及手填 ID。逐项比对上游内置目录、环境变量、OAuth 或云身份、模型排序及能力覆盖。至少按协议和鉴权组合跑通一轮，记录需账号验证的条目。[当前适配器][providers] · [上游服务商目录][up-provider-data]
+- [ ] <a id="m06"></a>**M06 共享凭据引用与脱敏**（部分 · P1）。已按服务商在本机保存密钥，设置接口返回配置状态。补配置里的凭据引用、模型与 MCP 共用授权、替换或撤销，以及已发消息中可识别密钥的界面遮罩。[模型设置][model-settings] · [上游凭据][up-credentials] · [消息遮罩][up-mask]
+- [x] <a id="m07"></a>**M07 单轮模型设置与用量。** 可选模型和适用的推理档位，查看输入预估，以及服务商返回的实际 Token、推理和缓存用量。同轮使用选定的模型。[模型路由测试][model-tests] · [上下文与用量测试][runtime-tests]
+- [x] <a id="m08"></a>**M08 长任务的上下文压缩与续跑。** Work 保留近期工具批次，将较早批次写成进度摘要。达到预算后可从同轮恢复，已确认执行的调用可从轨迹核对。[长任务测试][resume]
+- [ ] <a id="m09"></a>**M09 主动压缩对话**（部分 · P1）。已有自动压缩和上下文预览。补用户可调用的 `/compact`，显示压缩范围与节约的估算用量，运行期间或无可压缩内容时给出状态。[当前摘要][summary] · [上游主动压缩][up-compact]
+- [ ] <a id="m10"></a>**M10 大结果外存与历史图片卸载**（部分 · P1）。已有文本截取，Work 恢复时沿用文字结果。补按归属保存超长输出并交回可读取的引用，以及图片超限后转为附件引用、再按需读取。[当前上下文][context] · [上游大结果][up-spill] · [图片卸载][up-offload]
+- [ ] <a id="m11"></a>**M11 自动加载项目指令与环境上下文**（待做 · P1）。自动发现用户级和嵌套目录的 `AGENTS.md`，在访问子目录及恢复会话时更新适用指令。按配置向模型补充当前时间、时区及适用的 tmux 窗格信息。[上游上下文组件][up-context]
+- [x] <a id="m12"></a>**M12 联网检索与核对原文。** 可返回搜索结果的来源地址，再读取公开网页。搜索依赖配置好的 OpenAI 连接，轨迹保留工具结果。[网页工具测试][web-tests]
+- [ ] <a id="m13"></a>**M13 独立配置搜索和读取服务**（部分 · P1）。当前搜索固定使用 OpenAI，读取使用 HTTP。补分别选择搜索、读取后端和凭据，覆盖 dsh 的 DeepSeek Search / Fetch 路由及结果数设置，能说明每种选择使用的账号。[当前网页工具][web-tools] · [上游网页服务][up-web]
+- [ ] <a id="m14"></a>**M14 会话模型、目录顺序与失效处理**（部分 · P1）。Lohu 会记录每次运行的模型，并记住近期模型选择。补服务商内模型重排、会话选择与新会话默认值的独立恢复，以及已选服务商移除时的重新选择提示。[模型选择器][model-picker] · [上游模型指南][up-models]
+
+<a id="runtime"></a>
+
+## 执行、终端与权限
+
+- [x] <a id="r01"></a>**R01 逐次审批与完全访问。** 写文件、运行命令、桌面、MCP 和调度工具遵循 Work 权限。用户可以允许一次、拒绝或修改权限，轨迹保留审批结果。[权限测试][access]
+- [ ] <a id="r02"></a>**R02 按会话选权限**（部分 · P0）。Lohu 的询问、桌面免确认和完全访问作用于全部 Work。补新会话默认值、当前会话独立选择、额外可写目录，以及恢复后可查看当时的权限。[当前授权][approvals] · [上游权限预设][up-permissions]
+- [ ] <a id="r03"></a>**R03 文件与命令使用一致的沙箱**（部分 · P0）。现有文件工具约束工作区路径，获批的命令以本机账号权限执行。补 OS 级只读、工作区可写和完全访问，区分平台上的完整或部分约束，后端不可用时能解释原因。[文件工具][file-tools] · [命令执行][commands] · [上游沙箱][up-sandbox]
+- [ ] <a id="r04"></a>**R04 可选的自动审批复核**（待做 · P2）。在当前会话启用后由复核模型判断每次工具调用，普通调用和程序内子调用均受检查。需要人工确认时展示动作和判断理由。[上游自动复核][up-auto-review]
+- [x] <a id="r05"></a>**R05 前台命令和后台作业。** Work 能运行命令、读退出码和输出，也能在同一任务中列出、读取或停止后台作业。[命令与作业测试][command-tests]
+- [ ] <a id="r06"></a>**R06 Bash 与 Windows PowerShell**（部分 · P1）。当前命令交给系统默认 shell。补可辨认的 Bash、PowerShell 方言及其超时和输出设置，在 Windows 上验证原生路径、非零退出码与取消进程树。[当前执行器][commands] · [上游 Shell][up-shell]
+- [ ] <a id="r07"></a>**R07 持久交互终端**（待做 · P1）。打开 PTY，连续执行两条命令能保留目录、变量，能向交互程序发输入、信号和关闭请求。区分 Agent 自有终端与用户终端的只读查询。[上游终端][up-terminal] · [上游工具表][up-tools]
+- [ ] <a id="r08"></a>**R08 用户侧终端与作业面板**（部分 · P1）。已有模型可用的作业工具和轨迹。补侧栏终端标签、可直接输入的用户终端、后台作业的滚动输出与停止按钮，切换会话后仍能定位作业。[当前命令实现][commands] · [上游作业界面][up-jobs-ui]
+- [ ] <a id="r09"></a>**R09 桌面操作的授权与回看**（部分 · P1）。已有嵌入式 Cua Driver 的应用、窗口、点击、键盘与当前截图。补上游原生 Computer Use 的按应用授权、操作记录和截图回看，分别验收 macOS 与 Windows 后端。[桌面工具测试][computer-tests] · [上游 Computer Use][up-cua]
+- [ ] <a id="r10"></a>**R10 把桌面能力提供给外部 Harness**（待做 · P2）。外部 MCP 客户端能发现并调用桌面服务，授权仍由本机处理。另验把 Cua Driver 作为 MCP 后端接入的路径。[上游 CUA MCP 服务][up-cua-mcp] · [上游桌面提供方][up-computer]
+- [ ] <a id="r11"></a>**R11 Agent 浏览器操作**（待做 · P1）。用独立的会话浏览器完成导航、标签页切换、元素读取与点击、提取内容和截图。分别跟踪 Playwright MCP、Chrome DevTools MCP 和 Stagehand 的入口及生命周期。[上游浏览器能力][up-browser]
+- [ ] <a id="r12"></a>**R12 远程执行环境**（待做 · P2）。通过 OpenSSH 配置选择主机和目录，在该端读写文件、运行命令并应用其权限。恢复会话仍指向选定环境。部署开启工具切换时可通过 `change_host` 改选。[上游 SSH][up-ssh] · [执行环境][up-env]
+- [ ] <a id="r13"></a>**R13 程序化工具调用（PTC）**（待做 · P2）。让模型通过 `run_code` 编排本轮获准的工具。逐个子调用执行权限检查、限制并发和次数，轨迹能看到程序与每项结果的对应关系。[上游 PTC][up-ptc]
+- [ ] <a id="r14"></a>**R14 工具批次并发与运行参数**（部分 · P1）。Lohu 接收工具批次并逐个执行，已有重试、停止和重复调用检测。补可配置的安全并发、逐工具超时、步骤级结果归属。并发读、写入、取消三种情况均需验证。[当前模型循环][loops] · [上游执行流水线][up-tool-pipeline]
+
+<a id="agents"></a>
+
+## 规划、协作与自动化
+
+- [ ] <a id="a01"></a>**A01 向用户提结构化问题**（待做 · P0）。支持选项、自由补充、跳过、阻塞等待和限时提问。超时先继续任务，用户稍后补答仍归入原会话，并能回看答案。[上游提问][up-questions]
+- [ ] <a id="a02"></a>**A02 Plan 模式与计划审阅**（待做 · P0）。用户能先要求调研，查看计划，退回意见或批准实施。批准结果写入会话，刷新后仍能辨认当前是规划还是执行。[上游 Plan 模式][up-plan]
+- [ ] <a id="a03"></a>**A03 任务内 TODO**（待做 · P0）。让 Agent 创建步骤，更新待做、进行中和完成状态。工作台展示最新清单，恢复任务后进度一致。[上游任务清单][up-todo]
+- [ ] <a id="a04"></a>**A04 跨轮 Goal**（部分 · P1）。Work 有段预算、暂停与续跑。补单个持久目标、跨轮空闲续跑、轮数限制、阻塞原因，以及用户暂停、修改、完成和清除目标的入口。[现有长任务][resume] · [上游 Goal 与轮次驱动][up-goal]
+- [ ] <a id="a05"></a>**A05 重启后主动恢复中断会话**（部分 · P1）。当前 Work 可从检查点手动继续，结果未知的操作会提示核对。补可选的启动恢复与崩溃循环时的人工选择，验证不会重复已生效的操作。[恢复测试][resume] · [上游恢复插件][up-auto-resume]
+- [ ] <a id="a06"></a>**A06 本地子代理委派与控制**（待做 · P1）。父任务可独立 spawn 或继承上下文 fork，选择子模型，查看成员、发消息、等待及中断。在 UI 找到各子会话和结果，并验证递归深度与并发上限。[上游子代理][up-subagent]
+- [ ] <a id="a07"></a>**A07 外部子代理运行器**（待做 · P2）。分别登记 ACP、dsh SDK、Codex、Claude Code 和实验 OAR 提供方。对每种已安装后端验证一次委派、结果归属和中断，未安装时能看出缺哪个组件。[上游子代理提供方][up-subagents] · [实验 OAR][up-oar]
+- [ ] <a id="a08"></a>**A08 Agent Teams 共享任务板**（待做 · P1，依赖 A06）。多成员能创建有依赖的任务、申领、移交和完成，共享工作目录。两人同时申领时只产生一个有效负责人。[上游 Teams][up-team]
+- [ ] <a id="a09"></a>**A09 Workflow 多代理编排**（待做 · P2，依赖 A06）。脚本能并行分发独立项、分阶段流水处理、收集结构化结果。界面能看到分组、单项失败和总结果。[上游 Workflow][up-workflow]
+- [ ] <a id="a10"></a>**A10 Ralph 多轮独立复做**（待做 · P2，依赖 A09）。用户显式启动后，每轮子代理拿到同一目标和上轮的有限报告，在完成、阻塞或达到轮次上限时结束。[上游 Ralph][up-ralph]
+- [ ] <a id="a11"></a>**A11 长任务时间线**（待做 · P2）。任务树、权重、进度条、定时报告和检查点可展示、导出、导入及继续。用户能在记录里找到某个步骤何时改变。[上游 Timeline][up-timeline]
+- [x] <a id="a12"></a>**A12 基础定时任务。** 通过界面或对话创建一次性或周期任务，按所选时区新建 Work，可暂停、恢复、删除和查看执行历史，重启会处理错过的触发。[定时测试][schedule-tests] · [工作台测试][e2e]
+- [ ] <a id="a13"></a>**A13 定时任务的编辑和运行**（部分 · P1）。当前支持固定时刻或五字段 cron。补保留原 ID 的改名、改指令和改时间、立即运行、单任务详情，以及上游支持的 RFC 5545 重复规则。[当前调度][schedules] · [上游调度指南][up-schedule]
+- [ ] <a id="a14"></a>**A14 定时任务的投递目标**（部分 · P1）。当前每次新建 Work。补投递到现有会话、首次新建后复用的会话，并分别核对多次运行的上下文、历史归属与时区。[当前投递][schedules] · [上游调度指南][up-schedule]
+
+<a id="extensions"></a>
+
+## 插件、Skills 与开发者能力
+
+- [x] <a id="x01"></a>**X01 通过 Cordis 扩展运行时。** 可替换会话存储、模型或循环，也可扩展指定工作区与模式的工具。模型、预览和工具目录使用同一组可见工具。[扩展测试][runtime-tests]
+- [ ] <a id="x02"></a>**X02 Profile、Bundle 与配置层**（部分 · P1）。已有代码级装配。补具名的启动配置、用户 patch 叠加、配置查看与 schema 导出、插件启停热加载和失败重试。重启后重建相同配置。[当前装配][runtime] · [上游启动与组合][up-arch]
+- [ ] <a id="x03"></a>**X03 会话级 Agent 预设和 Persona**（部分 · P1）。Lohu 有 Chat、Work 和本地测试循环。补会话默认预设与独立选择，对应标准、Creator（`cordis`）、PTC、最小组合的工具、指令和人格配置。[当前装配][runtime] · [上游预设][up-presets]
+- [x] <a id="x04"></a>**X04 发现、选用和停用 Skills。** 用户级、工作区和插件提供的 Skill 可按优先级加载，也能在界面显式选用、按工作区停用并回看读取记录。[Skills 测试][skills-tests]
+- [ ] <a id="x05"></a>**X05 Skill 文件形式与实时刷新**（部分 · P1）。已支持目录里的 `SKILL.md`、相对文本资源和下一轮生效。补平铺 Markdown、上游来源、斜杠调用及运行中目录刷新。修改技能后验证下一步读取的版本。[当前 Skills][skills] · [上游文件发现][up-skill-files]
+- [x] <a id="x06"></a>**X06 MCP 工具接入。** stdio 和 Streamable HTTP 可按模式配置、启停、测试、发现并调用工具。图像模型可收到工具返回的截图。[MCP 测试][mcp-tests]
+- [ ] <a id="x07"></a>**X07 MCP 资源和模板**（待做 · P1）。模型能枚举资源、列出 URI 模板并读取指定资源，验证两台服务有同名资源时不会读错来源。[上游 MCP 资源][up-mcp-resources]
+- [ ] <a id="x08"></a>**X08 MCP OAuth 与连接管理**（部分 · P1）。当前支持请求头鉴权、设置和连接复用。补浏览器授权回调、取消、过期重连、凭据引用及新协议协商。测试连续两个会话和重启后的授权状态。[当前 MCP][mcp] · [上游 MCP 管理][up-mcp]
+- [ ] <a id="x09"></a>**X09 用第三方 MCP 实现跨会话记忆**（待验 · P2）。已有通用 MCP。按上游示例连接记忆服务，在一个会话保存无敏感信息的偏好，用新会话检索并应用，记录服务名、版本和结果。[MCP 测试][mcp-tests] · [上游记忆示例][up-memory]
+- [ ] <a id="x10"></a>**X10 产品插件安装与生命周期**（部分 · P1）。现有 Agent Plugins 1.0 可从目录导入 Skills 和 MCP。补 Host/Client 可执行插件、从包安装、选择或移除 Bundle、依赖和失败状态展示，验证停用后贡献的服务及界面撤出。[当前插件测试][plugin-tests] · [上游插件管理][up-plugin-manager]
+- [ ] <a id="x11"></a>**X11 插件市场、推荐与索引发布**（待做 · P1，依赖 X10）。浏览官方推荐和自定义索引，搜索、查看详情并安装指定包。作者可生成并发布可读取的索引。对话里推荐的插件须能由用户决定是否启用。[上游市场指南][up-market] · [上游推荐][up-recommendations]
+- [ ] <a id="x12"></a>**X12 Creator 模式与界面扩展**（待做 · P1，依赖 X10）。在对话中创建一个有界面的插件，查询可用服务与插槽，安装后出现在侧栏、会话标签或全局页。验证预览、重载、撤销与恢复，以及临时定义和持久包各自的生命周期。[上游扩展开发][up-extensions] · [个性化页面][up-create-ui]
+- [ ] <a id="x13"></a>**X13 Claude Code 和 Codex Hooks、Mods**（待做 · P2）。分别加载两种 hooks 配置，验证提示提交和工具前后事件。再用一个 Claude Code Mod 验证新增命令、工具和输入框上方的交互控件。[上游实验包][up-experimental] · [Mods 桥接][up-mods]
+- [ ] <a id="x14"></a>**X14 内置示例 Skill 的分发**（待做 · P2）。以上游可选的署名徽章技能为样例，验证官方技能包的安装、显式调用、产物和停用。Lohu 的样例使用自身标识。[上游徽章包][up-badge]
+- [ ] <a id="x15"></a>**X15 插件提供远程 API 和界面资源**（部分 · P2）。已有共享 TypeScript 协议、HTTP 路由与 SSE。补插件声明类型化远程方法、事件、资源地址与访问范围，在浏览器发现并调用。卸载后相应入口撤出。[当前 HTTP 服务][http] · [上游 API Gateway][up-gateway] · [客户端资源][up-resources]
+
+<a id="integrations"></a>
+
+## 连接器、消息平台与代码协作
+
+下面七个官方连接器分别验收。通用 MCP 和本机命令可作为实现基础。用户能从产品里发现连接器、完成授权、看到账号状态并成功执行对应操作，才勾选该连接器。[官方连接器清单][up-bundles]
+
+- [ ] <a id="i01"></a>**I01 连接器目录和账号管理**（待做 · P1，依赖 X08、X10）。统一展示已安装、可安装、待登录、已连接和连接失败状态，分别打通 CLI 授权与 MCP OAuth，能取消或撤销对应连接。[上游连接器账号界面][up-accounts-ui]
+- [ ] <a id="i02"></a>**I02 飞书**（待做 · P2）。安装 `lark-cli` 及 Skill，完成绑定和登录后，能从会话读取一个已授权文档。[上游飞书连接器][up-feishu]
+- [ ] <a id="i03"></a>**I03 企业微信**（待做 · P2）。完成 `wecom-cli` 机器人扫码绑定，从插件页核对状态，运行一条官方 Skill 所述的授权查询。[上游企业微信连接器][up-wecom]
+- [ ] <a id="i04"></a>**I04 钉钉**（待做 · P2）。安装 `dws` 和配套 Skills，完成登录，用会话查询一项账号有权读取的工作数据。[上游钉钉连接器][up-dingtalk]
+- [ ] <a id="i05"></a>**I05 腾讯会议**（待做 · P2）。安装 `tmeet` 和会议 Skill，登录后在会话读取会议信息，再验证退出后账号状态更新。[上游腾讯会议连接器][up-meeting]
+- [ ] <a id="i06"></a>**I06 Notion**（待做 · P2）。在连接器页面完成托管 MCP 的 OAuth，从会话读取测试页，撤销授权后显示需重连。[上游 Notion 连接器][up-notion]
+- [ ] <a id="i07"></a>**I07 腾讯文档**（待做 · P2）。连接官方 MCP 并授权后读取指定文档，连接器停用后相应工具从目录撤出。[上游腾讯文档连接器][up-tdocs]
+- [ ] <a id="i08"></a>**I08 Linear**（待做 · P2）。连接官方 MCP 并授权后查到指定 issue，重新打开插件页能识别当前账号状态。[上游 Linear 连接器][up-linear]
+- [ ] <a id="i09"></a>**I09 即时消息机器人**（待做 · P2）。通过实验 IM 组合接入飞书/Lark 和 QQ，验证群聊准入、历史、成员、图片或文件读取、显式回复与发文件、会话命令及发送回执。单独跟踪自定义 Telegram 适配器的登录状态持久化。[上游 IM 组合][up-im] · [Telegram 状态存储][up-telegram]
+- [ ] <a id="i10"></a>**I10 GitHub PR 工作面板**（待做 · P1）。会话关联 PR 后展示变更、检查、审查状态和未解决讨论。在测试 PR 上验证行内评论、提交审阅、标记就绪、合并及自动合并开关，远端 HEAD 已变化时显示冲突。[上游 GitHub 提供方][up-github-forge]
+- [ ] <a id="i11"></a>**I11 GitLab MR 工作面板**（待做 · P2）。除状态和 diff 外，在测试 MR 上验证草稿评论、讨论解决、审阅、流水线重试和合并等授权动作，每次操作后刷新远端状态。[上游 GitLab 提供方][up-gitlab-forge]
+- [ ] <a id="i12"></a>**I12 Webhook 触发任务**（待做 · P2）。接收签名正确且命中规则的事件，例如 GitHub PR 转为待审时，在指定工作区新建只读审阅会话。验收同时记录签名不通过、规则不匹配和重复投递的行为。[上游 Webhook 审阅示例][up-webhook]
+- [ ] <a id="i13"></a>**I13 LiveShare 共享会话**（待做 · P2，依赖 R02、R03）。借助单独部署的中继，把指定会话分享给另一位用户，分别验收查看级、受限写入、附件、分叉与撤销分享。原会话和派生会话的权限均可追溯。[上游 LiveShare][up-liveshare]
+
+<a id="ui"></a>
+
+## 工作台体验与诊断
+
+- [x] <a id="u01"></a>**U01 会话导航、运行详情与移动布局。** 桌面可展开导航和轨迹，窄屏使用独立抽屉。简中、英文和浅深色外观能切换并保存。[界面测试][e2e] · [本地化测试][locale-tests]
+- [ ] <a id="u02"></a>**U02 可停靠的多标签工作区**（部分 · P1）。已有单个详情面板。补拖动分栏、浮动或停靠标签，在文件、终端、侧聊间切换，并记住各面板的会话归属。[当前布局][sidebar] · [上游右侧栏][up-right]
+- [ ] <a id="u03"></a>**U03 用户侧内嵌浏览器**（待做 · P1）。在会话旁打开网页或本地开发服务，可前进、后退和改用系统浏览器。分别验证 Web 嵌入限制和桌面标签的历史保留。[上游浏览器标签][up-browser-ui]
+- [ ] <a id="u04"></a>**U04 命令菜单、快捷键和设置**（部分 · P1）。已有键盘发送、抽屉退出和设置导航。补 `/` 命令发现、快捷键速查与重新绑定、冲突处理、跟随系统外观和首次设置向导。[当前界面测试][e2e] · [上游命令][up-commands-ui] · [快捷键][up-shortcuts]
+- [ ] <a id="u05"></a>**U05 轨迹时序、统计和开发检查器**（部分 · P1）。已有原始参数、结果、用量和错误。补长记录分页、轮次和步骤耗时、首 Token 和缓存统计、嵌套工具与进程视图。启用开发工具后能关联原始日志和界面节点。[当前轨迹][trace] · [上游轨迹界面][up-trajectory] · [检查器][up-inspect]
+- [ ] <a id="u06"></a>**U06 消息反馈与操作卡**（待做 · P2）。对指定回答点赞或点踩、附反馈说明，或从 `/feedback` 发起。回答下方的推荐操作卡可展开、接受或暂缓，能回看已作的选择。[上游反馈][up-feedback] · [操作卡][up-cards]
+- [ ] <a id="u07"></a>**U07 语音输入**（待做 · P2）。录音后把识别结果插入可编辑草稿。分别验收本地 SenseVoice、获授权的 DeepSeek 云端识别、取消录音和缺少模型提示。[上游语音输入][up-voice]
+- [ ] <a id="u08"></a>**U08 回答朗读**（待做 · P2）。对一段完成的 Markdown 回答开始、停止分段朗读，长回答按播放进度取后续音频。[上游朗读][up-read-aloud]
+- [ ] <a id="u09"></a>**U09 桌面文件操作与跨应用拖放**（部分 · P1）。已有拖入附件和图片预览。补原件另存、复制可粘贴的图片、拖出到其他应用、在 Finder 或系统应用中显示文件，验证原始字节与文件名。[现有附件界面][previews] · [上游文件操作][up-file-actions] · [拖放][up-drag]
+- [ ] <a id="u10"></a>**U10 推理翻译**（待做 · P2）。用户能选翻译服务并在展开的推理中对照原文和译文，切换语言后保留原始会话文本，已生成的译文可复用。[上游推理翻译][up-translation]
+- [ ] <a id="u11"></a>**U11 更多界面语言与可扩展语言包**（部分 · P2）。已有简中和英文。补上游内置的日语、西班牙语、法语、德语、俄语和巴西葡萄牙语，及插件注册语言的入口。分别核对浏览器语言匹配、宿主保存的偏好和切换后的菜单。[当前本地化测试][locale-tests] · [上游语言包][up-locales]
+
+<a id="distribution"></a>
+
+## 桌面、命令行、SDK 与部署
+
+- [x] <a id="d01"></a>**D01 本机 Web 工作台。** npm CLI 能指定工作区和端口启动，打开地址即可运行首轮，会话和设置保存在本机。[CLI 说明][cli] · [打包冒烟测试][smoke]
+- [ ] <a id="d02"></a>**D02 无界面执行和 CLI 启动配置**（部分 · P1）。现有 CLI 提供 `web`。补 Web 的自动打开与 `--no-open`、按 Profile 管理插件，以及 `headless` 从参数或 stdin 接收任务、输出文本或 NDJSON、用会话 ID 续跑。用管道分别核对 stdout、stderr 和退出码。[Lohu CLI][cli] · [上游命令全集][up-cli]
+- [ ] <a id="d03"></a>**D03 TypeScript 和 Python SDK**（部分 · P1）。当前 TS 可在进程内使用 `createRuntime`。补独立进程的 stdio JSON-RPC、`sdk` 与 `sdk-minimal`，两种语言均验证会话、通知、取消、插件和资源释放。用干净 Python 环境验证配套 runtime wheel 的安装与运行。[当前核心][runtime] · [上游 TS SDK][up-sdk] · [Python SDK][up-python]
+- [ ] <a id="d04"></a>**D04 Agent Client Protocol 服务**（待做 · P1）。外部 ACP 客户端通过 stdio 创建、加载会话、选择模型、附加 MCP、提交或取消任务并接收语义更新。同一进程内两个会话可独立关闭。[上游 ACP][up-acp]
+- [ ] <a id="d05"></a>**D05 桌面安装和更新**（部分 · P1）。Lohu 有 Electron 和当前架构的 macOS 测试 DMG。补发行级安装、macOS 与 Windows 的签名分发、更新检查与安装、桌面版终端启动命令，以及卸载后的数据保留与可选清理流程。[当前桌面打包][packaging] · [上游桌面说明][up-desktop]
+- [ ] <a id="d06"></a>**D06 桌面故障恢复与诊断**（部分 · P1）。当前宿主会报告启动失败或服务退出。补原生恢复窗口、导出诊断报告、备份配置后停用第三方插件并重启，以及上一份有效远端配置的回退。[当前桌面入口][desktop] · [上游恢复指南][up-diagnostics]
+- [ ] <a id="d07"></a>**D07 随桌面分发的命令运行环境**（待做 · P2）。在未装开发工具的干净系统运行内置 Python、Node.js 和 pnpm。模型能通过工具读取实际路径和包版本，用内置依赖完成一份 Office 样例。[上游工作区依赖工具][up-dependencies]
+- [ ] <a id="d08"></a>**D08 远程 Web 访问和配对**（待做 · P2）。Lohu 当前监听回环地址。补受信任 Host、公开 URL 与路径前缀、TLS 或反向代理、凭证链接与一次性二维码登录，以及区分 Owner 和访问者的 API 权限。[当前 HTTP 服务][http] · [上游部署指南][up-public] · [配对界面][up-pair]
+- [ ] <a id="d09"></a>**D09 出站网络代理**（待验 · P1）。当前有本机 TUN 模拟地址的 HTTPS 确认逻辑。针对模型、搜索、HTTP 抓取和远程 MCP 分别实测标准代理变量与直连例外，记录哪些路径遵循设置。[当前网络测试][web-tests] · [上游代理指南][up-proxy]
+- [ ] <a id="d10"></a>**D10 持久化后端与数据升级**（部分 · P2）。已有 SQLite、旧会话迁移和 SSE 游标回放。补可替换的 JSONL/SQLite 提供方、历史格式升级和跨重启一致的会话投影视图，用旧记录恢复一次带附件的对话。[当前持久化][sessions] · [上游持久化][up-persistence]
+- [ ] <a id="d11"></a>**D11 日志、遥测与桌面产品统计**（待做 · P2）。分别核对会话日志随官方 DeepSeek 请求增量提交、会话事件的 OTel 导出和桌面产品统计。配置信息能说明发送目的地，关闭后对应目的地不再收到数据，密钥保持脱敏。[上游会话日志][up-session-log] · [OTel][up-otel] · [桌面统计][up-analytics]
+- [ ] <a id="d12"></a>**D12 纯浏览器实验运行环境**（待做 · P2）。从压缩的虚拟文件系统在 Web Worker 中挂载一个最小 Profile，在无本机服务时完成上游预览部署支持的一轮会话，记录可用工具边界。[上游 Web Worker][up-worker]
+
+## 怎样更新这份清单
+
+本次核对运行了 Lohu 的运行时与组件测试（75 项）、Chrome 端到端测试（26 项）和 CLI 安装包冒烟测试。模型与外部服务的用例使用测试替身，真实账号和跨平台能力在对应条目单独验收。
+
+实现一条后，在原编号下附上用户入口和能复现该条行为的测试或验收记录，再勾选。仅完成一部分时保留未勾选，写明剩余场景。依赖真实账号、其他操作系统或可选引擎的验证，记录实际覆盖的组合。
+
+dsh 升级时，从上次固定提交比较 Profile、Bundle、工具目录、子系统和客户端变动。先在索引中定位受影响的编号，再改对应验收条件。新增能力分配新编号，退役或移入默认配置的能力注明去向。清单只在此页维护状态。[核对入口与基线](dsh-inventory.md)
+
+[dsh]: https://github.com/deepseek-ai/deepseek-harness/tree/da0d9842537f4ce472691d53ad9467eaa5a0b0a8
+[runtime-tests]: ../tests/runtime.test.ts
+[e2e]: ../tests/e2e/workbench.spec.ts
+[sidebar]: ../packages/ui/src/layout.tsx
+[sessions]: ../packages/core/src/plugins/sessions.ts
+[events]: ../tests/events.test.ts
+[followup]: ../tests/follow-up.test.ts
+[web-app]: ../apps/web/src/app.tsx
+[attachments]: ../tests/attachments.test.ts
+[composer]: ../packages/ui/src/conversation.tsx
+[picker]: ../apps/server/src/folder-picker.ts
+[file-tools]: ../packages/core/src/plugins/tools.ts
+[documents]: ../packages/core/src/plugins/documents.ts
+[attachment-server]: ../apps/server/src/attachments.ts
+[work-ui]: ../packages/ui/src/work.tsx
+[work-loop]: ../packages/core/src/plugins/work.ts
+[previews]: ../packages/ui/src/attachment-preview.tsx
+[custom]: ../tests/custom-providers.test.ts
+[gateways]: ../tests/gateways.test.ts
+[providers]: ../packages/providers/src/index.ts
+[model-settings]: ../apps/server/src/model-settings.ts
+[model-tests]: ../tests/model-providers.test.ts
+[model-picker]: ../packages/ui/src/model-picker.tsx
+[resume]: ../tests/work-resume.test.ts
+[summary]: ../packages/core/src/plugins/work-summary.ts
+[context]: ../packages/core/src/plugins/context.ts
+[web-tests]: ../tests/web-tools.test.ts
+[web-tools]: ../apps/server/src/web-tools.ts
+[access]: ../tests/work-access.test.ts
+[approvals]: ../packages/core/src/approvals.ts
+[commands]: ../apps/server/src/command-tools.ts
+[command-tests]: ../tests/commands.test.ts
+[computer-tests]: ../tests/computer-use.test.ts
+[loops]: ../packages/core/src/plugins/loops.ts
+[schedule-tests]: ../tests/schedules.test.ts
+[schedules]: ../apps/server/src/schedules.ts
+[runtime]: ../packages/core/src/runtime.ts
+[skills-tests]: ../tests/skills.test.ts
+[skills]: ../packages/plugins/skills/src/index.ts
+[mcp-tests]: ../tests/mcp.test.ts
+[mcp]: ../packages/plugins/mcp/src/index.ts
+[plugin-tests]: ../tests/agent-plugins.test.ts
+[locale-tests]: ../tests/localization.test.ts
+[trace]: ../packages/ui/src/trace.tsx
+[cli]: ../apps/cli/README.md
+[smoke]: ../apps/cli/scripts/smoke.ts
+[packaging]: ../apps/desktop/scripts/package.ts
+[desktop]: ../apps/desktop/src/main.ts
+[http]: ../apps/server/src/http.ts
+[up-workspace-ui]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-workspace/README.zh.md
+[up-status]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-session-status/README.zh.md
+[up-title]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/session-title.zh.md
+[up-conversation]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-conversation/README.zh.md
+[up-session-controller]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/api/session-controller/README.zh.md
+[up-sidechat]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/client-ui-sidechat/README.zh.md
+[up-reference]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-reference/README.zh.md
+[up-quotes]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/message-quotes/README.zh.md
+[up-session-list]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session-query/tool-session-list/README.zh.md
+[up-history]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/tool-session-query/README.zh.md
+[up-export]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session-query/session-log-export/README.zh.md
+[up-import]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/deepseek-chat-import/README.zh.md
+[up-message]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/session-control.zh.md
+[up-cwd]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/working-directory.zh.md
+[up-directory]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-directory-picker-browse/README.zh.md
+[up-search-files]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/fs/tool-fs-search/README.zh.md
+[up-tools]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/tool-catalog.zh.md
+[up-files-ui]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-sidebar-files/README.zh.md
+[up-file-actions]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-file-actions/README.zh.md
+[up-changes]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/deliverables/workspace-changes/README.zh.md
+[up-present]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/deliverables/tool-present/README.zh.md
+[up-preview]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-sidebar-documentpreview/README.zh.md
+[up-office-skill]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/skill/skill-office/README.zh.md
+[up-office]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/office-kit.zh.md
+[up-office-native]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/office-frame-forwarding-bundle/README.zh.md
+[up-lsp]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/lsp/tool-lsp/README.zh.md
+[up-worktree]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/tool-worktree/README.zh.md
+[up-models]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/guide/providers.zh.md
+[up-account]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/account.zh.md
+[up-provider-data]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/llm/llm-pi-ai/src/provider-data.generated.ts
+[up-credentials]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/credentials.zh.md
+[up-mask]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-secret-mask/README.zh.md
+[up-compact]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/compaction/command-compact/README.zh.md
+[up-spill]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/spill.zh.md
+[up-offload]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/compaction/compaction-image-offload/README.zh.md
+[up-context]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/context/README.zh.md
+[up-web]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/web/README.zh.md
+[up-permissions]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/permission-presets.zh.md
+[up-sandbox]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/sandbox.zh.md
+[up-auto-review]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/auto-review/README.zh.md
+[up-shell]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/shell/README.zh.md
+[up-terminal]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/terminal.zh.md
+[up-jobs-ui]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-jobs/README.zh.md
+[up-cua]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/cua-bundle/README.zh.md
+[up-cua-mcp]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/cua-mcp/README.zh.md
+[up-computer]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/computer-use.zh.md
+[up-browser]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/browser-use.zh.md
+[up-ssh]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/ssh.zh.md
+[up-env]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/environment.zh.md
+[up-ptc]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/ptc-runtime.zh.md
+[up-tool-pipeline]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/tool-execution-pipeline.zh.md
+[up-questions]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-user-questions/README.zh.md
+[up-plan]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/plan.zh.md
+[up-todo]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/todo.zh.md
+[up-goal]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/goal/README.zh.md
+[up-auto-resume]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/session-auto-resume/README.zh.md
+[up-subagent]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/subagent.zh.md
+[up-subagents]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/subagent/README.zh.md
+[up-oar]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/subagent-oar/README.zh.md
+[up-team]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/agent-team.zh.md
+[up-workflow]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/workflow.zh.md
+[up-ralph]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/tool-ralph/README.zh.md
+[up-timeline]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/timeline/README.zh.md
+[up-schedule]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/guide/schedule.zh.md
+[up-arch]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/architecture.zh.md
+[up-presets]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-agent-preset/README.zh.md
+[up-skill-files]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/skill/skill-filesystem/README.zh.md
+[up-mcp-resources]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/mcp/mcp-resources/README.zh.md
+[up-mcp]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/mcp/mcp-manager/README.zh.md
+[up-memory]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/guide/mcp-memory.zh.md
+[up-plugin-manager]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/boot/plugin-manager/README.zh.md
+[up-market]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/guide/plugin-market.zh.md
+[up-recommendations]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/extensions/plugin-recommendations/README.zh.md
+[up-extensions]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/extensions/README.zh.md
+[up-create-ui]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-creation-recommendations/README.zh.md
+[up-experimental]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/README.zh.md
+[up-mods]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/claude-code-mods.zh.md
+[up-badge]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/badge-skill-bundle/README.zh.md
+[up-gateway]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/api-gateway.zh.md
+[up-resources]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/client-resources.zh.md
+[up-bundles]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/util/official-bundles/src/bundles.ts
+[up-accounts-ui]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-connector-account/README.zh.md
+[up-feishu]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/connector/feishu/README.zh.md
+[up-wecom]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/connector/wecom/README.zh.md
+[up-dingtalk]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/connector/dingtalk/README.zh.md
+[up-meeting]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/connector/tencent-meeting/README.zh.md
+[up-notion]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/connector/notion/README.zh.md
+[up-tdocs]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/connector/tencent-docs/README.zh.md
+[up-linear]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/connector/linear/README.zh.md
+[up-im]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/im-bundle/README.zh.md
+[up-telegram]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/im-telegram-store/README.zh.md
+[up-github-forge]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/forge-github/README.zh.md
+[up-gitlab-forge]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/forge-gitlab/README.zh.md
+[up-webhook]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/guide/github-review.zh.md
+[up-liveshare]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/liveshare.zh.md
+[up-right]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/sidebar-right.zh.md
+[up-browser-ui]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-sidebar-browser/README.zh.md
+[up-commands-ui]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-commands/README.zh.md
+[up-shortcuts]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-shortcuts/README.zh.md
+[up-trajectory]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-trajectory/README.zh.md
+[up-inspect]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/inspector-profile/README.zh.md
+[up-feedback]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/feedback.zh.md
+[up-cards]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/interaction/action-cards/README.zh.md
+[up-voice]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/voice-input-bundle/README.zh.md
+[up-read-aloud]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/read-aloud.zh.md
+[up-translation]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/translation.zh.md
+[up-drag]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-file-drag/README.zh.md
+[up-locales]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/locale/README.zh.md
+[up-cli]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/cli-help.zh.md
+[up-sdk]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/sdk/client/README.zh.md
+[up-python]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/guide/python-sdk.zh.md
+[up-acp]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/acp/acp/README.zh.md
+[up-desktop]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/apps/desktop/README.zh.md
+[up-diagnostics]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/apps/desktop/docs/diagnostics/README.zh.md
+[up-dependencies]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/skill/tool-workspace-dependencies/README.zh.md
+[up-public]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/guide/public-deployments.zh.md
+[up-pair]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/remote-connection/README.zh.md
+[up-proxy]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/user/guide/network-proxy.zh.md
+[up-persistence]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/persistence.zh.md
+[up-session-log]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/session/session-log-deepseek/README.zh.md
+[up-otel]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/otel.zh.md
+[up-analytics]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/docs/subsystems/product-telemetry.zh.md
+[up-worker]: https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/experimental/webworker-runtime/README.zh.md
