@@ -1,5 +1,10 @@
 import type { ModelService } from '@lohu/core'
-import type { ModelProviderDefinition, ModelRunOptions } from '@lohu/protocol'
+import {
+  LocalizedError,
+  type MessageCode,
+  type ModelProviderDefinition,
+  type ModelRunOptions,
+} from '@lohu/protocol'
 
 /** Server-side implementation of a provider. Only its catalog metadata is sent to the workbench. */
 export interface ModelAdapter extends ModelProviderDefinition {
@@ -15,6 +20,20 @@ export interface ModelCredential {
 
 export interface Transport {
   fetch?: typeof globalThis.fetch
+}
+
+const catalogErrors: Partial<Record<number, MessageCode>> = {
+  401: 'PROVIDER_KEY_REJECTED',
+  403: 'PROVIDER_MODELS_FORBIDDEN',
+  429: 'PROVIDER_RATE_LIMITED',
+}
+
+/** Produces a public connection error without returning upstream bodies or credentials. */
+export function catalogError(name: string, status?: number) {
+  return new LocalizedError({
+    code: catalogErrors[status ?? 0] ?? 'PROVIDER_MODELS_UNAVAILABLE',
+    params: { name },
+  })
 }
 
 export const instructions =

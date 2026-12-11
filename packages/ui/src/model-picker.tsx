@@ -24,12 +24,13 @@ import { Button, IconButton, Input, Popover } from './primitives.js'
 
 /** A model alias and the capabilities available to the composer. The host supplies the catalog. */
 export type ModelOption = ModelPreset
-type PickerProvider = Pick<ModelProviderDefinition, 'id' | 'name'>
+type PickerProvider = Pick<ModelProviderDefinition, 'id' | 'name' | 'remoteCatalog'>
 
 interface ModelPickerProps {
   value: string | null
   models: readonly ModelOption[]
   providers?: readonly PickerProvider[]
+  loadModels?: (provider: string, signal: AbortSignal) => Promise<string[]>
   configured: boolean
   onChange: (model: string | null) => void
   onConfigure?: () => void
@@ -49,6 +50,7 @@ export function ModelPicker({
   value,
   models,
   providers,
+  loadModels,
   configured,
   onChange,
   onConfigure,
@@ -91,6 +93,7 @@ export function ModelPicker({
             value={value}
             models={models}
             providers={providers}
+            loadModels={loadModels}
             configured={configured}
             onConfigure={
               onConfigure &&
@@ -174,7 +177,15 @@ function ReasoningPicker({
   )
 }
 
-function ModelOptions({ value, models, providers, configured, onChange, onConfigure }: ModelPickerProps) {
+function ModelOptions({
+  value,
+  models,
+  providers,
+  loadModels,
+  configured,
+  onChange,
+  onConfigure,
+}: ModelPickerProps) {
   const { t } = useLocale()
   const [search, setSearch] = useState('')
   const [searching, setSearching] = useState(false)
@@ -182,11 +193,39 @@ function ModelOptions({ value, models, providers, configured, onChange, onConfig
   const input = useRef<HTMLInputElement>(null)
   const searchToggle = useRef<HTMLButtonElement>(null)
   const options = useRef<HTMLUListElement>(null)
+  const [catalogs, setCatalogs] = useState<Record<string, string[] | 'failed'>>({})
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    if (!loadModels) return
+    const controller = new AbortController()
+    for (const provider of providers ?? []) {
+      if (!provider.remoteCatalog) continue
+      void loadModels(provider.id, controller.signal).then(
+        (ids) => {
+          if (!controller.signal.aborted) setCatalogs((current) => ({ ...current, [provider.id]: ids }))
+        },
+        () => {
+          if (!controller.signal.aborted) setCatalogs((current) => ({ ...current, [provider.id]: 'failed' }))
+        },
+      )
+    }
+    return () => controller.abort()
+  }, [providers, loadModels, attempt])
   const query = search.trim()
   const term = query.toLowerCase()
-  const available =
-    value && !models.some(({ id }) => id === value) ? [...models, { id: value, label: value }] : models
-  const visible = available.filter(
+  const available = new Map(models.map((option) => [option.id, option]))
+  const sources = providers?.filter((p) => p.remoteCatalog && loadModels) ?? []
+  for (const { id: provider, name } of sources) {
+    const ids = catalogs[provider]
+    if (!Array.isArray(ids)) continue
+    for (const nativeId of ids) {
+      const id = modelReference(provider, nativeId)
+      if (!available.has(id))
+        available.set(id, { id, label: (providers?.length ?? 0) > 1 ? nativeId + ' · ' + name : nativeId })
+    }
+  }
+  if (value && !available.has(value)) available.set(value, { id: value, label: value })
+  const visible = [...available.values()].filter(
     ({ id, label }) => label.toLowerCase().includes(term) || id.toLowerCase().includes(term),
   )
 
@@ -283,7 +322,31 @@ function ModelOptions({ value, models, providers, configured, onChange, onConfig
               </li>
             ))}
           </ul>
-          {visible.length === 0 && <p className="ha-model-message">{t('noModelMatches')}</p>}
+          {sources.map(({ id, name }) =>
+            catalogs[id] === 'failed' ? (
+              <div key={id} className="ha-model-message">
+                <output>{t('modelCatalogFailed', { name })}</output>{' '}
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    setCatalogs(({ [id]: _failed, ...rest }) => rest)
+                    retry(attempt + 1)
+                  }}
+                >
+                  {t('connectionReload')}
+                </Button>
+              </div>
+            ) : (
+              !catalogs[id] && (
+                <output key={id} className="ha-model-message">
+                  {t('modelCatalogLoading', { name })}
+                </output>
+              )
+            ),
+          )}
+          {visible.length === 0 && sources.every(({ id }) => Array.isArray(catalogs[id])) && (
+            <p className="ha-model-message">{t('noModelMatches')}</p>
+          )}
         </div>
       ) : (
         <p className="ha-model-message">{t('connectToChooseModel')}</p>
@@ -326,10 +389,9 @@ function CustomModel({
   onChoose: (model: string) => void
 }) {
   const { t } = useLocale()
-  const reference = initial.includes('/') ? parseModelReference(initial) : undefined
-  const qualified = reference && providers.some(({ id }) => id === reference.provider) ? reference : undefined
-  const [input, setInput] = useState(qualified?.model ?? initial)
-  const [providerId, setProviderId] = useState(qualified?.provider ?? selectedProvider ?? providers[0]?.id)
+  // A gateway's native ID can start with the name of another configured provider.
+  const [input, setInput] = useState(initial)
+  const [providerId, setProviderId] = useState(selectedProvider ?? providers[0]?.id)
   const provider = providers.find(({ id }) => id === providerId)
   const field = useRef<HTMLInputElement>(null)
   const id = useId()

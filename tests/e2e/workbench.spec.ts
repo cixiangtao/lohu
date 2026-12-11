@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createRuntime, type LoopService, type ModelProvider, type ToolProvider } from '@lohu/core'
 import { webServer } from '@lohu/server'
-import { anthropicProvider, openAIProvider } from '@lohu/providers'
+import { anthropicProvider, openAIProvider, openRouterProvider } from '@lohu/providers'
 import type {
   ChatEditRequest,
   ContextPreviewRequest,
@@ -1528,6 +1528,49 @@ test.concurrent('从工作台配置 Anthropic，使用原生模型和同名自�
   await expect.poll(() => runtime.sessions.list().find(({ mode }) => mode === 'work')?.status).toBe('answer')
   await page.reload()
   await expect(picker).toContainText('anthropic/gpt-6.2-astra')
+})
+
+test.concurrent('OpenRouter loads its remote catalog on demand and keeps native model slugs intact', async ({
+  page,
+}) => {
+  await page.route('**/api/config', (route) =>
+    route.fulfill({
+      json: {
+        profile: 'scripted',
+        workspace: 'notes',
+        tools: [],
+        modelProviders: [anthropicProvider(), openRouterProvider()].map((adapter) => ({
+          ...adapter,
+          hasApiKey: true,
+        })),
+      } satisfies RuntimeInfo,
+    }),
+  )
+  let reads = 0
+  await page.route('**/api/models?provider=openrouter', (route) => {
+    reads++
+    return reads === 1
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { configured: true, models: ['anthropic/shared:free'] } })
+  })
+  await page.goto('/')
+  const picker = page.getByRole('button', { name: /选择模型，当前/ })
+  await expect(picker).toBeVisible()
+  expect(reads).toBe(0)
+  await picker.click()
+  const menu = page.getByRole('dialog', { name: '模型', exact: true })
+  await menu.getByRole('button', { name: '重新读取' }).click()
+  await menu.getByRole('button', { name: 'anthropic/shared:free · OpenRouter' }).click()
+  await expect(picker).toContainText('openrouter/anthropic/shared:free')
+  await picker.click()
+  await menu.getByRole('button', { name: '搜索模型' }).click()
+  const search = menu.getByRole('searchbox')
+  await search.fill('anthropic/custom:free')
+  await search.press('Enter')
+  await expect(menu.getByLabel('OpenRouter 模型 ID')).toHaveValue('anthropic/custom:free')
+  await menu.getByRole('button', { name: '使用模型' }).click()
+  await page.reload()
+  await expect(picker).toContainText('openrouter/anthropic/custom:free')
 })
 
 test.concurrent('从设置列表管理连接，并在手机上挑选近期模型和推理档位', async ({ page }) => {

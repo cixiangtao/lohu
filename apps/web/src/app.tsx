@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   AgentPluginSummary,
   Change,
@@ -8,6 +8,7 @@ import type {
   McpCatalogTool,
   McpConnection,
   Mode,
+  ModelCatalog,
   ModelSettings,
   ModelSettingsUpdate,
   ReasoningEffort,
@@ -114,6 +115,15 @@ async function testModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal
   await api('model-settings/test', draft, signal)
 }
 
+async function loadModelCatalog(provider: string, signal: AbortSignal) {
+  const catalog = await api<ModelCatalog>(
+    'models?provider=' + encodeURIComponent(provider),
+    undefined,
+    signal,
+  )
+  return catalog.models
+}
+
 export function App() {
   const [locale, setLocale] = useState(loadLocale)
   useLayoutEffect(() => setDocumentLocale(locale), [locale])
@@ -172,7 +182,10 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const [modelPreference, setModelPreference] = useState(() => localStorage.getItem('hala.model'))
   const [effortPreferences, setEffortPreferences] = useState(readEffortPreferences)
   const providers = info?.modelProviders ?? []
-  const configuredProviders = providers.filter(({ hasApiKey }) => hasApiKey)
+  const configuredProviders = useMemo(
+    () => info?.modelProviders?.filter(({ hasApiKey }) => hasApiKey) ?? [],
+    [info?.modelProviders],
+  )
   const modelsConfigured = configuredProviders.length > 0
   const selection = parseModelReference(modelPreference ?? info?.model)
   const model =
@@ -742,6 +755,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   configured={modelsConfigured}
                   models={models}
                   providers={configuredProviders}
+                  loadModels={loadModelCatalog}
                   onConfigure={() => setSettings('models')}
                   reasoningEffort={reasoningEffort}
                   onReasoningEffortChange={(value) => {

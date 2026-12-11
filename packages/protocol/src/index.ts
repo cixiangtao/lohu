@@ -231,6 +231,8 @@ export interface ModelProviderDefinition {
   id: string
   name: string
   keyUrl?: string
+  /** Fetch the account catalog when the user opens the model picker. */
+  remoteCatalog?: boolean
   models: readonly ModelPreset[]
 }
 
@@ -320,7 +322,7 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
 export const legacyModelProvider = 'openai'
 
 export function isProviderModelId(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 200 && /^[\w.:-]+(?:\/[\w.:-]+)*$/.test(value)
+  return typeof value === 'string' && value.length <= 200 && /^[\w.@~:+-]+(?:\/[\w.@~:+-]+)*$/.test(value)
 }
 
 /** Builds a durable run ID and keeps historical OpenAI preferences and checkpoints readable. */

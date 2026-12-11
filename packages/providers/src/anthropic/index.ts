@@ -6,15 +6,16 @@ import {
   type ModelService,
   type ToolImage,
 } from '@lohu/core'
-import { LocalizedError, type MessageCode, type ReasoningEffort, type ToolRequest } from '@lohu/protocol'
-import { combineInstructions, instructions, type ModelAdapter, type Transport } from '../adapter.ts'
+import { LocalizedError, type ReasoningEffort, type ToolRequest } from '@lohu/protocol'
+import {
+  catalogError,
+  combineInstructions,
+  instructions,
+  type ModelAdapter,
+  type Transport,
+} from '../adapter.ts'
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const
-const catalogErrors: Partial<Record<number, MessageCode>> = {
-  401: 'PROVIDER_KEY_REJECTED',
-  403: 'PROVIDER_MODELS_FORBIDDEN',
-  429: 'PROVIDER_RATE_LIMITED',
-}
 // https://platform.claude.com/docs/en/models/overview
 const models = [
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', reasoningEfforts: efforts },
@@ -172,10 +173,7 @@ export function anthropicProvider(transport?: Transport): ModelAdapter {
         return ids
       } catch (error) {
         const status = error instanceof Anthropic.APIError ? error.status : undefined
-        throw new LocalizedError({
-          code: catalogErrors[status ?? 0] ?? 'PROVIDER_MODELS_UNAVAILABLE',
-          params: { name: 'Anthropic' },
-        })
+        throw catalogError('Anthropic', status)
       }
     },
     createModel: (key, model, options) =>

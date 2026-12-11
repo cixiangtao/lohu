@@ -34,11 +34,13 @@ npx @lohu/cli web
 
 ### 接入模型服务商
 
-1. 打开「设置 → 模型接入」，选择 OpenAI 或 Anthropic，填写该服务商的 API Key。点击「测试连接」可检查模型列表访问权限，再点击「保存连接」。两家的密钥可以同时保存。
+1. 打开「设置 → 模型接入」，选择 OpenAI、Anthropic 或 OpenRouter，填写该服务商的 API Key。点击「测试连接」可检查模型列表访问权限，再点击「保存连接」。各家密钥可以同时保存。
 2. 在输入框左下角选择本轮模型。菜单列出已配置服务商的预设，包括 OpenAI 的 GPT 系列和 Anthropic 的 Claude 系列。使用其他支持工具调用的模型时，在「其他模型 ID」中选择服务商并填写原始 ID。[OpenAI 模型目录](https://developers.openai.com/api/docs/models) · [Claude 模型目录](https://platform.claude.com/docs/en/models/overview)
 3. 在模型旁边选择推理强度。菜单显示该预设支持的档位，「默认」沿用服务商的设置。浏览器按服务商和模型记住选择。
 
-密钥按服务商保存在本机数据目录的 `.model-settings.json`。工作台从本机服务读取连接状态和内置模型预设，打开菜单无需访问远端。旧版保存的 OpenAI 密钥、默认模型和浏览器选择继续可用。发送任务后，所选服务商会收到当前提问、相关对话历史和工具结果。本轮的后续工具调用继续使用启动时选定的服务商、模型和密钥。
+打开模型菜单时，OpenRouter 会读取当前账号可见的模型，按工具调用和文本输出能力筛选。也可以在「其他模型 ID」中选 OpenRouter 并填写完整上游 ID，例如 `anthropic/claude-sonnet-5.5`。任务会保存完整引用 `openrouter/anthropic/claude-sonnet-5.5`。[OpenRouter 账号模型目录](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails)
+
+密钥按服务商保存在本机数据目录的 `.model-settings.json`。旧版保存的 OpenAI 密钥、默认模型和浏览器选择继续可用。发送任务后，所选服务商会收到当前提问、相关对话历史和工具结果。本轮的后续工具调用继续使用启动时选定的服务商、模型和密钥。
 
 Chat 和 Work 会在模型生成时逐段呈现 Markdown 正文，并显示模型发出的阶段说明。收到 Responses 模型的推理摘要时，对话会自动展开摘要并逐段更新，也可以手动收起。若本轮只收到推理用量，回答上方会说明这一点。刷新页面后，当前回复会从已接收的内容继续显示。[OpenAI 推理摘要](https://developers.openai.com/api/docs/guides/reasoning#reasoning-summaries)
 
@@ -201,6 +203,7 @@ flowchart TB
     Packages -->|"附带的 Skills"| Skills
     Adapter -->|"Responses 或 Chat Completions"| OpenAI["OpenAI API"]
     Adapter -->|"Messages"| Anthropic["Anthropic API"]
+    Adapter -->|"Chat Completions"| OpenRouter["OpenRouter"]
     MCP <-->|"stdio 或 Streamable HTTP"| External["MCP Server"]
     Tools -->|"读取资料、创建 Work 交付文件"| Workspace["本地工作区"]
 ```
@@ -213,7 +216,7 @@ flowchart TB
 
 1. **提交与订阅。** 网页通过 HTTP 提交任务，并通过 SSE 接收运行事件。服务端先持久化事件，浏览器重连时按事件游标补齐缺失记录。
 2. **决策与执行。** 在模型模式下，所选服务商的适配器把模型响应转换为工具请求或回答。模型请求工具时，运行循环执行调用、记录参数和结果，再把结果交回模型。
-3. **结束或暂停。** 模型返回完成状态和非空的最终文本，且当前没有工具请求时，适配器交回最终回答。两个内置适配器均允许 SDK 对可重试的模型请求重试两次。Work 按执行预算和工具调用结果决定何时暂停，Chat 在连续八次模型决策后还需要执行时以错误结束。同一会话一次只执行一个任务，也可以取消当前任务。
+3. **结束或暂停。** 模型返回完成状态和非空的最终文本，且当前没有工具请求时，适配器交回最终回答。内置适配器允许 SDK 对可重试的模型请求重试两次。Work 按执行预算和工具调用结果决定何时暂停，Chat 在连续八次模型决策后还需要执行时以错误结束。同一会话一次只执行一个任务，也可以取消当前任务。
 
 ### 仓库结构
 

@@ -73,11 +73,12 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
       return { provider: id, hasApiKey: Boolean(active(id)) }
     },
     providers(): ModelProviderInfo[] {
-      return adapters.map(({ id, name, keyUrl, models }) => ({
+      return adapters.map(({ id, name, keyUrl, models, remoteCatalog }) => ({
         id,
         name,
         keyUrl,
         models,
+        remoteCatalog,
         hasApiKey: current.has(id),
       }))
     },

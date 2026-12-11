@@ -4,13 +4,19 @@ import { legacyModelProvider, modelReference, parseModelReference } from '@lohu/
 import type { ModelAdapter, ModelCredential } from './adapter.ts'
 import { anthropicProvider } from './anthropic/index.ts'
 import { openAIProvider } from './openai/index.ts'
+import { openRouterProvider } from './gateway.ts'
 
 export type { ModelAdapter, ModelCredential, Transport } from './adapter.ts'
 export { anthropicProvider } from './anthropic/index.ts'
 export { openAIProvider, searchWeb } from './openai/index.ts'
+export { openRouterProvider } from './gateway.ts'
 
 /** Built-in adapters in workbench display order. Hosts can supply their own registry. */
-export const modelAdapters: readonly ModelAdapter[] = [openAIProvider(), anthropicProvider()]
+export const modelAdapters: readonly ModelAdapter[] = [
+  openAIProvider(),
+  anthropicProvider(),
+  openRouterProvider(),
+]
 
 /** Captures the selected adapter and credential once per run, including its subsequent tool calls. */
 export function modelProviderPlugin(

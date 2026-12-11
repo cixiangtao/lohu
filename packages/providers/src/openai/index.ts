@@ -1,119 +1,17 @@
 import { LocalizedError } from '@lohu/protocol'
 import OpenAI from 'openai'
-import type {
-  ChatCompletionCreateParamsNonStreaming,
-  ChatCompletionMessageParam,
-} from 'openai/resources/chat/completions'
-import type { Message, ModelService, ReasoningEffort, ToolDescription } from '@lohu/core'
-import { combineInstructions, instructions, type ModelAdapter, type Transport } from '../adapter.ts'
+import { instructions, type ModelAdapter, type Transport } from '../adapter.ts'
+import { chatClient, chatModel } from '../chat-completions.ts'
 import { openAIModels } from './models.ts'
 import { responsesModel } from './responses.ts'
-import { contextAnalyzer } from './context.ts'
 
 // Use Responses for tool calling with the current GPT-6 and GPT-5.6 Luna presets.
 const responsesFamily = /^(?:ft:)?gpt-(?:6|5\.6-luna)(?:[.:-]|$)/
 
 const generationRetries = 2
 
-function clientFor(apiKey: string, timeout: number, transport?: Transport, maxRetries = 0) {
-  return new OpenAI({
-    apiKey,
-    baseURL: 'https://api.openai.com/v1',
-    organization: null,
-    project: null,
-    timeout,
-    maxRetries,
-    logLevel: 'off',
-    fetch: transport?.fetch,
-  })
-}
-
-function serialize(message: Message): ChatCompletionMessageParam {
-  if (message.role === 'tool') {
-    const { id, text, images } = message
-    const content = images?.length
-      ? `${text}\n[Use a model with tool image support to inspect these images.]`
-      : text
-    return { role: 'tool', tool_call_id: id, content }
-  }
-  if (message.role === 'request')
-    return {
-      role: 'assistant',
-      content: message.text || null,
-      tool_calls: message.calls.map((call) => ({
-        type: 'function',
-        id: call.id,
-        function: { name: call.name, arguments: call.args },
-      })),
-    }
-  return { role: message.role, content: message.text }
-}
-
-const serializeTool = ({ name, description, parameters }: ToolDescription) => ({
-  type: 'function' as const,
-  function: { name, description, parameters },
-})
-
-function chatModel(client: OpenAI, model: string, reasoningEffort?: ReasoningEffort): ModelService {
-  return {
-    analyzeContext: contextAnalyzer(model, instructions, serialize, serializeTool),
-    async decide(messages, tools, signal, contextInstructions, reportUsage, reportOutput) {
-      const request = {
-        model,
-        reasoning_effort: reasoningEffort,
-        messages: [
-          { role: 'system', content: combineInstructions(instructions, contextInstructions) },
-          ...messages.map(serialize),
-        ],
-        tools: tools.length ? tools.map(serializeTool) : undefined,
-      } satisfies ChatCompletionCreateParamsNonStreaming
-      const completion = reportOutput
-        ? await client.chat.completions
-            .stream({ ...request, stream_options: { include_usage: true } }, { signal })
-            .on('chunk', ({ choices }) => {
-              const delta = choices.find(({ index }) => index === 0)?.delta
-              const text = delta?.content ?? delta?.refusal
-              if (text) reportOutput({ channel: 'answer', text })
-            })
-            .finalChatCompletion()
-        : await client.chat.completions.create(request, { signal })
-      if (completion.usage) {
-        const {
-          prompt_tokens,
-          completion_tokens,
-          total_tokens,
-          prompt_tokens_details,
-          completion_tokens_details,
-        } = completion.usage
-        reportUsage?.({
-          input: prompt_tokens,
-          output: completion_tokens,
-          total: total_tokens,
-          cachedInput: prompt_tokens_details?.cached_tokens ?? undefined,
-          reasoningOutput: completion_tokens_details?.reasoning_tokens ?? undefined,
-        })
-      }
-      const choice = completion.choices[0]
-      if (choice?.finish_reason === 'tool_calls' && choice.message.tool_calls?.length) {
-        return {
-          kind: 'tools',
-          text: choice.message.content ?? '',
-          calls: choice.message.tool_calls.map((call) => {
-            if (call.type !== 'function') throw new LocalizedError({ code: 'MODEL_UNSUPPORTED_TOOL' })
-            return { id: call.id, name: call.function.name, args: call.function.arguments }
-          }),
-        }
-      }
-      const text = choice?.message.content ?? choice?.message.refusal
-      if (choice?.finish_reason === 'stop' && !choice.message.tool_calls?.length && text?.trim())
-        return { kind: 'answer', text }
-      throw new LocalizedError({
-        code: 'MODEL_INCOMPLETE',
-        params: { reason: choice?.finish_reason ?? { code: 'MODEL_UNKNOWN_REASON' } },
-      })
-    },
-  }
-}
+const clientFor = (apiKey: string, timeout: number, transport?: Transport, maxRetries = 0) =>
+  chatClient('https://api.openai.com/v1', apiKey, timeout, transport, maxRetries)
 
 /** Connects OpenAI's native Responses and Chat Completions endpoints. */
 export function openAIProvider(transport?: Transport): ModelAdapter {
