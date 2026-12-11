@@ -60,13 +60,16 @@ async function runFrom(req: IncomingMessage): Promise<RunRequest> {
 
 async function chatEditFrom(req: IncomingMessage): Promise<ChatEditRequest> {
   const value = await readJson(req).catch(() => undefined)
-  if (!value || typeof value !== 'object' || !('branchId' in value) || !isId(value.branchId))
+  if (!value || typeof value !== 'object' || !('editId' in value) || !isId(value.editId))
     throw new ModelSettingsError({ code: 'INVALID_RUN' })
-  return { ...promptFrom(value), branchId: value.branchId }
+  return { ...promptFrom(value), editId: value.editId, cursor: cursorFrom(value) }
 }
 
 async function checkpointCursor(req: IncomingMessage) {
-  const value = await readJson(req).catch(() => undefined)
+  return cursorFrom(await readJson(req).catch(() => undefined))
+}
+
+function cursorFrom(value: unknown) {
   if (
     !value ||
     typeof value !== 'object' ||
@@ -436,7 +439,7 @@ export function webServer(
           const request = await chatEditFrom(req)
           const job = runtime.editChat(id, runId, request)
           job.done.catch((error) => console.error('会话写入失败', error))
-          return send(res, 202, { sessionId: request.branchId, id: job.id })
+          return send(res, 202, { id: job.id })
         }
         if (method === 'POST' && runAction === 'resume') {
           const job = runtime.resumeWork(id, runId, await checkpointCursor(req))

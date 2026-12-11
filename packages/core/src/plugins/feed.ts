@@ -29,7 +29,11 @@ export function journal(db: DatabaseSync) {
     throw error
   }
   const read = db.prepare(`
-    SELECT l.seq,l.run,r.profile,r.prompt,e.data FROM change_log l JOIN runs r ON r.id=l.run
+    SELECT l.seq,l.run,r.profile,r.prompt,e.data,
+      CASE WHEN l.event_row IS NULL THEN (
+        SELECT id FROM runs WHERE superseded_by=l.run ORDER BY rowid LIMIT 1
+      ) END AS replaces_run
+    FROM change_log l JOIN runs r ON r.id=l.run
     LEFT JOIN events e ON e.rowid=l.event_row WHERE l.session=? AND l.seq>? ORDER BY l.seq LIMIT 128
   `)
   const last = db.prepare('SELECT COALESCE(MAX(seq),0) AS n FROM change_log WHERE session=?')
@@ -41,7 +45,12 @@ export function journal(db: DatabaseSync) {
         runId: String(row.run),
         event:
           row.data === null
-            ? { kind: 'started', profile: row.profile as Profile, prompt: String(row.prompt) }
+            ? {
+                kind: 'started',
+                profile: row.profile as Profile,
+                prompt: String(row.prompt),
+                ...(typeof row.replaces_run === 'string' && { replacesRunId: row.replaces_run }),
+              }
             : JSON.parse(String(row.data)),
       }))
     },

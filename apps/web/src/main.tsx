@@ -200,7 +200,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     inFlight = useRef(false)
   const recent = useRef<Partial<Record<Mode, string | null>>>({})
   const workAttempt = useRef<{ key: string; taskId: string } | undefined>(undefined)
-  const editAttempt = useRef<{ key: string; branchId: string } | undefined>(undefined)
+  const editAttempt = useRef<{ key: string; editId: string } | undefined>(undefined)
   function navigate(to: Route, push = true) {
     active.current = to
     if (!to.id) recent.current[to.mode] = null
@@ -356,17 +356,15 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     const origin = active.current
     try {
       const request: RunRequest = { prompt: text, model, reasoningEffort }
-      if (edit && origin.id) {
+      if (edit && session) {
         const key = JSON.stringify([origin.id, edit.runId, request])
-        const branchId = editAttempt.current?.key === key ? editAttempt.current.branchId : crypto.randomUUID()
-        editAttempt.current = { key, branchId }
-        const edited: ChatEditRequest = { ...request, branchId }
-        const job = await api<{ id: string; sessionId: string }>(
-          `sessions/${origin.id}/runs/${edit.runId}/edit`,
-          edited,
-        )
+        const editId = editAttempt.current?.key === key ? editAttempt.current.editId : crypto.randomUUID()
+        editAttempt.current = { key, editId }
+        const edited: ChatEditRequest = { ...request, editId, cursor: session.cursor }
+        const job = await api<{ id: string }>(`sessions/${session.id}/runs/${edit.runId}/edit`, edited)
         if (active.current === origin) {
-          navigate({ mode: 'chat', id: job.sessionId })
+          setEdit(undefined)
+          editAttempt.current = undefined
           select(job.id)
         }
         await refreshList()
@@ -572,6 +570,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                 else setDraft(text)
               }}
               onCancelEdit={edit ? cancelEdit : undefined}
+              editRemovesFollowing={!!edit && edit.runId !== last?.id}
               disabled={blocked || !!paused}
               workspaceControl={
                 home && info?.defaultWorkspaceId && info.workspaces && draftWorkspaceId ? (

@@ -29,15 +29,20 @@ export async function api<T>(route: string, body?: unknown, signal?: AbortSignal
 export function applyChange(session: Session, change: Change): Session {
   if (change.sequence <= session.cursor) return session
   const { event, runId } = change
-  if (event.kind === 'started')
+  if (event.kind === 'started') {
+    const replacement = event.replacesRunId
+      ? session.runs.findIndex(({ id }) => id === event.replacesRunId)
+      : -1
+    const earlier = replacement < 0 ? session.runs : session.runs.slice(0, replacement)
     return {
       ...session,
       cursor: change.sequence,
       runs: [
-        ...session.runs,
+        ...earlier,
         { id: runId, profile: event.profile, prompt: event.prompt, status: 'running', events: [] },
       ],
     }
+  }
   const runs = session.runs.map((run): Run => {
     if (run.id !== runId) return run
     const status = runStatusForEvent(event.kind) ?? run.status

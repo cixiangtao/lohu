@@ -148,7 +148,11 @@ const messages = {
     '当前会话存储不支持重新编辑。',
     'The current session store does not support editing.',
   ],
-  CHAT_EDIT_ID_IN_USE: ['该会话编号已被使用。', 'This conversation ID is already in use.'],
+  CHAT_EDIT_ID_IN_USE: ['该编辑编号已被使用。', 'This edit ID is already in use.'],
+  CHAT_EDIT_STALE: [
+    '对话已有更新，请查看最新消息后重试。',
+    'The conversation has changed. Review the latest messages and try again.',
+  ],
   WORK_ID_IN_USE: ['Work 任务标识已被使用。', 'This Work task ID is already in use.'],
   WORK_UNSUPPORTED: [
     '当前会话存储不支持 Work 任务。',

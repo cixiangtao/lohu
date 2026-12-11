@@ -351,6 +351,12 @@ export async function createRuntime(config: RuntimeConfig) {
     if (concurrent) return concurrent
     throw new SessionBusy({ code: 'WORK_CREATE_FAILED' })
   }
+  function chatHistoryThrough(session: Session | undefined, runId: string) {
+    if (!session || isWork(session)) return []
+    const index = session.runs.findIndex(({ id }) => id === runId)
+    if (index >= 0) return session.runs.slice(0, index + 1)
+    return sessions.chatHistoryThrough?.(session.id, runId) ?? []
+  }
   return {
     get profile(): Profile {
       return selectModel() ? 'model' : defaultProfile
@@ -447,40 +453,45 @@ export async function createRuntime(config: RuntimeConfig) {
       const id = sessions.begin(session, selected ? 'model' : defaultProfile, prompt)
       return launch(session, id, loop, prompt, history)
     },
-    /** Starts a separate Chat at the edited turn and keeps the original conversation available. */
+    /** Replaces the edited turn in the current Chat and regenerates its answer. */
     editChat(
       sessionId: string,
       runId: string,
-      { branchId, prompt, model, reasoningEffort }: ChatEditRequest,
+      { editId, cursor, prompt, model, reasoningEffort }: ChatEditRequest,
     ) {
       if (!sessions.beginChatEdit) throw new SessionBusy({ code: 'CHAT_EDIT_UNSUPPORTED' })
       const snapshot = sessions.get(sessionId)
-      const history = transcript(chatTurnsBefore(snapshot, runId))
+      const turns = chatHistoryThrough(snapshot, runId)
+      const original = turns.at(-1)
+      if (!original || original.status === 'running')
+        throw new SessionBusy({ code: 'CHAT_EDIT_SOURCE_INVALID' })
+      const history = transcript(turns.slice(0, -1))
       const selected = model === null ? undefined : selectModel(model, { reasoningEffort })
       if (!selected && (model || reasoningEffort)) throw new ModelUnavailable({ code: 'MODEL_UNAVAILABLE' })
       const loop = chatLoop(workspaceFor(snapshot?.workspaceId), selected)
-      const { id, started } = sessions.beginChatEdit(
+      const started = sessions.beginChatEdit(
         sessionId,
         runId,
-        branchId,
+        editId,
+        cursor,
         selected ? 'model' : defaultProfile,
         prompt,
       )
       return started
-        ? launch(branchId, id, loop, prompt, history)
-        : { id, done: jobs.get(id)?.done ?? Promise.resolve() }
+        ? launch(sessionId, editId, loop, prompt, history)
+        : { id: editId, done: jobs.get(editId)?.done ?? Promise.resolve() }
     },
     startWork(sessionId: string, { taskId, sourceRunId, model, reasoningEffort }: WorkRequest) {
       const source = sessions.get(sessionId)
-      const index = source?.runs.findIndex(({ id }) => id === sourceRunId) ?? -1
-      const origin = source?.runs[index]
-      if (!source || isWork(source) || !origin || origin.status !== 'answer')
+      const runs = chatHistoryThrough(source, sourceRunId)
+      const origin = runs.at(-1)
+      if (!source || !origin || origin.status !== 'answer')
         throw new SessionBusy({ code: 'WORK_SOURCE_REQUIRED' })
       return launchWork(
         { taskId, model, reasoningEffort, prompt: origin.prompt, workspaceId: source.workspaceId },
         {
           source: { sessionId, runId: sourceRunId },
-          runs: source.runs.slice(0, index + 1),
+          runs,
         },
       )
     },
@@ -506,13 +517,12 @@ export async function createRuntime(config: RuntimeConfig) {
       const context = previous.length ? workContinuation(previous) : undefined
       const sourceId =
         !previous.length && !run.events.some((event) => event.kind === 'brief') && snapshot.work
-      const source = sourceId ? sessions.get(sourceId.sessionId)?.runs : undefined
-      const origin = source && sourceId ? source.findIndex(({ id }) => id === sourceId.runId) : -1
-      if (sourceId && origin < 0) throw new SessionBusy({ code: 'WORK_SOURCE_REQUIRED' })
+      const source = sourceId ? chatHistoryThrough(sessions.get(sourceId.sessionId), sourceId.runId) : []
+      if (sourceId && !source.length) throw new SessionBusy({ code: 'WORK_SOURCE_REQUIRED' })
       const preparation = context
         ? { kind: 'continue' as const, instructions: context.instructions }
-        : source && origin >= 0
-          ? { kind: 'handoff' as const, source: source.slice(0, origin + 1), summarizer: model }
+        : source.length
+          ? { kind: 'handoff' as const, source, summarizer: model }
           : undefined
       const loop = modelLoop(toolScope('work', workspaceFor(snapshot.workspaceId), runId), (tools) =>
         createWorkLoop(model, tools, { preparation, limits, events: run.events }),

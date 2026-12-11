@@ -138,10 +138,11 @@ for (const mode of ['chat', 'work'] as const) {
   })
 }
 
-test('编辑历史提问只继承前文，原对话和输入草稿仍可回看', async ({ page, onTestFinished }) => {
+test('重新编辑在原对话中替换提问并重新生成回答', async ({ page, onTestFinished }) => {
   const preceding = '记住入口文件'
   const original = '列出开发命令'
   const later = '补充部署信息'
+  const revisedLatest = '补充测试信息'
   const revised = '只列生产命令'
   const loop: LoopService = {
     async *run({ prompt, history }) {
@@ -179,45 +180,66 @@ test('编辑历史提问只继承前文，原对话和输入草稿仍可回看',
   await runtime.start(session, preceding).done
   const source = runtime.start(session, original)
   await source.done
-  await runtime.start(session, later).done
+  const latest = runtime.start(session, later)
+  await latest.done
+  const originalRuns = runtime.sessions.get(session)?.runs
   const route = `http://127.0.0.1:${(server.address() as AddressInfo).port}/?session=${session}`
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(route)
   const composer = page.getByRole('textbox', { name: '任务内容' })
-  const edit = page
-    .locator('article')
-    .filter({ has: page.getByText(original, { exact: true }) })
-    .getByRole('button', { name: '重新编辑提问' })
+  const edit = (prompt: string) =>
+    page
+      .locator('article')
+      .filter({ has: page.getByText(prompt, { exact: true }) })
+      .getByRole('button', { name: '重新编辑提问' })
   const draft = '另一个待发送的草稿'
   await composer.fill(draft)
-  await edit.click()
+  await edit(later).click()
   await expect(composer).toBeFocused()
-  await expect(composer).toHaveValue(original)
-  await expect(page.getByText('正在编辑提问，发送后将开启新对话')).toBeVisible()
+  await expect(composer).toHaveValue(later)
+  await expect(page.getByText('重新发送后将生成新的回答。')).toBeVisible()
   await composer.fill('准备取消的修改')
   await page.getByRole('button', { name: '取消编辑' }).click()
   await expect(composer).toHaveValue(draft)
-  await edit.click()
-  await composer.fill(revised)
-  const save = page.waitForRequest((request) => request.url().endsWith('/runs/' + source.id + '/edit'))
-  await page.getByRole('button', { name: '发送到新对话' }).click()
-  const request = await save
-  const payload = request.postDataJSON() as ChatEditRequest
-  await expect(page).toHaveURL(new URL('?session=' + payload.branchId, route).href)
-  await expect(page.getByText(`已回答：${preceding} · ${revised}`, { exact: true })).toBeVisible()
-  await expect(page.locator('article')).toHaveCount(2)
-  const branch = runtime.sessions.get(payload.branchId)
-  expect(branch?.workspaceId).toBe(runtime.sessions.get(session)?.workspaceId)
-  expect(branch?.runs.map(({ prompt }) => prompt)).toEqual([preceding, revised])
-  expect((await page.request.post(request.url(), { data: payload })).status()).toBe(202)
-  expect(runtime.sessions.get(payload.branchId)).toEqual(branch)
-
-  await page.reload()
-  await expect(page.getByText(`已回答：${preceding} · ${revised}`, { exact: true })).toBeVisible()
-  await page.goBack()
+  await edit(later).click()
+  await composer.fill(revisedLatest)
+  await page.getByRole('button', { name: '重新发送' }).click()
+  await expect(
+    page.getByText(`已回答：${preceding} · ${original} · ${revisedLatest}`, { exact: true }),
+  ).toBeVisible()
   await expect(page).toHaveURL(route)
   await expect(page.locator('article')).toHaveCount(3)
-  await expect(page.getByText(later, { exact: true })).toBeVisible()
+  await expect(page.getByText(later, { exact: true })).toHaveCount(0)
+  await expect(composer).toHaveValue(draft)
+
+  await edit(original).click()
+  await expect(page.getByText('重新发送后将生成新的回答，并移除此轮之后的消息。')).toBeVisible()
+  await composer.fill(revised)
+  const save = page.waitForRequest((request) => request.url().endsWith('/runs/' + source.id + '/edit'))
+  await page.getByRole('button', { name: '重新发送' }).click()
+  const request = await save
+  const payload = request.postDataJSON() as ChatEditRequest
+  await expect(page).toHaveURL(route)
+  await expect(page.getByText(`已回答：${preceding} · ${revised}`, { exact: true })).toBeVisible()
+  await expect(page.locator('article')).toHaveCount(2)
+  const updated = runtime.sessions.get(session)
+  expect(updated?.runs[0]).toEqual(originalRuns?.[0])
+  expect(updated?.runs.map(({ prompt }) => prompt)).toEqual([preceding, revised])
+  expect(runtime.sessions.list()).toMatchObject([{ id: session, count: 2 }])
+  expect((await page.request.post(request.url(), { data: payload })).status()).toBe(202)
+  expect(runtime.sessions.get(session)).toEqual(updated)
+  expect(runtime.sessions.chatHistoryThrough?.(session, latest.id)).toEqual(originalRuns)
+  const stale = await page.request.post(request.url().replace(source.id, payload.editId), {
+    data: { ...payload, editId: crypto.randomUUID() },
+  })
+  expect(stale.status()).toBe(409)
+  expect(await stale.json()).toMatchObject({ code: 'CHAT_EDIT_STALE' })
+  expect(runtime.sessions.get(session)).toEqual(updated)
+
+  await page.reload()
+  await expect(page).toHaveURL(route)
+  await expect(page.getByText(`已回答：${preceding} · ${revised}`, { exact: true })).toBeVisible()
+  await expect(page.locator('article')).toHaveCount(2)
 })
 
 test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onTestFinished }) => {

@@ -181,16 +181,19 @@ export interface SessionStore {
   subscribe(session: string, callback: () => void): () => void
   create(workspaceId?: string): string
   get(id: string): Session | undefined
+  /** Returns the Chat history as it appeared through this turn, including superseded Work sources. */
+  chatHistoryThrough?(session: string, run: string): Run[]
   /** Starts a run and atomically records its model selection when Work can resume. */
   begin(session: string, profile: Profile, prompt: string, workStart?: WorkStartEvent): string
-  /** Copies the earlier turns and starts an edited Chat turn in one transaction. */
+  /** Replaces a Chat turn and its successors atomically if the session cursor still matches. */
   beginChatEdit?(
     session: string,
     run: string,
-    branch: string,
+    editId: string,
+    cursor: number,
     profile: Profile,
     prompt: string,
-  ): { id: string; started: boolean }
+  ): boolean
   /** Creates a task and its first run together. Returns undefined if the task ID already exists. */
   beginWork?(
     session: string,

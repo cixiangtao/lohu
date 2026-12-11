@@ -77,6 +77,7 @@ export function Composer({
   placeholder,
   inputRef,
   onCancelEdit,
+  editRemovesFollowing,
 }: {
   value: string
   onChange: (text: string) => void
@@ -92,6 +93,7 @@ export function Composer({
   placeholder?: string
   inputRef?: import('react').Ref<HTMLTextAreaElement>
   onCancelEdit?: () => void
+  editRemovesFollowing?: boolean
 }) {
   const { locale, t } = useLocale()
   const editHelp = useId()
@@ -110,7 +112,7 @@ export function Composer({
       <InputGroup className="ha-composer">
         {onCancelEdit && (
           <InputGroupAddon align="block-start" className="ha-composer-edit">
-            <span id={editHelp}>{t('editingPrompt')}</span>
+            <span id={editHelp}>{t(editRemovesFollowing ? 'editingEarlierPrompt' : 'editingPrompt')}</span>
             <Button
               type="button"
               size="sm"

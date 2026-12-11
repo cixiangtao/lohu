@@ -218,9 +218,11 @@ export interface RunRequest extends ModelRunOptions {
   model?: string | null
 }
 
-/** Resends an edited Chat prompt in a new conversation. The branch ID makes retries idempotent. */
+/** Resends an edited Chat prompt in place using the caller's view of the conversation. */
 export interface ChatEditRequest extends RunRequest {
-  branchId: string
+  /** The replacement run ID, reused if the same edit is retried. */
+  editId: string
+  cursor: number
 }
 
 /** Identifies the mode and workspace of a draft or an existing session. */
@@ -276,5 +278,5 @@ export function isModelId(value: unknown): value is string {
 export interface Change {
   sequence: number
   runId: string
-  event: AgentEvent | { kind: 'started'; profile: Profile; prompt: string }
+  event: AgentEvent | { kind: 'started'; profile: Profile; prompt: string; replacesRunId?: string }
 }
