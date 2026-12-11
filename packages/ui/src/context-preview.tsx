@@ -112,7 +112,9 @@ export function CompactSummary({ record }: { record: CompactRecord }) {
   return (
     <div className="ha-compact-report">
       <strong>
-        {t('compactScope', { from: record.fromRound, through: record.throughRound, count: record.turns })}
+        {record.fromRound === record.throughRound
+          ? t('compactOneRound', { round: record.fromRound })
+          : t('compactScope', { from: record.fromRound, through: record.throughRound, count: record.turns })}
       </strong>
       <p>
         {t('compactUsage', {
@@ -121,7 +123,11 @@ export function CompactSummary({ record }: { record: CompactRecord }) {
           saved: formatTokens(record.beforeTokens - record.afterTokens, 'compact'),
         })}
       </p>
-      <p>{t('compactRetained', { count: record.retainedTurns })}</p>
+      <p>
+        {record.retainedTurns
+          ? t('compactRetained', { count: record.retainedTurns })
+          : t('compactExcerptOnly')}
+      </p>
     </div>
   )
 }
@@ -132,11 +138,13 @@ export function ContextPreview({
   onRetry,
   onCompact,
   compacting,
+  feedback,
   record,
 }: {
   state: ContextPreviewState
   onRetry?: () => void
   onCompact?: () => void
+  feedback?: 'busy' | 'empty'
   compacting?: boolean
   record?: CompactRecord
 }) {
@@ -256,6 +264,11 @@ export function ContextPreview({
           </>
         )}
         {record && <CompactSummary record={record} />}
+        {feedback && (
+          <output className="ha-context-note">
+            {t(feedback === 'busy' ? 'compactBusy' : 'compactEmpty')}
+          </output>
+        )}
         {onCompact && (
           <Button type="button" size="sm" variant="outline" disabled={compacting} onClick={onCompact}>
             {t('compactAction')}

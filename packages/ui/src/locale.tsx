@@ -302,6 +302,8 @@ const copy = {
   openOriginal: ['打开原件', 'Open original'],
   downloadOriginal: ['下载原件', 'Download original'],
   downloadNamedFile: ['下载 {name}', 'Download {name}'],
+  roundUnchanged: ['本轮工作区无改动', 'No workspace changes this round'],
+  roundPatchMissing: ['此文件没有可显示的文本差异。', 'No text diff is available for this file.'],
   roundFiles: ['本轮工作区改动（{count} 个文件）', 'Workspace changes this round ({count} files)'],
   reviewUnavailable: ['本轮改动未能读取', 'Workspace changes unavailable'],
   reviewIncomplete: [
@@ -326,6 +328,11 @@ const copy = {
   availableWorkspaces: ['可选工作区', 'Available workspaces'],
   chooseFolder: ['选择文件夹…', 'Choose folder…'],
   waitingForFolder: ['正在等待系统文件夹选择…', 'Waiting for the system folder picker…'],
+  compactOneRound: ['已压缩第 {round} 轮', 'Compacted round {round}'],
+  compactExcerptOnly: [
+    '下次请求将使用摘录。原消息和工具结果可在会话中查看。',
+    'The next request will use excerpts. Original messages and tool results remain in the session.',
+  ],
   compactScope: [
     '已压缩第 {from} 至 {through} 轮中的 {count} 轮对话',
     'Compacted {count} conversation turns from rounds {from}–{through}',

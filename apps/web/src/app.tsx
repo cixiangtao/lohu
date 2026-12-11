@@ -249,7 +249,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       : (boundWorkspace?.name ?? info?.workspace)
     : undefined
   const [registeringWorkspace, setRegisteringWorkspace] = useState(false)
-  const [compactNotice, setCompactNotice] = useState<'empty' | 'busy'>()
+  const [compactNotice, setCompactNotice] = useState<{ status: 'empty' | 'busy'; command: boolean }>()
   const [compacting, setCompacting] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [attaching, setAttaching] = useState(false)
@@ -491,7 +491,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         ? await api('sessions/' + id + '/compact', { model })
         : { status: 'empty' }
       if (active.current !== origin) return
-      setCompactNotice(result.status === 'compacted' ? undefined : result.status)
+      setCompactNotice(result.status === 'compacted' ? undefined : { status: result.status, command })
       if (command && result.status !== 'busy')
         setDrafts((previous) =>
           previous[draftKey]?.trim() === '/compact' ? { ...previous, [draftKey]: '' } : previous,
@@ -754,9 +754,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         {(error !== undefined || streamError) && (
           <Alert>{error === undefined ? t('streamReconnecting') : errorText(error)}</Alert>
         )}
-        {compactNotice && (
+        {compactNotice?.command && (
           <output className="ha-compact-feedback">
-            {t(compactNotice === 'busy' ? 'compactBusy' : 'compactEmpty')}
+            {t(compactNotice.status === 'busy' ? 'compactBusy' : 'compactEmpty')}
           </output>
         )}
         <ConversationPane
@@ -878,6 +878,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   onRetry={context.retry}
                   onCompact={edit ? undefined : () => void compact()}
                   compacting={compacting}
+                  feedback={compactNotice?.command ? undefined : compactNotice?.status}
                   record={compactRecord}
                 />
               }

@@ -3,6 +3,8 @@ import type { AgentEvent } from '@lohu/protocol'
 
 export function RoundChanges({ review }: { review: Extract<AgentEvent, { kind: 'workspace-changes' }> }) {
   const { t } = useLocale()
+  if (!review.unavailable && !review.changes.length)
+    return <p className="ha-round-changes">{t('roundUnchanged')}</p>
   return (
     <details className="ha-round-changes">
       <summary>
@@ -18,7 +20,7 @@ export function RoundChanges({ review }: { review: Extract<AgentEvent, { kind: '
               {change.preexisting && <small>{t('preexistingFile')}</small>}
             </summary>
             {change.mode && <p>{change.mode}</p>}
-            {change.patch ? <FilePatch patch={change.patch} /> : <p>{t('filePatchMissing')}</p>}
+            {change.patch ? <FilePatch patch={change.patch} /> : <p>{t('roundPatchMissing')}</p>}
           </details>
         ))
       )}
