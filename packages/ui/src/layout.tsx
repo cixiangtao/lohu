@@ -2,6 +2,8 @@ import { useLocale, type UiCopy } from './locale.js'
 import { useId, useState, type ReactNode, type Ref } from 'react'
 import {
   AlertCircle,
+  Archive,
+  ArrowLeft,
   BriefcaseBusiness,
   ChevronRight,
   Folder,
@@ -14,7 +16,8 @@ import {
   Search,
   SquarePen,
 } from 'lucide-react'
-import type { Mode, SessionSummary, Workspace } from '@lohu/protocol'
+import type { Mode, SessionAction, SessionSummary, Workspace } from '@lohu/protocol'
+import { SessionActions } from './session-actions.js'
 import { useMediaQuery } from './hooks/use-media-query.js'
 import { Alert as AlertRoot, AlertDescription } from './components/alert.js'
 import { InputGroup, InputGroupAddon, InputGroupInput } from './components/input-group.js'
@@ -112,6 +115,7 @@ export function SessionList({
   selected,
   onSelect,
   onMark,
+  onOrganize,
   mode = 'chat',
   workspaces,
   defaultWorkspaceId,
@@ -121,6 +125,7 @@ export function SessionList({
   selected?: string
   onSelect: (id: string) => void
   onMark?: (item: SessionSummary) => void
+  onOrganize?: (id: string, change: SessionAction) => Promise<void>
   mode?: Mode
   workspaces?: Workspace[]
   defaultWorkspaceId?: string
@@ -132,13 +137,41 @@ export function SessionList({
       ? [t('searchWork'), t('workHistory'), t('workHistoryEmpty')]
       : [t('searchConversations'), t('chatHistory'), t('chatHistoryEmpty')]
   const [query, setQuery] = useState('')
+  const [archived, setArchived] = useState(false)
   const filter = query.trim().toLowerCase()
-  const filtered = items.filter((item) => item.title.toLowerCase().includes(filter))
-  const groups = recordGroups(t, filtered, workspaces, defaultWorkspaceId)
+  const filtered = items.filter(
+    (item) => !!item.archived === archived && item.title.toLowerCase().includes(filter),
+  )
+  const pinned = filtered.filter((item) => item.pinned)
+  const groups = recordGroups(
+    t,
+    filtered.filter((item) => !item.pinned),
+    workspaces,
+    defaultWorkspaceId,
+  )
+  if (pinned.length) groups.unshift({ key: 'pinned', title: t('pinned'), items: pinned })
+  const heading = archived ? t('archivedSessions') : listLabel
+  const archiveLabel = t(archived ? 'exitArchive' : 'viewArchive')
   return (
     <div className="ha-session-list" data-presentation={presentation}>
       <div className="ha-session-header">
-        <h2>{listLabel}</h2>
+        <div className="ha-session-heading">
+          <h2>{heading}</h2>
+          {onOrganize && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={archiveLabel}
+              title={archiveLabel}
+              onClick={() => {
+                setQuery('')
+                setArchived(!archived)
+              }}
+            >
+              {archived ? <ArrowLeft /> : <Archive />}
+            </Button>
+          )}
+        </div>
         <InputGroup className="ha-search">
           <InputGroupAddon>
             <Search aria-hidden="true" />
@@ -152,7 +185,7 @@ export function SessionList({
           />
         </InputGroup>
       </div>
-      <nav aria-label={listLabel}>
+      <nav aria-label={heading}>
         {groups.map((group) => (
           <div className="ha-history-group" key={group.key}>
             {group.title && (
@@ -200,7 +233,7 @@ export function SessionList({
                     )
                   )}
                 </Button>
-                {onMark && item.attention && (
+                {onMark && item.attention && !item.archived && (
                   <Button
                     className="ha-session-read"
                     variant="ghost"
@@ -218,11 +251,16 @@ export function SessionList({
                     {item.attention.unread ? <Mail /> : <MailOpen />}
                   </Button>
                 )}
+                {onOrganize && <SessionActions item={item} onOrganize={onOrganize} />}
               </div>
             ))}
           </div>
         ))}
-        {!filtered.length && <p className="ha-muted">{filter ? t('noHistoryMatches') : emptyLabel}</p>}
+        {!filtered.length && (
+          <p className="ha-muted">
+            {filter ? t('noHistoryMatches') : archived ? t('archivedEmpty') : emptyLabel}
+          </p>
+        )}
       </nav>
     </div>
   )

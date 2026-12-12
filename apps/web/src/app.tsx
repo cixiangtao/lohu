@@ -257,7 +257,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       })
   const selectedWorkspaceId = workspacePreference || undefined
   const draftWorkspaceId = selectedWorkspaceId ?? info?.defaultWorkspaceId
-  const recordWorkspaceId = session?.workspaceId ?? items.find((item) => item.id === id)?.workspaceId
+  const currentItem = items.find((item) => item.id === id)
+  const recordWorkspaceId = session?.workspaceId ?? currentItem?.workspaceId
   const boundWorkspace = session?.workspace ?? info?.workspaces?.find(({ id }) => id === recordWorkspaceId)
   const skillWorkspaceId = (id ? recordWorkspaceId : draftWorkspaceId) ?? info?.defaultWorkspaceId
   const loadSkills = useCallback(
@@ -305,13 +306,12 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   )
   const active = useRef(route),
     inFlight = useRef(false)
-  const { refreshList, mark } = useSessionDirectory(info && !!info.sessionReadState, setItems, setError)
-  useReadReceipt(
-    id,
-    session?.id === id ? session?.cursor : undefined,
-    items.find((item) => item.id === id)?.attention,
-    mark,
+  const { refreshList, mark, organize } = useSessionDirectory(
+    info && !!info.sessionReadState,
+    setItems,
+    setError,
   )
+  useReadReceipt(id, session?.id === id ? session?.cursor : undefined, currentItem?.attention, mark)
   const recent = useRef<Partial<Record<Mode, string | null>>>({})
   const workAttempt = useRef<{ key: string; taskId: string } | undefined>(undefined)
   const editAttempt = useRef<{ key: string; editId: string } | undefined>(undefined)
@@ -751,7 +751,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     recent.current[mode] = id
     const remembered = recent.current[next]
     const target =
-      remembered === undefined ? items.find((item) => sessionMode(item) === next)?.id : remembered
+      remembered === undefined || items.some((item) => item.id === remembered && item.archived)
+        ? items.find((item) => sessionMode(item) === next && !item.archived)?.id
+        : remembered
     navigate({ mode: next, id: target ?? null })
     void refreshList()
   }
@@ -847,6 +849,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     workspaces: info?.workspaces,
     defaultWorkspaceId: info?.defaultWorkspaceId,
     selected: id ?? undefined,
+    onOrganize: info?.sessionOrganization ? organize : undefined,
     onMark: info?.sessionReadState
       ? (item: SessionSummary) =>
           void mark(item.id, item.attention?.unread ? 'read' : 'unread', item.attention?.completed ?? 0)
@@ -947,11 +950,12 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         title={
           home
             ? t(mode === 'work' ? 'newTask' : 'newConversation')
-            : attachmentPromptTitle(
+            : (currentItem?.title ??
+              attachmentPromptTitle(
                 session?.title ??
                   session?.runs[0]?.prompt ??
                   t(mode === 'work' ? 'workTask' : 'conversation'),
-              )
+              ))
         }
         navOpen={navOpen}
         onNavChange={setNav}
@@ -967,6 +971,18 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           <output className="ha-compact-feedback">
             {t(compactNotice.status === 'busy' ? 'compactBusy' : 'compactEmpty')}
           </output>
+        )}
+        {id && (currentItem?.archived ?? session?.archived) && (
+          <div className="ha-archived-notice">
+            <span>{t('archivedNotice')}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void organize(id, { action: 'restore' }).catch(setError)}
+            >
+              {t('restoreSession')}
+            </Button>
+          </div>
         )}
         <ConversationPane
           intro={
@@ -1222,7 +1238,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               }
               onEditPrompt={info?.chatEditing && mode === 'chat' ? editPrompt : undefined}
               quotes={{
-                targets: edit || embeddedSide ? [] : items.filter((item) => item.id !== id),
+                targets: edit || embeddedSide ? [] : items.filter((item) => item.id !== id && !item.archived),
                 insert: quoteAnswer,
               }}
               editDisabled={blocked || !!running || !!session?.queue?.length}

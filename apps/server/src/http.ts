@@ -248,6 +248,7 @@ export function webServer(
     chatEditing: typeof runtime.sessions.beginChatEdit === 'function',
     chatBranching: !!runtime.sessions.forkChat,
     sessionReadState: !!runtime.sessions.reading,
+    sessionOrganization: !!runtime.sessions.organize,
     projectHistory: Boolean(runtime.projectHistory) || undefined,
     workspaces: runtime.workspaces?.list().filter(({ parentId }) => !parentId),
   })
@@ -373,6 +374,22 @@ export function webServer(
           revision,
           ...(revision !== null && since === String(revision) ? {} : { items: runtime.sessions.list() }),
         })
+      }
+      const organize = /^\/api\/sessions\/([a-f0-9-]{36})\/organize$/.exec(path)
+      if (method === 'POST' && organize && runtime.sessions.organize) {
+        const body = await readJson(req).catch(() => undefined)
+        if (!body || typeof body !== 'object' || !('action' in body)) return fail(400, 'INVALID_SESSION')
+        const { action } = body
+        const change =
+          action === 'rename' && 'title' in body && typeof body.title === 'string'
+            ? ({ action, title: body.title } as const)
+            : action === 'pin' || action === 'unpin' || action === 'archive' || action === 'restore'
+              ? ({ action } as const)
+              : undefined
+        if (!change) return fail(400, 'INVALID_SESSION')
+        return runtime.sessions.organize(organize[1], change)
+          ? send(res, 200, { ok: true })
+          : fail(404, 'SESSION_NOT_FOUND')
       }
       const reading = /^\/api\/sessions\/([a-f0-9-]{36})\/reading$/.exec(path)
       if (method === 'POST' && reading && runtime.sessions.reading) {

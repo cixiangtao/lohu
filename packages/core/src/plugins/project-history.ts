@@ -21,7 +21,7 @@ export function openProjectHistory(
   const peerRuns = `${scoped} JOIN runs r ON r.session=s.id
     WHERE caller.id=? AND s.id<>caller.id AND s.id IS NOT handoff.origin_session
       AND r.superseded_by IS NULL`
-  const title = `(SELECT prompt FROM runs WHERE session=s.id AND superseded_by IS NULL ORDER BY rowid LIMIT 1)`
+  const title = `coalesce(s.display_title,(SELECT prompt FROM runs WHERE session=s.id AND superseded_by IS NULL ORDER BY rowid LIMIT 1))`
   const fields = `SELECT r.rowid AS seq, r.id, r.profile, r.prompt, r.status, s.id AS session_id, s.mode, ${title} AS title`
   const inOrder = (direction: 'ASC' | 'DESC') =>
     db.prepare(`${fields} ${peerRuns} AND (? IS NULL OR s.id=?) AND r.rowid<=?

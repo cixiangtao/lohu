@@ -26,7 +26,7 @@ export function openSessionAttention(db: DatabaseSync) {
     "SELECT data FROM events WHERE run=? AND json_extract(data,'$.kind') IN ('approval','approval-decision','workflow','resumed') ORDER BY rowid",
   )
   const get = db.prepare('SELECT completed,seen,manual,failed FROM session_reads WHERE session=?')
-  const exists = db.prepare('SELECT 1 FROM sessions WHERE id=?')
+  const exists = db.prepare('SELECT archived FROM sessions WHERE id=?')
   const mark = db.prepare(`INSERT INTO session_reads(session,seen,manual) VALUES(?,0,?)
     ON CONFLICT(session) DO UPDATE SET seen=CASE WHEN ?='unread' THEN seen ELSE max(seen,min(completed,?)) END,
     manual=CASE WHEN ?='seen' THEN manual ELSE excluded.manual END`)
@@ -56,7 +56,7 @@ export function openSessionAttention(db: DatabaseSync) {
       db.exec('BEGIN IMMEDIATE')
       try {
         const found = exists.get(session)
-        if (found) {
+        if (found && !found.archived) {
           const before = get.get(session)
           mark.run(session, Number(action === 'unread'), action, cursor, action)
           const after = get.get(session)!

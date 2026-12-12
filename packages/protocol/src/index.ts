@@ -185,8 +185,9 @@ export function runStatusForEvent(kind: AgentEvent['kind']): Run['status'] | und
 }
 export interface Session {
   id: string
-  /** For an edited Chat, use the revised prompt to distinguish it from its source conversation. */
+  /** A saved title takes precedence over an edited prompt or a branch point. */
   title?: string
+  archived?: boolean
   mode?: Mode
   branch?: ChatBranch
   /** Read-only version requested by a link to a turn subsequently edited in this Chat. */
@@ -235,9 +236,23 @@ export interface SessionSummary {
   /** Start time of the latest run in Unix milliseconds. Legacy runs can lack a timestamp. */
   updatedAt?: number
   title: string
+  pinned?: boolean
+  archived?: boolean
   count: number
   status: Run['status'] | null
   attention?: SessionAttention
+}
+export type SessionAction =
+  | { action: 'rename'; title: string }
+  | { action: 'pin' | 'unpin' | 'archive' | 'restore' }
+
+export function validDisplayName(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    Array.from(value.trim()).length <= 80 &&
+    !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)
+  )
 }
 export interface SessionAttention {
   /** Cursor of the latest completion notice, used to acknowledge only rendered content. */
@@ -280,6 +295,7 @@ export interface RuntimeInfo {
   chatEditing?: boolean
   chatBranching?: boolean
   sessionReadState?: boolean
+  sessionOrganization?: boolean
   workspaces?: Workspace[]
   tools: ToolSummary[]
   workTools?: RuntimeInfo['tools']

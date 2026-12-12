@@ -6,6 +6,7 @@ import type {
   Session,
   AgentEvent,
   SessionSummary,
+  SessionAction,
   RunRequest,
   QueuedPrompt,
   QueueAction,
@@ -270,6 +271,7 @@ export interface SessionStore {
     set(session: string, permissions: WorkPermissions, expected?: WorkPermissions): boolean
   }
   list(): SessionSummary[]
+  organize?(session: string, change: SessionAction): boolean
   changes(session: string, after: number): Change[]
   subscribe(session: string, callback: () => void): () => void
   create(workspaceId?: string): string

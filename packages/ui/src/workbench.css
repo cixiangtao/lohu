@@ -294,11 +294,18 @@
   }
 
   .ha-search {
-    margin-block: 3px 14px;
+    margin-block: 3px 8px;
+  }
+
+  .ha-session-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--muted-foreground);
   }
 
   .ha-session-list h2 {
-    margin: 0 0 5px;
+    margin: 0;
     padding: 0 10px;
     color: var(--muted-foreground);
     font-size: 12px;
@@ -389,7 +396,8 @@
     font-size: 0.7rem;
     color: var(--primary);
   }
-  .ha-session-read {
+  .ha-session-read,
+  .ha-row-more {
     flex: none;
     color: var(--muted-foreground);
   }
@@ -400,9 +408,14 @@
     color: var(--destructive);
   }
   @media (hover: hover) {
-    .ha-session-row:not(:hover):not(:focus-within) .ha-session-read:not([data-unread]) {
+    .ha-session-row:not(:hover):not(:focus-within) .ha-session-read:not([data-unread]),
+    .ha-session-row:not(:hover):not(:focus-within) .ha-row-more:not([aria-expanded='true']) {
       opacity: 0;
     }
+  }
+
+  .ha-archived-notice {
+    @apply flex items-center justify-between gap-2 px-4 py-2 text-sm text-muted-foreground;
   }
 
   .ha-muted {
@@ -444,6 +457,10 @@
     border-bottom: 1px solid var(--foreground);
     color: var(--foreground);
     font-size: 14px;
+  }
+  .ha-session-list[data-presentation='queue'] .ha-session-heading {
+    align-self: stretch;
+    white-space: nowrap;
   }
 
   .ha-session-list[data-presentation='queue'] .ha-search {
@@ -983,6 +1000,37 @@
     max-height: var(--available-height);
     padding: 0;
     overflow: hidden;
+  }
+
+  .ha-popover.ha-action-menu {
+    width: min(190px, 100vw - 24px);
+  }
+  .ha-directory-actions {
+    @apply flex w-full min-w-0 flex-col overflow-auto p-1.5;
+  }
+  .ha-directory-actions > button {
+    @apply justify-start gap-2;
+  }
+  .ha-directory-actions [role='alert'] {
+    @apply px-2 py-1 text-sm text-destructive;
+    overflow-wrap: anywhere;
+  }
+  .ha-rename-form {
+    @apply grid min-w-0 gap-3 p-2;
+  }
+  .ha-rename-form label {
+    @apply grid gap-2 text-sm font-medium;
+  }
+  .ha-rename-form > div {
+    @apply flex justify-end gap-2;
+  }
+  @media (pointer: coarse) {
+    .ha-rename-form input {
+      font-size: 16px;
+    }
+    .ha-directory-actions > button {
+      min-height: 44px;
+    }
   }
 
   .ha-model-menu {

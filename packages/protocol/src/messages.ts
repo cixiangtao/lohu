@@ -160,6 +160,15 @@ const messages = {
   INVALID_ORIGIN: ['来源无效', 'Invalid request origin.'],
   INVALID_TOOL_SCOPE: ['工具范围无效。', 'Invalid tool scope.'],
   SESSION_NOT_FOUND: ['会话不存在', 'Conversation not found.'],
+  INVALID_DISPLAY_NAME: [
+    '请输入 1 至 80 个字符的单行名称。',
+    'Enter a single-line name of 1 to 80 characters.',
+  ],
+  SESSION_ARCHIVE_BUSY: [
+    '请先结束当前轮次并处理排队消息，再归档会话。',
+    'Finish the current turn and resolve queued messages before archiving.',
+  ],
+  SESSION_ARCHIVED: ['请先恢复已归档的会话。', 'Restore this archived conversation first.'],
   INVALID_EVENT_CURSOR: ['无效的事件序号', 'Invalid event cursor.'],
   JSON_REQUIRED: ['需要 application/json', 'The request must use application/json.'],
   TOOL_SUPERSEDED: [

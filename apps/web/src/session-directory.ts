@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import type { ReadAction, SessionListPage, SessionSummary } from '@lohu/protocol'
+import type { ReadAction, SessionAction, SessionListPage, SessionSummary } from '@lohu/protocol'
 import { api } from './api'
 
 /** Poll only the catalog revision while the page is visible. Streamed model text never invalidates it. */
@@ -64,7 +64,14 @@ export function useSessionDirectory(
     },
     [onError, refreshList],
   )
-  return { refreshList, mark }
+  const organize = useCallback(
+    async (id: string, change: SessionAction) => {
+      await api('sessions/' + id + '/organize', change)
+      await refreshList()
+    },
+    [refreshList],
+  )
+  return { refreshList, mark, organize }
 }
 
 /** A visible page acknowledges just the completion it has actually rendered. */

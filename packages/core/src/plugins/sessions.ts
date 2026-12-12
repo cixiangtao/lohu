@@ -3,6 +3,7 @@ import { basename } from 'node:path'
 import { journal } from './feed.ts'
 import { branchFrom, openChatBranches } from './chat-branches.ts'
 import { openSessionAttention } from './session-attention.ts'
+import { openSessionOrganization } from './session-organization.ts'
 import { openTurnQueue } from './turn-queue.ts'
 import { openProjectHistory } from './project-history.ts'
 import { openToolOutputs } from './tool-outputs.ts'
@@ -142,6 +143,12 @@ export const sqliteSessions = {
         db.exec('ALTER TABLE sessions ADD COLUMN workspace_id TEXT REFERENCES workspaces(id)')
       if (!sessionColumns.includes('work_permissions'))
         db.exec('ALTER TABLE sessions ADD COLUMN work_permissions TEXT')
+      if (!sessionColumns.includes('display_title'))
+        db.exec('ALTER TABLE sessions ADD COLUMN display_title TEXT')
+      if (!sessionColumns.includes('pinned'))
+        db.exec('ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0')
+      if (!sessionColumns.includes('archived'))
+        db.exec('ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0')
       if (defaultWorkAccess) {
         db.prepare(
           "UPDATE sessions SET work_permissions=? WHERE mode='work' AND work_permissions IS NULL",
@@ -287,6 +294,7 @@ export const sqliteSessions = {
       queue,
       forkChat: openChatBranches(db, readEvents, outputs.link, reading.inherit),
       reading,
+      organize: openSessionOrganization(db),
       projectHistory: openProjectHistory(db, getWorkspace, readRun),
       outputs,
       reviewBaselines: {
@@ -362,7 +370,7 @@ export const sqliteSessions = {
       list() {
         return db
           .prepare(`
-          SELECT s.id, s.mode, s.workspace_id, w.origin_session, w.origin_run,
+          SELECT s.id, s.mode, s.workspace_id, s.display_title, s.pinned, s.archived, w.origin_session, w.origin_run,
             b.kind AS branch_kind, b.origin_session AS branch_session, b.origin_run AS branch_run,
             reading.completed,reading.seen,reading.manual,reading.failed,
             coalesce(edited.prompt, point.prompt,
@@ -379,7 +387,7 @@ export const sqliteSessions = {
           LEFT JOIN chat_branches b ON b.session=s.id LEFT JOIN runs point ON point.id=b.origin_run
           LEFT JOIN chat_edits e ON e.session=s.id LEFT JOIN runs edited ON edited.id=e.edited_run
           WHERE EXISTS (SELECT 1 FROM runs WHERE session=s.id)
-          ORDER BY (SELECT max(seq) FROM change_log WHERE session=s.id) DESC
+          ORDER BY s.pinned DESC, (SELECT max(seq) FROM change_log WHERE session=s.id) DESC
         `)
           .all()
           .map((row) => ({
@@ -389,9 +397,14 @@ export const sqliteSessions = {
             work: workSource(row),
             workspaceId: String(row.workspace_id ?? defaultWorkspace.id),
             updatedAt: typeof row.updated_at === 'number' ? row.updated_at : undefined,
-            title: Array.from(attachmentPromptTitle(String(row.title)))
-              .slice(0, 80)
-              .join(''),
+            pinned: !!row.pinned,
+            archived: !!row.archived,
+            title:
+              typeof row.display_title === 'string'
+                ? row.display_title
+                : Array.from(attachmentPromptTitle(String(row.title)))
+                    .slice(0, 80)
+                    .join(''),
             count: Number(row.count),
             status: row.status as Run['status'],
             attention: reading.summary(row, String(row.latest_run), row.status as Run['status']),
@@ -420,7 +433,7 @@ export const sqliteSessions = {
         try {
           const session = db
             .prepare(`
-            SELECT s.mode, s.workspace_id, s.work_permissions, w.origin_session, w.origin_run, coalesce(edited.prompt,point.prompt) AS title,
+            SELECT s.mode, s.workspace_id, s.work_permissions, s.archived, w.origin_session, w.origin_run, coalesce(s.display_title,edited.prompt,point.prompt) AS title,
               b.kind AS branch_kind, b.origin_session AS branch_session, b.origin_run AS branch_run
             FROM sessions s LEFT JOIN work_tasks w ON w.session=s.id
             LEFT JOIN chat_branches b ON b.session=s.id LEFT JOIN runs point ON point.id=b.origin_run
@@ -438,6 +451,7 @@ export const sqliteSessions = {
           return {
             id,
             title: typeof session.title === 'string' ? session.title : undefined,
+            archived: !!session.archived,
             mode: session.mode === 'work' ? 'work' : 'chat',
             branch: branchFrom(session),
             work: workSource(session),
