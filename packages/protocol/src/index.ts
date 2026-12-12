@@ -430,6 +430,19 @@ export interface ModelProviderInfo extends ModelProviderDefinition {
 export interface ModelSettingsUpdate extends Partial<CustomModelConnection> {
   provider?: string
   apiKey?: string
+  /** Native IDs for this provider only. Never treat a saved order as a model catalog. */
+  modelOrder?: string[]
+}
+
+/** Preserve the catalog's relative order for newly discovered models and ignore missing IDs. */
+export function orderModels<T>(
+  items: readonly T[],
+  order: readonly string[] | undefined,
+  id: (item: T) => string,
+): T[] {
+  if (!order?.length) return [...items]
+  const rank = new Map(order.map((value, index) => [value, index]))
+  return [...items].sort((a, b) => (rank.get(id(a)) ?? order.length) - (rank.get(id(b)) ?? order.length))
 }
 
 export interface ModelCatalog {

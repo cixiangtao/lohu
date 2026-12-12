@@ -1388,6 +1388,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         ].map((provider) => ({
           ...provider,
           load: loadModelSettings,
+          loadModels: selection.loadModels,
           test: testModelSettings,
           save: saveModelSettings,
         }))}

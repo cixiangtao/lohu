@@ -83,6 +83,47 @@ test('preserves native model identifiers in durable provider references', () => 
     assert.equal(parseModelReference(invalid), undefined)
 })
 
+test('provider order survives restart and catalog churn without reintroducing removed models', async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-model-order-'))
+  context.onTestFinished(() => rm(directory, { recursive: true, force: true }))
+  const path = join(directory, 'models.json')
+  await writeFile(path, JSON.stringify({ apiKey: 'existing', enabled: true, model: 'second' }))
+  let ids = ['org/one', 'org/two', 'org/three']
+  const adapters: ModelAdapter[] = ['openai', 'gateway'].map((id) => ({
+    id,
+    name: id,
+    remoteCatalog: id === 'gateway',
+    models: id === 'gateway' ? [] : ['first', 'second'].map((id) => ({ id, label: id })),
+    listModels: async () => ids,
+    createModel: () => {
+      throw new Error('Ordering must not run a model')
+    },
+  }))
+  const store = await openModelSettings(path, adapters)
+  await store.save({ provider: 'gateway', apiKey: 'fixture' })
+  await Promise.all([
+    store.save({ provider: 'openai', modelOrder: ['second', 'first'] }),
+    store.save({ provider: 'gateway', modelOrder: ['org/three', 'org/one', 'org/two'] }),
+  ])
+  for (const modelOrder of [['missing'], ['first', 'first'], ['invalid id']])
+    await assert.rejects(store.save({ provider: 'openai', modelOrder }))
+  const reopened = await openModelSettings(path, adapters)
+  assert.equal(reopened.active('openai')?.defaultModel, 'second')
+  assert.deepEqual(
+    reopened.providers()[0].models.map(({ id }) => id),
+    ['second', 'first'],
+  )
+  assert.deepEqual((await reopened.catalog('gateway')).models, ['org/three', 'org/one', 'org/two'])
+  ids = ['new-b', 'org/two', 'new-a', 'org/three']
+  assert.deepEqual((await reopened.catalog('gateway')).models, ['org/three', 'org/two', 'new-b', 'new-a'])
+  assert.deepEqual(
+    adapters[0].models.map(({ id }) => id),
+    ['first', 'second'],
+  )
+  await reopened.save({ provider: 'gateway', apiKey: 'different' })
+  assert.deepEqual((await reopened.catalog('gateway')).models, ['org/three', 'org/two', 'new-b', 'new-a'])
+})
+
 test('Chat records its selection without usage and keeps the original model across edits, forks and restarts', async (context) => {
   const directory = await mkdtemp(join(tmpdir(), 'lohu-turn-model-'))
   const settings = await openModelSettings(join(directory, 'models.json'), [

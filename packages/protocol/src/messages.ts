@@ -214,6 +214,10 @@ const messages = {
     '请检查鉴权方式和密钥请求头名称。',
     'Check the authentication method and key header name.',
   ],
+  INVALID_MODEL_ORDER: [
+    '模型顺序无效，请重新读取列表并检查是否有重复项。最多可排序 4096 个模型。',
+    'Reload the model list and check for duplicates. You can reorder up to 4,096 models.',
+  ],
   INVALID_PROVIDER_MODELS: [
     '请填写有效的模型 ID，每个连接最多 256 个。',
     'Enter valid model IDs, up to 256 per connection.',

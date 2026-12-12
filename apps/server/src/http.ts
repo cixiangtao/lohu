@@ -57,12 +57,12 @@ function localizedTools(tools: RuntimeInfo['tools'], locale: Locale) {
 
 const maxPromptLength = 8000
 
-async function readJson(req: IncomingMessage, allowEmpty = false): Promise<unknown> {
+async function readJson(req: IncomingMessage, allowEmpty = false, limit = 48 * 1024): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     size += chunk.length
-    if (size > 48 * 1024) throw new RangeError('Request body too large')
+    if (size > limit) throw new RangeError('Request body too large')
     chunks.push(chunk)
   }
   return allowEmpty && !size ? {} : JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -626,7 +626,8 @@ export function webServer(
         method === 'POST' &&
         (path === '/api/model-settings' || path === '/api/model-settings/test')
       ) {
-        const draft = await readJson(req).catch(() => {
+        // A remote catalog can contain thousands of provider-qualified model IDs.
+        const draft = await readJson(req, false, 1024 * 1024).catch(() => {
           throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
         })
         if (path === '/api/model-settings/test') {

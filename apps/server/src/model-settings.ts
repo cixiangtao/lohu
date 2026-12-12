@@ -6,6 +6,7 @@ import {
   LocalizedError,
   newCompatibleProvider,
   newCustomProvider,
+  orderModels,
   type CustomModelConnection,
   type ModelCatalog,
   type ModelProviderInfo,
@@ -17,6 +18,19 @@ export class ModelSettingsError extends LocalizedError {}
 
 interface SavedCredential extends ModelCredential {
   connection?: CustomModelConnection
+  modelOrder?: string[]
+}
+
+function readOrder(value: unknown) {
+  if (value === undefined) return
+  if (
+    !Array.isArray(value) ||
+    value.length > 4096 ||
+    !value.every(isProviderModelId) ||
+    new Set(value).size !== value.length
+  )
+    throw new ModelSettingsError({ code: 'INVALID_MODEL_ORDER' })
+  return value
 }
 
 function record(input: unknown): input is Record<string, unknown> {
@@ -39,17 +53,26 @@ function restore(input: unknown) {
   for (const [provider, entry] of Object.entries(saved)) {
     if (!record(entry)) throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
     const apiKey = readKey(entry)
+    const modelOrder = readOrder(entry.modelOrder)
     if (entry.connection !== undefined) {
       if (!record(entry.connection)) throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
       const connection = readCustomConnection(entry.connection)
       if (provider !== customConnectionId(connection))
         throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
       if (connection.auth === 'none' || apiKey)
-        credentials.set(provider, { apiKey: connection.auth === 'none' ? '' : apiKey, connection })
+        credentials.set(provider, {
+          apiKey: connection.auth === 'none' ? '' : apiKey,
+          connection,
+          modelOrder,
+        })
     } else if (apiKey) {
       // The earliest settings used enabled + model for the OpenAI default.
       const model = entry.defaultModel ?? (entry.enabled === true ? entry.model : undefined)
-      credentials.set(provider, isProviderModelId(model) ? { apiKey, defaultModel: model } : { apiKey })
+      credentials.set(provider, {
+        apiKey,
+        modelOrder,
+        ...(isProviderModelId(model) && { defaultModel: model }),
+      })
     }
   }
   return credentials
@@ -122,7 +145,7 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
         id,
         name,
         keyUrl,
-        models,
+        models: orderModels(models, current.get(id)?.modelOrder, (item) => item.id),
         remoteCatalog,
         baseURL,
         custom,
@@ -133,7 +156,14 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
       const adapter = adapterFor(provider)
       const credential = current.get(adapter.id)
       return credential
-        ? { configured: true, models: await adapter.listModels(credential.apiKey) }
+        ? {
+            configured: true,
+            models: orderModels(
+              await adapter.listModels(credential.apiKey),
+              credential.modelOrder,
+              (id) => id,
+            ),
+          }
         : { configured: false, models: [] }
     },
     save(input: unknown) {
@@ -141,8 +171,21 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
         const { adapter, apiKey, connection } = draftFor(input)
         const next = new Map(current)
         const previous = current.get(adapter.id)
-        if (connection || previous?.apiKey !== apiKey)
-          next.set(adapter.id, { apiKey, connection: connection ?? previous?.connection })
+        const order = readOrder(record(input) ? input.modelOrder : undefined)
+        if (
+          order &&
+          !adapter.remoteCatalog &&
+          order.some((id) => !adapter.models.some((model) => model.id === id))
+        )
+          throw new ModelSettingsError({ code: 'INVALID_MODEL_ORDER' })
+        // Hand-entered lists already carry the desired order, including the first model used in a connection test.
+        const modelOrder = connection?.modelIds.length ? undefined : (order ?? previous?.modelOrder)
+        next.set(adapter.id, {
+          ...(previous?.apiKey === apiKey && previous),
+          apiKey,
+          connection: connection ?? previous?.connection,
+          modelOrder,
+        })
         const temp = path + '.' + crypto.randomUUID()
         try {
           await writeFile(temp, JSON.stringify({ providers: Object.fromEntries(next) }), {

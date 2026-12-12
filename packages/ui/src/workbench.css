@@ -302,10 +302,10 @@
     align-items: center;
     color: var(--muted-foreground);
   }
-  .ha-history-group [data-drop='before'] {
+  :is(.ha-history-group, .ha-model-order) [data-drop='before'] {
     box-shadow: inset 0 2px var(--primary);
   }
-  .ha-history-group [data-drop='after'] {
+  :is(.ha-history-group, .ha-model-order) [data-drop='after'] {
     box-shadow: inset 0 -2px var(--primary);
   }
 
@@ -2559,7 +2559,47 @@
 
   .ha-connection-form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 11px;
+  }
+
+  .ha-order-editor > button[aria-expanded='true'] svg {
+    transform: rotate(180deg);
+  }
+
+  .ha-model-order {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 3px;
+    max-height: min(32dvh, 256px);
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    scrollbar-width: thin;
+  }
+
+  .ha-model-order li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 0 3px 6px;
+    cursor: grab;
+  }
+
+  .ha-model-order li:hover {
+    background: var(--muted);
+  }
+
+  .ha-model-order li > svg {
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+  }
+
+  .ha-model-order li > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 13px;
   }
 
   .ha-connection-form > button {

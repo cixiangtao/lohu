@@ -15,15 +15,19 @@ import {
 } from './custom-model-fields.js'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from './components/field.js'
 import { Alert } from './layout.js'
+import { ModelOrder } from './model-order.js'
 import { Button, Input } from './primitives.js'
 
 /** A service listed in Settings. The host owns transport and credential storage. */
-export interface ModelConnection extends Partial<Pick<ModelProviderDefinition, 'custom' | 'models'>> {
+export interface ModelConnection extends Partial<
+  Pick<ModelProviderDefinition, 'custom' | 'models' | 'remoteCatalog'>
+> {
   id: string
   name: string
   keyUrl?: string
   baseURL?: string
   load: (signal: AbortSignal, provider: string) => Promise<{ hasApiKey: boolean }>
+  loadModels?: (provider: string, signal: AbortSignal) => Promise<string[]>
   save: (draft: ModelSettingsUpdate, signal: AbortSignal) => Promise<void>
   test: (draft: ModelSettingsUpdate, signal: AbortSignal) => Promise<void>
 }
@@ -74,6 +78,7 @@ function ConnectionRow({
   const [notice, setNotice] = useState<{ ok: true } | { ok: false; error: unknown }>()
   const [savedName, setSavedName] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [order, setOrder] = useState<string[]>()
   const [draft, setDraft] = useState(() => customModelDraft(creating ? undefined : connection))
   const lifecycle = useRef<AbortController | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
@@ -134,9 +139,12 @@ function ConnectionRow({
         (draft.auth !== 'header' || fields.keyHeader),
       )
     : Boolean(hasApiKey || apiKey.trim())
-  const canSave = customizable ? canTest : Boolean(apiKey.trim())
+  const canSave = customizable ? canTest : Boolean(apiKey.trim() || (configured && order))
+  const remoteOrder = !modelTest && connection.remoteCatalog && configured && !changedEndpoint
 
   function changeDraft(patch: Partial<CustomModelDraft>) {
+    if ('modelText' in patch || 'baseURL' in patch || 'protocol' in patch || 'requestPath' in patch)
+      setOrder(undefined)
     if ('baseURL' in patch || 'protocol' in patch || 'requestPath' in patch || patch.auth === 'none')
       setApiKey('')
     setDraft((previous) => ({ ...previous, ...patch }))
@@ -147,6 +155,7 @@ function ConnectionRow({
     setExpanded(!expanded)
     setNotice(undefined)
     setSavedName('')
+    setOrder(undefined)
     setApiKey('')
     setDraft(customModelDraft(creating ? undefined : connection))
   }
@@ -159,6 +168,7 @@ function ConnectionRow({
     const update: ModelSettingsUpdate = customizable
       ? { ...fields, provider: creating || changedEndpoint ? newCustomProvider : provider, apiKey }
       : { provider, apiKey }
+    if (order && !changedEndpoint) update.modelOrder = order
     try {
       if (action === 'test') {
         await test(update, signal)
@@ -280,6 +290,23 @@ function ConnectionRow({
                 keyField
               )}
             </FieldGroup>
+            <ModelOrder
+              provider={provider}
+              name={name}
+              disabled={Boolean(busy)}
+              models={
+                customizable ? fields.modelIds.map((id) => ({ id, label: id })) : (connection.models ?? [])
+              }
+              load={remoteOrder ? connection.loadModels : undefined}
+              order={order}
+              onChange={(ids) => {
+                if (modelTest) changeDraft({ modelText: ids.join('\n') })
+                else {
+                  setOrder(ids)
+                  setNotice(undefined)
+                }
+              }}
+            />
             {modelTest && (
               <p className="ha-settings-hint">{t('providerProbeHint', { model: fields.modelIds[0] })}</p>
             )}
