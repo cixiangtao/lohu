@@ -156,6 +156,7 @@ export function responsesModel(
 ): ModelService {
   const nativeBatches = new WeakMap<Extract<Message, { role: 'request' }>['calls'], ResponseInput>()
   return {
+    imageInput: gateway ? gateway.imageInput === true : true,
     analyzeContext: gateway
       ? estimateGatewayContext
       : contextAnalyzer(model, instructions, serialize, serializeTool, highDetailImageTokens),

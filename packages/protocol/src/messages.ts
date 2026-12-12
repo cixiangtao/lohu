@@ -428,6 +428,23 @@ const messages = {
     'The path is outside the allowed workspace.',
   ],
   TOOL_NOT_A_FILE: ['指定路径不是文件', 'The requested path is not a file.'],
+  WORKSPACE_IMAGE_PROTOCOL: [
+    '工作区图片输入支持 Responses 或 Messages 连接。',
+    'Workspace image input requires a Responses or Messages connection.',
+  ],
+  TOOL_READ_IMAGE: [
+    '按工作区路径读取 PNG、JPEG、GIF 或 WebP 原图，供支持图片输入的模型查看。',
+    'Read a PNG, JPEG, GIF or WebP from the workspace for a model with image input.',
+  ],
+  WORKSPACE_IMAGE_SIZE: [
+    '工作区图片超过 5 MiB，请选择较小的原图。',
+    'Workspace images must be 5 MiB or smaller.',
+  ],
+  WORKSPACE_IMAGE_FORMAT: ['请选择 PNG、JPEG、GIF 或 WebP 图片。', 'Select a PNG, JPEG, GIF or WebP image.'],
+  WORKSPACE_IMAGE_MODEL: [
+    '当前模型连接未启用图片输入。请切换到视觉模型，或在自定义连接中登记支持图片输入的模型 ID。',
+    'Image input is unavailable for this model connection. Switch to a vision model or declare its model ID in the custom connection.',
+  ],
   TOOL_NOT_A_DIRECTORY: ['指定路径不是目录', 'The requested path is not a folder.'],
   TOOL_SEARCH_TERM_REQUIRED: ['需要搜索词', 'Enter a search term.'],
   TOOL_FILE_TOO_LARGE: [

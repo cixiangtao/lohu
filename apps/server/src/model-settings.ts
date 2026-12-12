@@ -88,9 +88,17 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
       return { adapter: customProvider({ id, ...connection }), apiKey, connection }
     }
     if (
-      ['baseURL', 'name', 'protocol', 'requestPath', 'auth', 'keyHeader', 'stream', 'modelIds'].some(
-        (field) => field in input,
-      )
+      [
+        'baseURL',
+        'name',
+        'protocol',
+        'requestPath',
+        'auth',
+        'keyHeader',
+        'stream',
+        'modelIds',
+        'imageModelIds',
+      ].some((field) => field in input)
     )
       throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
     const adapter = adapterFor(input.provider)

@@ -58,6 +58,7 @@ const research = new Set([
   'find_files',
   'search_text',
   'read_file',
+  'read_image',
   'read_skill',
   'search_history',
   'read_history',

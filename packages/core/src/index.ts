@@ -1,5 +1,6 @@
 export { createRuntime, type Runtime, type RuntimeConfig } from './runtime.ts'
 export { estimateContextByBytes } from './plugins/context.ts'
+export { rasterMime } from './plugins/workspace-image.ts'
 export {
   listWorkspaceDirectory,
   openWorkspaceFile,

@@ -14,9 +14,13 @@ import { Input, Textarea } from './primitives.js'
 type ConnectionInfo = Pick<ModelProviderDefinition, 'name' | 'baseURL' | 'custom'> &
   Partial<Pick<ModelProviderDefinition, 'models'>>
 
-export interface CustomModelDraft extends Omit<CustomModelConnection, 'modelIds' | 'keyHeader'> {
+export interface CustomModelDraft extends Omit<
+  CustomModelConnection,
+  'modelIds' | 'imageModelIds' | 'keyHeader'
+> {
   keyHeader: string
   modelText: string
+  imageModelText: string
 }
 
 export function customModelDraft(source?: ConnectionInfo): CustomModelDraft {
@@ -30,11 +34,24 @@ export function customModelDraft(source?: ConnectionInfo): CustomModelDraft {
     keyHeader: endpoint?.keyHeader ?? 'x-api-key',
     stream: endpoint?.stream ?? true,
     modelText: source?.models?.map(({ id }) => id).join('\n') ?? '',
+    imageModelText: endpoint?.imageModelIds?.join('\n') ?? '',
   }
+}
+
+function parseModelIds(text: string) {
+  return [
+    ...new Set(
+      text
+        .split(/[\n,，]/u)
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ]
 }
 
 export function modelSettingsFor({
   modelText,
+  imageModelText,
   protocol,
   requestPath,
   baseURL,
@@ -47,14 +64,8 @@ export function modelSettingsFor({
     baseURL: baseURL.trim().replace(/\/+$/, ''),
     requestPath: '/' + (requestPath.trim() || modelProtocols[protocol].path).replace(/^\//, ''),
     keyHeader: fields.auth === 'header' ? keyHeader.trim() : undefined,
-    modelIds: [
-      ...new Set(
-        modelText
-          .split(/[\n,，]/u)
-          .map((id) => id.trim())
-          .filter(Boolean),
-      ),
-    ],
+    modelIds: parseModelIds(modelText),
+    ...(protocol !== 'chat-completions' && { imageModelIds: parseModelIds(imageModelText) }),
   }
 }
 
@@ -181,6 +192,19 @@ export function CustomModelFields({
       <details className="ha-provider-advanced">
         <summary>{t('providerAdvanced')}</summary>
         <FieldGroup>
+          {draft.protocol !== 'chat-completions' && (
+            <Field className="ha-settings-field">
+              <FieldLabel htmlFor={id + '-image-models'}>{t('providerImageModels')}</FieldLabel>
+              <Textarea
+                id={id + '-image-models'}
+                rows={2}
+                value={draft.imageModelText}
+                spellCheck={false}
+                disabled={disabled}
+                onChange={(e) => change({ imageModelText: e.target.value })}
+              />
+            </Field>
+          )}
           <Field className="ha-settings-field">
             <FieldLabel htmlFor={id + '-path'}>{t('providerPath')}</FieldLabel>
             <Input

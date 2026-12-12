@@ -22,6 +22,7 @@ function directories(root: string, call: ToolRequest) {
     !directoryTools.has(call.name) &&
     !writeTools.has(call.name) &&
     call.name !== 'read_file' &&
+    call.name !== 'read_image' &&
     call.name !== 'present_file'
   )
     return []

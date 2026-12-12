@@ -87,7 +87,7 @@ export function workTools(
         }
     },
     async execute(call, signal, reportChange, reportImages) {
-      if (call.name === 'read_file' && permissions?.()?.requireRead) {
+      if ((call.name === 'read_file' || call.name === 'read_image') && permissions?.()?.requireRead) {
         const { path } = JSON.parse(call.args)
         if (typeof path !== 'string') throw new LocalizedError({ code: 'DOCUMENT_PATH_INVALID' })
         const { target } = await workspaceFileTarget(directory, path, extraRoots?.() ?? [])

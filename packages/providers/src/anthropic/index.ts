@@ -94,6 +94,10 @@ export function messagesModel(
   const batches: NativeBatches = new WeakMap()
   const preset = !gateway && models.some(({ id }) => id === model)
   return {
+    imageInput: gateway
+      ? gateway.imageInput === true
+      : models.some(({ id }) => model === id || model.startsWith(id + '-')) ||
+        /^claude-(?:3[.-]|(?:sonnet|opus|haiku)-4(?:[.-]|$))/.test(model),
     analyzeContext(input) {
       const estimate = estimateContextByBytes({
         ...input,

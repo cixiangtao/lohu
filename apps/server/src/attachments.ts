@@ -8,7 +8,7 @@ import {
   type AttachmentPreview,
   type Session,
 } from '@lohu/protocol'
-import type { ToolService } from '@lohu/core'
+import { rasterMime, type ToolService } from '@lohu/core'
 import { tool } from './tool-definition.ts'
 
 export const maxAttachmentBytes = 5 * 1024 * 1024
@@ -46,15 +46,7 @@ export function attachmentStore(root: string) {
     if (!file) throw invalid()
     const path = join(directory, file)
     const bytes = await readFile(path)
-    const mime = bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
-      ? 'image/png'
-      : bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
-        ? 'image/jpeg'
-        : /^GIF8[79]a$/.test(bytes.toString('ascii', 0, 6))
-          ? 'image/gif'
-          : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP'
-            ? 'image/webp'
-            : undefined
+    const mime = rasterMime(bytes)
     let text: string | undefined
     if (!mime && !bytes.includes(0)) {
       try {

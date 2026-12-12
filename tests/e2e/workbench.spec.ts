@@ -1998,12 +1998,16 @@ test.concurrent('configures manual models on custom Responses and Messages endpo
   await dialog.getByLabel('API 地址（Base URL）').fill(baseURL)
   await dialog.getByLabel('模型 ID（可选）').fill('org/shared')
   await dialog.getByText('高级设置', { exact: true }).click()
+  await dialog.getByLabel('支持图片输入的模型 ID（每行一个）').fill('org/shared')
   await chooseSetting(page, dialog.getByRole('combobox', { name: '鉴权方式' }), '无鉴权')
   await expect(dialog.getByLabel('API Key')).toHaveCount(0)
   await dialog.getByRole('button', { name: '测试连接' }).click()
   await expect(dialog.getByText('模型测试成功。')).toBeVisible()
   await dialog.getByRole('button', { name: '保存连接' }).click()
   await expect(dialog.getByText('Responses gateway 连接已保存。')).toBeVisible()
+  expect(
+    settings.providers().find((provider) => provider.name === 'Responses gateway')?.custom?.imageModelIds,
+  ).toEqual(['org/shared'])
   await page.keyboard.press('Escape')
   const picker = page.getByRole('button', { name: /选择模型，当前/ })
   const menu = page.getByRole('dialog', { name: '模型', exact: true })
@@ -3363,3 +3367,85 @@ test('两个浏览器同步另一项 Work 的运行、待交互和阅读标记',
   await expect(page.locator('.ha-answer').last()).toHaveText('报价源不可用')
   await expect(markUnread(other)).toBeAttached()
 }, 35_000)
+
+test('手机用 @ 选择现有 PNG，Responses 收到工作区原件并能从轨迹回看', async ({ page, onTestFinished }) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-image-browser-'))
+  const file = '项目 示意.png',
+    pixels = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOcD+1sAAAAASUVORK5CYII='
+  await writeFile(join(directory, file), Buffer.from(pixels, 'base64'))
+  const bodies: string[] = []
+  const adapter = openAIProvider({
+    fetch: async (_url, init) => {
+      const body = await new Response(init?.body).text()
+      bodies.push(body)
+      const output =
+        bodies.length === 1
+          ? [
+              {
+                type: 'function_call',
+                id: 'fc_image',
+                call_id: 'read_pic',
+                name: 'read_image',
+                arguments: JSON.stringify({ path: file }),
+                status: 'completed',
+              },
+            ]
+          : [
+              {
+                type: 'message',
+                id: 'msg_image',
+                role: 'assistant',
+                status: 'completed',
+                content: [{ type: 'output_text', text: '已收到项目原图', annotations: [] }],
+              },
+            ]
+      return responsesResult({ status: 'completed', output })
+    },
+  })
+  const settings = await openModelSettings(join(directory, 'settings.json'), [adapter])
+  await settings.save({ apiKey: 'fixture' })
+  const runtime = await createRuntime({
+    directory,
+    database: ':memory:',
+    profile: 'scripted',
+    plugins: { modelProvider: settings.modelProvider },
+  })
+  const server = webServer(runtime, 'apps/web/dist', settings)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(async () => {
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => localStorage.setItem('hala.model', 'gpt-6.2-sol'))
+  await page.goto(origin)
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  await input.fill('查看 @示意')
+  await page.getByRole('grid', { name: '引用候选' }).getByRole('button', { name: file }).click()
+  await input.press('Enter')
+  await expect(page.locator('.ha-answer').last()).toHaveText('已收到项目原图')
+  expect(JSON.parse(bodies[0]).input).toContainEqual({ role: 'user', content: '查看 @"' + file + '"' })
+  const item = JSON.parse(bodies[1]).input.find(
+    (entry: { type: string }) => entry.type === 'function_call_output',
+  )
+  expect(item.output).toContainEqual({
+    type: 'input_image',
+    image_url: 'data:image/png;base64,' + pixels,
+    detail: 'high',
+  })
+  await page.reload()
+  await page
+    .getByRole('button', { name: /查看.*工具调用/ })
+    .first()
+    .click()
+  const details = page.getByRole('dialog', { name: '运行详情' })
+  await details.getByRole('button', { name: /read_image/ }).click()
+  const original = details.locator('a[href*="image=1"]')
+  await expect(original).toBeVisible()
+  const raw = await page.request.get(origin + (await original.getAttribute('href')))
+  expect((await raw.body()).toString('base64')).toBe(pixels)
+})

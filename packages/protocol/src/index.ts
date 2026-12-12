@@ -367,6 +367,8 @@ export type ModelProtocol = keyof typeof modelProtocols
 export type ModelAuth = 'bearer' | 'header' | 'none'
 
 export interface CustomModelEndpoint {
+  /** Models declared to accept image tool results on this endpoint. */
+  imageModelIds?: string[]
   protocol: ModelProtocol
   requestPath: string
   auth: ModelAuth

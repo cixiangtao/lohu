@@ -34,6 +34,7 @@ function gateway(
     requestPath,
     stream,
     modelIds,
+    imageModelIds,
   }: CustomModelConnection & { id: string },
   transport?: Transport,
   openRouter = false,
@@ -58,7 +59,7 @@ function gateway(
     const fetch: typeof globalThis.fetch = (_input, init) =>
       send(endpoint, { ...init, headers: headers(key), redirect: 'error' })
     const retries = maxOutputTokens ? 0 : 2
-    const options = { stream, maxOutputTokens }
+    const options = { stream, maxOutputTokens, imageInput: imageModelIds?.includes(model) }
     if (protocol === 'messages') {
       const client = new Anthropic({
         apiKey: 'gateway',
@@ -80,7 +81,17 @@ function gateway(
     name,
     ...(openRouter
       ? { keyUrl: 'https://openrouter.ai/settings/keys' }
-      : { baseURL, custom: { protocol, requestPath, auth, keyHeader, stream } }),
+      : {
+          baseURL,
+          custom: {
+            protocol,
+            requestPath,
+            auth,
+            keyHeader,
+            stream,
+            ...(imageModelIds?.length && { imageModelIds }),
+          },
+        }),
     models: modelIds.map((id) => ({ id, label: id })),
     remoteCatalog: modelIds.length === 0,
     async listModels(key) {

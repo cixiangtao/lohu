@@ -237,7 +237,7 @@ export async function createRuntime(config: RuntimeConfig) {
     workspace: Workspace | undefined,
     runId?: string,
     sessionId?: string,
-    model?: string,
+    model?: ModelSelection,
   ): ToolScope {
     return {
       mode,
@@ -250,7 +250,8 @@ export async function createRuntime(config: RuntimeConfig) {
         }),
       runId,
       sessionId,
-      model,
+      model: model?.name,
+      imageInput: model?.service.imageInput,
       workspaceId: workspace?.id,
       workspaceParentId: workspace?.parentId,
     }
@@ -269,7 +270,9 @@ export async function createRuntime(config: RuntimeConfig) {
         return grant?.sandbox === 'full' ? [parse(root).root] : (grant?.writableDirectories ?? [])
       })
     const readTools =
-      plugins.tools || (root === directory && !extraRoots) ? tools : createWorkspaceTools(root, extraRoots)
+      plugins.tools || (root === directory && !extraRoots && !scope.imageInput)
+        ? tools
+        : createWorkspaceTools(root, extraRoots, scope.imageInput)
     const base = mode === 'work' ? workTools(root, readTools, extraRoots, permissions) : readTools
     const controls = mode === 'work' && workflow
     const contributions = [
@@ -411,7 +414,7 @@ export async function createRuntime(config: RuntimeConfig) {
     if (plugins.loop) return defaultLoop
     if (selected)
       return modelLoop(
-        toolScope('chat', workspace, id, session, selected.name),
+        toolScope('chat', workspace, id, session, selected),
         (tools) => createModelLoop(selected, tools),
         previous,
       )
@@ -617,7 +620,7 @@ export async function createRuntime(config: RuntimeConfig) {
     if (id) {
       const bound = managedRoot ? workspaceFor(sessions.get(taskId)?.workspaceId) : workspace
       const loop = modelLoop(
-        toolScope('work', bound, id, taskId, executor.name),
+        toolScope('work', bound, id, taskId, executor),
         (tools) => createWorkLoop(executor, tools, { preparation: handoff, limits }),
         [],
         origin?.source,
@@ -658,7 +661,7 @@ export async function createRuntime(config: RuntimeConfig) {
         queued,
       )
       const loop = modelLoop(
-        toolScope('work', workspace, id, session, selected.name),
+        toolScope('work', workspace, id, session, selected),
         (tools) =>
           createWorkLoop(selected, tools, {
             preparation: { kind: 'continue', instructions },
@@ -708,7 +711,7 @@ export async function createRuntime(config: RuntimeConfig) {
         ? { kind: 'handoff' as const, source, summarizer: model }
         : undefined
     const loop = modelLoop(
-      toolScope('work', workspaceFor(snapshot.workspaceId), runId, session, model.name),
+      toolScope('work', workspaceFor(snapshot.workspaceId), runId, session, model),
       (tools) => createWorkLoop(model, tools, { preparation, limits, events: run.events }),
       previous,
       snapshot.work,
@@ -905,7 +908,7 @@ export async function createRuntime(config: RuntimeConfig) {
         tools: { catalog },
         instructions: loadInstructions,
       } = await capabilities(
-        toolScope(scope.mode, workspace, undefined, session?.id, model),
+        toolScope(scope.mode, workspace, undefined, session?.id, { name: model ?? undefined, service }),
         prompt,
         emptyHistory,
         scope,

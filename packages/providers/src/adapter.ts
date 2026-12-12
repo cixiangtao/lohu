@@ -26,6 +26,7 @@ export interface Transport {
 
 export interface GatewayGenerationOptions {
   stream: boolean
+  imageInput?: boolean
   maxOutputTokens?: number
 }
 

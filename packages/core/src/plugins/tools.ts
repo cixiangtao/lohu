@@ -2,6 +2,7 @@ import { LocalizedError, messageText } from '@lohu/protocol'
 import type { Context } from 'cordis'
 import { Script } from 'node:vm'
 import { openWorkspaceFile } from './workspace-files.ts'
+import { readWorkspaceImage } from './workspace-image.ts'
 import { readdir, readFile, realpath, stat, type FileHandle } from 'node:fs/promises'
 import { basename, resolve, relative, isAbsolute, join, posix, sep } from 'node:path'
 import type { ToolService, ToolDescription } from '../contracts.ts'
@@ -64,6 +65,12 @@ const catalog: ToolDescription[] = [
         },
       },
     },
+  },
+  {
+    name: 'read_image',
+    description: messageText({ code: 'TOOL_READ_IMAGE' }),
+    descriptionMessage: { code: 'TOOL_READ_IMAGE' },
+    parameters,
   },
   {
     name: 'search_text',
@@ -308,10 +315,14 @@ async function readTextFile(
 }
 
 /** Binds the built-in read tools to a canonical workspace directory for one run. */
-export function createWorkspaceTools(workspace: string, extraRoots?: () => readonly string[]): ToolService {
+export function createWorkspaceTools(
+  workspace: string,
+  extraRoots?: () => readonly string[],
+  imageInput = false,
+): ToolService {
   return {
     catalog,
-    async execute(call, signal) {
+    async execute(call, signal, _reportChange, reportImages) {
       signal?.throwIfAborted()
       if (!catalog.some((tool) => tool.name === call.name)) throw new LocalizedError({ code: 'TOOL_UNKNOWN' })
       const args: unknown = JSON.parse(call.args)
@@ -324,6 +335,16 @@ export function createWorkspaceTools(workspace: string, extraRoots?: () => reado
         (isAbsolute(args.path) && !extraRoots)
       )
         throw new LocalizedError({ code: 'TOOL_RELATIVE_PATH_REQUIRED' })
+      if (call.name === 'read_image') {
+        if (!imageInput || !reportImages) throw new LocalizedError({ code: 'WORKSPACE_IMAGE_MODEL' })
+        const result = await readWorkspaceImage(
+          { directory: workspace, extraRoots: extraRoots?.() ?? [] },
+          args.path,
+          signal,
+        )
+        reportImages([result.image])
+        return JSON.stringify({ path: result.path, bytes: result.bytes, image: result.image.mimeType })
+      }
       const location =
         isAbsolute(args.path) && extraRoots ? await grantedFileLocation(args.path, extraRoots()) : undefined
       const root = location?.directory ?? workspace

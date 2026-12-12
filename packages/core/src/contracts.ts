@@ -87,6 +87,7 @@ export interface ToolService {
 /** The mode and resolved working directory for a tool contribution. */
 export interface ToolScope {
   mode: Mode
+  imageInput?: boolean
   /** Returns the current grant at dispatch, including edits made during an approval. */
   permissions?: () => WorkPermissions | undefined
   watchPermissions?: (listener: () => void) => () => void
@@ -138,6 +139,8 @@ export function savedWorkProgress(summary: string): Message {
 }
 
 export interface ModelService {
+  /** The selected model and its transport both accept image tool results. */
+  imageInput?: boolean
   /** Reports optional display fragments and returns the complete decision used for execution and history. */
   decide(
     messages: Message[],

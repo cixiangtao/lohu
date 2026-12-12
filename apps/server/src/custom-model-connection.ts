@@ -43,6 +43,13 @@ function readPath(value: unknown, baseURL: string, protocol: ModelProtocol) {
   return '/' + dest.href.slice(root.length)
 }
 
+function modelIds(value: unknown) {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > 256 || !value.every(isProviderModelId))
+    throw new LocalizedError({ code: 'INVALID_PROVIDER_MODELS' })
+  return [...new Set(value)]
+}
+
 export function readCustomConnection(input: Record<string, unknown>): CustomModelConnection {
   const baseURL = readBaseURL(input.baseURL)
   if (
@@ -73,9 +80,9 @@ export function readCustomConnection(input: Record<string, unknown>): CustomMode
       throw new LocalizedError({ code: 'INVALID_MODEL_AUTH' })
     keyHeader = header.toLowerCase()
   }
-  const ids = input.modelIds === undefined ? [] : input.modelIds
-  if (!Array.isArray(ids) || ids.length > 256 || !ids.every(isProviderModelId))
-    throw new LocalizedError({ code: 'INVALID_PROVIDER_MODELS' })
+  const images = modelIds(input.imageModelIds)
+  if (protocol === 'chat-completions' && images.length)
+    throw new LocalizedError({ code: 'WORKSPACE_IMAGE_PROTOCOL' })
   if (input.stream !== undefined && typeof input.stream !== 'boolean')
     throw new LocalizedError({ code: 'INVALID_MODEL_SETTINGS' })
   return {
@@ -86,7 +93,8 @@ export function readCustomConnection(input: Record<string, unknown>): CustomMode
     auth,
     keyHeader,
     stream: input.stream ?? true,
-    modelIds: [...new Set(ids)],
+    modelIds: modelIds(input.modelIds),
+    ...(images.length && { imageModelIds: images }),
   }
 }
 

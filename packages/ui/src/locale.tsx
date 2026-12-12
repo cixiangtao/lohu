@@ -555,6 +555,7 @@ const copy = {
   providerName: ['服务商名称（可选）', 'Provider name (optional)'],
   providerBaseURL: ['API 地址（Base URL）', 'API base URL'],
   providerProtocol: ['API 协议', 'API protocol'],
+  providerImageModels: ['支持图片输入的模型 ID（每行一个）', 'Image-capable model IDs (one per line)'],
   providerModels: ['模型 ID（可选）', 'Model IDs (optional)'],
   providerModelsHelp: [
     '每行一个模型 ID。留空时自动读取服务商的模型目录。',
