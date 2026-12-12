@@ -9,7 +9,6 @@ import type {
   McpCatalogTool,
   McpConnection,
   Mode,
-  ModelCatalog,
   ModelSettings,
   ModelSettingsUpdate,
   ReasoningEffort,
@@ -35,9 +34,7 @@ import {
   currentGoal,
   latestManualCompact,
   isReasoningEffort,
-  modelReference,
   newCustomProvider,
-  parseModelReference,
   LocalizedError,
   runStatusForEvent,
   type Locale,
@@ -85,6 +82,7 @@ import { Schedules } from './schedules'
 import { ProjectHistoryPanel } from './project-history'
 import { useReadReceipt, useSessionDirectory } from './session-directory'
 import { useSessionOrder } from './session-order'
+import { useModelSelection } from './model-selection'
 import { api, applyChange, loadAttachmentPreview } from './api'
 import { useContextPreview } from './context-preview'
 import { updateStoredDraft, useStoredDraft } from './drafts'
@@ -144,15 +142,6 @@ function readEffortPreferences() {
 
 async function testModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal) {
   await api('model-settings/test', draft, signal)
-}
-
-async function loadModelCatalog(provider: string, signal: AbortSignal) {
-  const catalog = await api<ModelCatalog>(
-    'models?provider=' + encodeURIComponent(provider),
-    undefined,
-    signal,
-  )
-  return catalog.models
 }
 
 export function App() {
@@ -217,34 +206,18 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     }
     return saved
   }, [])
-  const [modelPreference, setModelPreference] = useState(() => localStorage.getItem('hala.model'))
+  const [route, setRoute] = useState(readRoute)
+  const { id } = route
+  const [session, setSession] = useState<Session>()
+  const selection = useModelSelection(info, id, session)
+  const { model, preset, providers: configuredProviders, unavailable } = selection
   const [effortPreferences, setEffortPreferences] = useState(readEffortPreferences)
   const providers = info?.modelProviders ?? []
-  const configuredProviders = useMemo(
-    () => info?.modelProviders?.filter(({ hasApiKey, custom }) => hasApiKey || custom?.auth === 'none') ?? [],
-    [info?.modelProviders],
-  )
   const modelsConfigured = configuredProviders.length > 0
-  const selection = parseModelReference(modelPreference ?? info?.model)
-  const model =
-    selection && configuredProviders.some(({ id }) => id === selection.provider)
-      ? modelReference(selection.provider, selection.model)
-      : null
-  const models = configuredProviders.flatMap((provider) =>
-    provider.models.map((preset) => ({
-      ...preset,
-      id: modelReference(provider.id, preset.id),
-      label: configuredProviders.length > 1 ? preset.label + ' · ' + provider.name : preset.label,
-    })),
-  )
-  const preset = models.find(({ id }) => id === model)
   const savedEffort = model ? effortPreferences[model] : undefined
   const reasoningEffort =
     savedEffort && preset?.reasoningEfforts?.includes(savedEffort) ? savedEffort : undefined
   const [items, setItems] = useState<SessionSummary[]>([])
-  const [route, setRoute] = useState(readRoute)
-  const { id } = route
-  const [session, setSession] = useState<Session>()
   const mode = session ? sessionMode(session) : route.mode
   const modeItems = useMemo(() => items.filter((item) => sessionMode(item) === mode), [items, mode])
   const { ordered, view } = useSessionOrder(mode, modeItems)
@@ -521,6 +494,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     }
   }
   function readyForWork() {
+    if (unavailable) return false
     if (model) return true
     if (!modelsConfigured) setSettings('models')
     else setError(new LocalizedError({ code: 'WORK_MODEL_SELECTION_REQUIRED' }))
@@ -591,7 +565,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   }
   const followUpAttempt = useRef<{ key: string; messageId: string } | undefined>(undefined)
   async function compact(command = false) {
-    if (inFlight.current) return
+    if (inFlight.current || unavailable) return
     const origin = active.current
     inFlight.current = true
     setCompacting(true)
@@ -632,7 +606,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   }
   const canQueue = !edit && !!session?.queue && !!last && (!!running || !!paused || session.queue.length > 0)
   async function enqueue(text: string) {
-    if (inFlight.current || !session || !last) return
+    if (inFlight.current || !session || !last || unavailable) return
     if (text === '/side' && mode === 'chat') return forkChat(last, 'side', true)
     if (text === '/compact') return compact(true)
     const inherited = inWorkTask ? last.events.find((e) => e.kind === 'work-start') : undefined
@@ -681,7 +655,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   }
   async function send(text: string) {
     if (!edit && text === '/side' && mode === 'chat') return forkChat(last, 'side', true)
-    if (inFlight.current || running || paused || (mode === 'work' && !readyForWork())) return
+    if (inFlight.current || unavailable || running || paused || (mode === 'work' && !readyForWork())) return
     inFlight.current = true
     setSending(mode)
     setError(undefined)
@@ -707,6 +681,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         origin.id ?? (await api<{ id: string }>('sessions', { workspaceId: selectedWorkspaceId })).id
       if (active.current !== origin) return
       const job = await api<{ id: string }>('sessions/' + target + '/runs', request)
+      if (!origin.id) selection.rememberNewSession(target)
       if (active.current === origin) {
         if (!origin.id) navigate({ mode: 'chat', id: target })
         select(job.id)
@@ -748,6 +723,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       const request: WorkRequest | DirectWorkRequest = { taskId, model, reasoningEffort, ...details }
       const path = sessionId ? 'sessions/' + sessionId + '/work' : 'work'
       const task = await api<{ sessionId: string }>(path, request)
+      selection.rememberNewSession(task.sessionId)
       workAttempt.current = undefined
       if ('prompt' in input) {
         clearSentDraft(input.prompt)
@@ -992,6 +968,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           <Alert>{error === undefined ? t('streamReconnecting') : errorText(error)}</Alert>
         )}
         {missingWorkspace && draft && <Alert>{t('selectDraftWorkspace')}</Alert>}
+        {unavailable && sessionReady && <Alert>{t('modelUnavailable', { model: unavailable })}</Alert>}
         {compactNotice?.command && (
           <output className="ha-compact-feedback">
             {t(compactNotice.status === 'busy' ? 'compactBusy' : 'compactEmpty')}
@@ -1016,7 +993,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           suggestions={
             empty && mode === 'chat' ? (
               <PromptSuggestions
-                disabled={blocked}
+                disabled={blocked || !!unavailable}
                 emptyWorkspace={info?.managedWorkspaces && draftWorkspaceId === info.defaultWorkspaceId}
                 onSend={(text) => void send(text)}
               />
@@ -1036,6 +1013,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                 items={session.queue}
                 run={running?.profile === 'model' ? running.id : undefined}
                 change={async (message, revision, action) => {
+                  if (action.action === 'retry' && unavailable)
+                    throw new LocalizedError({ code: 'MODEL_UNAVAILABLE' })
                   const options =
                     action.action === 'retry'
                       ? {
@@ -1078,6 +1057,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               onCancelEdit={edit ? cancelEdit : undefined}
               editRemovesFollowing={!!edit && edit.runId !== last?.id}
               disabled={blocked || (!!paused && !canQueue)}
+              sendDisabled={!!unavailable}
               onQueue={canQueue ? (text) => void enqueue(text) : undefined}
               workspaceControl={
                 (home || (mode === 'work' && !running && !paused)) && (
@@ -1162,9 +1142,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               }
               contextControl={
                 <ContextPreview
-                  state={context.state}
+                  state={unavailable ? { status: 'unavailable' } : context.state}
                   onRetry={context.retry}
-                  onCompact={edit ? undefined : () => void compact()}
+                  onCompact={edit || unavailable ? undefined : () => void compact()}
                   compacting={compacting}
                   feedback={compactNotice?.command ? undefined : compactNotice?.status}
                   record={compactRecord}
@@ -1172,11 +1152,16 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               }
               leadingControl={
                 <ModelPicker
+                  key={id ?? 'home'}
                   value={model}
+                  disabled={!sessionReady || !info}
+                  unavailable={!!unavailable}
+                  isDefault={selection.isDefault}
+                  onMakeDefault={id ? selection.makeDefault : undefined}
                   configured={modelsConfigured}
-                  models={models}
+                  models={selection.models}
                   providers={configuredProviders}
-                  loadModels={loadModelCatalog}
+                  loadModels={selection.loadModels}
                   onConfigure={() => setSettings('models')}
                   reasoningEffort={reasoningEffort}
                   onReasoningEffortChange={(value) => {
@@ -1185,11 +1170,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                     localStorage.setItem(effortPreferenceKey, JSON.stringify(next))
                     setEffortPreferences(next)
                   }}
-                  onChange={(next) => {
-                    const preference = next ?? ''
-                    localStorage.setItem('hala.model', preference)
-                    setModelPreference(preference)
-                  }}
+                  onChange={selection.select}
                 />
               }
               onFollowUp={running?.profile === 'model' ? (text) => void sendFollowUp(text) : undefined}
@@ -1294,7 +1275,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   info?.workTools && (
                     <WorkAction
                       busy={sending === 'work'}
-                      disabled={blocked}
+                      disabled={blocked || !!unavailable}
                       onStart={() => void sendWork({ sessionId: id, sourceRunId: last.id })}
                     />
                   )

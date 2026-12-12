@@ -175,6 +175,7 @@ export const sqliteSessions = {
         .all()
         .map(({ name }) => name)
       if (!runColumns.includes('started_at')) db.exec('ALTER TABLE runs ADD COLUMN started_at INTEGER')
+      if (!runColumns.includes('model')) db.exec('ALTER TABLE runs ADD COLUMN model TEXT')
       if (!runColumns.includes('superseded_by'))
         db.exec('ALTER TABLE runs ADD COLUMN superseded_by TEXT REFERENCES runs(id)')
       db.exec(
@@ -218,11 +219,12 @@ export const sqliteSessions = {
     const eventRows = db.prepare('SELECT data FROM events WHERE run = ? ORDER BY rowid')
     const readEvents = (id: string) =>
       eventRows.all(id).map(({ data }) => JSON.parse(String(data)) as AgentEvent)
-    const runById = db.prepare('SELECT id, profile, prompt, status FROM runs WHERE session=? AND id=?')
+    const runById = db.prepare('SELECT id, profile, model, prompt, status FROM runs WHERE session=? AND id=?')
     function readRun(row: Record<string, unknown>): Run {
       return {
         id: String(row.id),
         profile: row.profile as Profile,
+        ...(typeof row.model === 'string' && { model: row.model }),
         prompt: String(row.prompt),
         status: row.status as Run['status'],
         events: readEvents(String(row.id)),
@@ -232,7 +234,7 @@ export const sqliteSessions = {
       "INSERT INTO events(run, data) SELECT id, ? FROM runs WHERE id = ? AND status = 'running' AND owner = coalesce(?, owner)",
     )
     const insertRun = db.prepare(`
-      INSERT INTO runs(id, session, profile, prompt, owner, started_at) VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO runs(id, session, profile, prompt, owner, started_at, model) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session) WHERE status = 'running' DO NOTHING
     `)
     const updateStatus = db.prepare('UPDATE runs SET status = ? WHERE id = ?')
@@ -293,7 +295,7 @@ export const sqliteSessions = {
     `)
     // A turn was visible when the source first ran if its replacement came after the source.
     const chatHistoryThrough = db.prepare(`
-      SELECT r.id, r.profile, r.prompt, r.status FROM runs r
+      SELECT r.id, r.profile, r.model, r.prompt, r.status FROM runs r
       JOIN runs source ON source.session=r.session
       LEFT JOIN runs replacement ON replacement.id=r.superseded_by
       WHERE source.session=? AND source.id=? AND r.rowid<=source.rowid
@@ -462,7 +464,7 @@ export const sqliteSessions = {
           if (!session) return
           const rows = db
             .prepare(
-              'SELECT id, profile, prompt, status FROM runs WHERE session=? AND superseded_by IS NULL ORDER BY rowid',
+              'SELECT id, profile, model, prompt, status FROM runs WHERE session=? AND superseded_by IS NULL ORDER BY rowid',
             )
             .all(id)
           const workspaceId = String(session.workspace_id ?? defaultWorkspace.id)
@@ -499,7 +501,7 @@ export const sqliteSessions = {
           .all()
           .map((row) => String(row.session))
       },
-      begin(session, profile, prompt, workStart, expectedCursor, queued) {
+      begin(session, profile, prompt, workStart, expectedCursor, queued, model) {
         const id = crypto.randomUUID()
         db.exec('BEGIN IMMEDIATE')
         try {
@@ -508,7 +510,15 @@ export const sqliteSessions = {
           if (lastRun.get(session)?.status === 'paused')
             throw new SessionBusy({ code: 'WORK_PAUSED_PENDING' })
           queue.claim(session, queued, id)
-          const result = insertRun.run(id, session, profile, prompt, process.pid, Date.now())
+          const result = insertRun.run(
+            id,
+            session,
+            profile,
+            prompt,
+            process.pid,
+            Date.now(),
+            workStart?.model ?? model ?? null,
+          )
           if (!result.changes) throw new SessionBusy({ code: 'SESSION_BUSY' })
           if (workStart) writeTransition.run(id, JSON.stringify(workStart))
           db.exec('COMMIT')
@@ -519,7 +529,7 @@ export const sqliteSessions = {
         updates.emit(session)
         return id
       },
-      beginChatEdit(session, run, editId, cursor, profile, prompt) {
+      beginChatEdit(session, run, editId, cursor, profile, prompt, model) {
         db.exec('BEGIN IMMEDIATE')
         try {
           const existing = existingEdit.get(editId)
@@ -535,7 +545,15 @@ export const sqliteSessions = {
             throw new SessionBusy({ code: 'CHAT_EDIT_SOURCE_INVALID' })
           if (lastRun.get(session)?.status === 'running') throw new SessionBusy({ code: 'SESSION_BUSY' })
           queue.claim(session, undefined, editId)
-          const result = insertRun.run(editId, session, profile, prompt, process.pid, Date.now())
+          const result = insertRun.run(
+            editId,
+            session,
+            profile,
+            prompt,
+            process.pid,
+            Date.now(),
+            model ?? null,
+          )
           if (!result.changes) throw new SessionBusy({ code: 'SESSION_BUSY' })
           supersedeTurns.run(editId, session, Number(source.position), editId)
           db.exec('COMMIT')
@@ -569,7 +587,7 @@ export const sqliteSessions = {
           const id = crypto.randomUUID()
           if (source)
             db.prepare('INSERT INTO work_tasks VALUES (?, ?, ?)').run(session, source.sessionId, source.runId)
-          insertRun.run(id, session, 'model', prompt, process.pid, Date.now())
+          insertRun.run(id, session, 'model', prompt, process.pid, Date.now(), workStart?.model ?? null)
           if (workStart) writeTransition.run(id, JSON.stringify(workStart))
           if (policy) writeTransition.run(id, JSON.stringify(permissionsEvent(policy)))
           if (goal) writeTransition.run(id, JSON.stringify({ kind: 'work-goal', text: '', goal }))

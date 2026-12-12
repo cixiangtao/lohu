@@ -166,6 +166,8 @@ export function eventText(event: AgentEvent, locale: Locale): string {
 export interface Run {
   id: string
   profile: Profile
+  /** Provider-qualified selection captured when starting the turn, even without usage events. */
+  model?: string
   prompt: string
   status: 'running' | 'answer' | 'error' | 'cancelled' | 'paused'
   events: AgentEvent[]
@@ -598,6 +600,6 @@ export interface Change {
   runId: string
   event:
     | AgentEvent
-    | { kind: 'started'; profile: Profile; prompt: string; replacesRunId?: string }
+    | { kind: 'started'; profile: Profile; model?: string; prompt: string; replacesRunId?: string }
     | { kind: 'queue-changed'; id: string; item?: QueuedPrompt }
 }

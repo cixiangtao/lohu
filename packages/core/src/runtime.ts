@@ -682,6 +682,7 @@ export async function createRuntime(config: RuntimeConfig) {
       undefined,
       queued ? snapshot.cursor : expectedCursor,
       queued,
+      selected?.name,
     )
     const loop = chatLoop(workspace, session, id, snapshot.runs, selected)
     return launch(session, id, loop, prompt, history)
@@ -977,6 +978,7 @@ export async function createRuntime(config: RuntimeConfig) {
         cursor,
         selected ? 'model' : defaultProfile,
         prompt,
+        selected?.name,
       )
       return started
         ? launch(sessionId, editId, loop, prompt, history)

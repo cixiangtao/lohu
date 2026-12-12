@@ -93,6 +93,7 @@ export function Composer({
   onCancel,
   running = false,
   disabled = false,
+  sendDisabled = false,
   profile,
   model,
   leadingControl,
@@ -117,6 +118,7 @@ export function Composer({
   onCancel?: () => void
   running?: boolean
   disabled?: boolean
+  sendDisabled?: boolean
   profile?: Profile
   model?: string
   leadingControl?: ReactNode
@@ -161,7 +163,8 @@ export function Composer({
   const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : onQueue ? 'enqueue' : 'sendTask')
   const mode = model || (profile ? profileText(profile, locale) : undefined)
   const send = () => {
-    if (!disabled && value.trim()) (running ? (onFollowUp ?? onQueue) : (onQueue ?? onSend))?.(value.trim())
+    if (!disabled && (!sendDisabled || (running && onFollowUp)) && value.trim())
+      (running ? (onFollowUp ?? onQueue) : (onQueue ?? onSend))?.(value.trim())
   }
   return (
     <form
@@ -256,7 +259,7 @@ export function Composer({
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={disabled}
+                disabled={disabled || sendDisabled}
                 onClick={() => onQueue(value.trim())}
               >
                 {t('enqueue')}
@@ -322,7 +325,7 @@ export function Composer({
                 aria-label={sendLabel}
                 title={sendLabel}
                 type="submit"
-                disabled={disabled || !value.trim()}
+                disabled={disabled || sendDisabled || !value.trim()}
               >
                 <ArrowUp aria-hidden="true" />
               </Button>

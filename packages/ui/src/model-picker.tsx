@@ -1,6 +1,17 @@
 import { useLocale, type CopyKey } from './locale.js'
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowLeft, Check, ChevronDown, Cpu, Gauge, Plus, Search, Settings, Terminal } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Cpu,
+  Gauge,
+  Plus,
+  Search,
+  Settings,
+  Star,
+  Terminal,
+} from 'lucide-react'
 import {
   isProviderModelId,
   modelReference,
@@ -32,8 +43,12 @@ interface ModelPickerProps {
   providers?: readonly PickerProvider[]
   loadModels?: (provider: string, signal: AbortSignal) => Promise<string[]>
   configured: boolean
-  onChange: (model: string | null) => void
+  onChange: (model: string | null, manual?: boolean) => void
   onConfigure?: () => void
+  unavailable?: boolean
+  disabled?: boolean
+  isDefault?: boolean
+  onMakeDefault?: () => void
 }
 
 function moveOptionFocus(event: KeyboardEvent<HTMLButtonElement>, beforeFirst?: () => void) {
@@ -54,6 +69,10 @@ export function ModelPicker({
   configured,
   onChange,
   onConfigure,
+  unavailable,
+  disabled,
+  isDefault,
+  onMakeDefault,
   reasoningEffort,
   onReasoningEffortChange,
 }: ModelPickerProps & {
@@ -65,8 +84,9 @@ export function ModelPicker({
   const selected = models.find(({ id }) => id === value)
   const ref = parseModelReference(value)
   const connection = providers?.find(({ id, baseURL }) => baseURL && id === ref?.provider)
-  const label =
-    selected?.label ?? (connection && ref ? ref.model + ' · ' + connection.name : value) ?? t('localMode')
+  const label = unavailable
+    ? t('chooseModel')
+    : (selected?.label ?? (connection && ref ? ref.model + ' · ' + connection.name : value) ?? t('localMode'))
   const efforts = selected?.reasoningEfforts
   return (
     <div className="ha-model-controls">
@@ -77,11 +97,12 @@ export function ModelPicker({
         trigger={
           <Button
             className="ha-model-trigger"
+            disabled={disabled}
             variant="ghost"
-            aria-label={t('chooseModelCurrent', { model: label })}
+            aria-label={unavailable ? label : t('chooseModelCurrent', { model: label })}
             title={value ?? label}
           >
-            {value ? (
+            {value || unavailable ? (
               <Cpu data-icon="inline-start" aria-hidden="true" />
             ) : (
               <Terminal data-icon="inline-start" aria-hidden="true" />
@@ -98,6 +119,9 @@ export function ModelPicker({
             providers={providers}
             loadModels={loadModels}
             configured={configured}
+            unavailable={unavailable}
+            isDefault={isDefault}
+            onMakeDefault={onMakeDefault}
             onConfigure={
               onConfigure &&
               (() => {
@@ -105,9 +129,9 @@ export function ModelPicker({
                 onConfigure()
               })
             }
-            onChange={(id) => {
+            onChange={(id, manual) => {
               setOpen(false)
-              onChange(id)
+              onChange(id, manual)
             }}
           />
         )}
@@ -188,6 +212,9 @@ function ModelOptions({
   configured,
   onChange,
   onConfigure,
+  unavailable,
+  isDefault,
+  onMakeDefault,
 }: ModelPickerProps) {
   const { t } = useLocale()
   const [search, setSearch] = useState('')
@@ -261,7 +288,7 @@ function ModelOptions({
         onBack={() => setCustom(false)}
         onChoose={(id) => {
           setCustom(false)
-          onChange(id)
+          onChange(id, true)
         }}
       />
     )
@@ -285,7 +312,15 @@ function ModelOptions({
         </InputGroup>
       ) : (
         <div className="ha-model-menu-head">
-          <span>{t('modelPickerTitle')}</span>
+          <span>
+            {t(
+              onMakeDefault
+                ? 'sessionModel'
+                : isDefault !== undefined
+                  ? 'newSessionModel'
+                  : 'modelPickerTitle',
+            )}
+          </span>
           {configured && (
             <IconButton
               ref={searchToggle}
@@ -354,15 +389,30 @@ function ModelOptions({
       ) : (
         <p className="ha-model-message">{t('connectToChooseModel')}</p>
       )}
+      {onMakeDefault && !unavailable && (
+        <Button
+          className="ha-model-option ha-model-extra"
+          variant="ghost"
+          disabled={isDefault}
+          onClick={onMakeDefault}
+        >
+          {isDefault ? (
+            <Check data-icon="inline-start" aria-hidden="true" />
+          ) : (
+            <Star data-icon="inline-start" aria-hidden="true" />
+          )}
+          <span>{t(isDefault ? 'alreadyDefaultModel' : 'makeDefaultModel')}</span>
+        </Button>
+      )}
       <div className="ha-model-footer">
         <Button
           className="ha-model-option ha-model-extra"
           variant="ghost"
-          aria-pressed={value === null}
+          aria-pressed={!unavailable && value === null}
           onClick={() => onChange(null)}
         >
           <Terminal data-icon="inline-start" aria-hidden="true" /> <span>{t('localMode')}</span>
-          {value === null && <Check data-icon="inline-end" aria-hidden="true" />}
+          {!unavailable && value === null && <Check data-icon="inline-end" aria-hidden="true" />}
         </Button>
         {configured ? (
           <Button className="ha-model-option ha-model-extra" variant="ghost" onClick={() => setCustom(true)}>

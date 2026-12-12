@@ -40,10 +40,10 @@ export function openChatBranches(
     db.prepare(`SELECT r.rowid AS position,r.status,s.workspace_id,b.kind AS branch_kind FROM runs r JOIN sessions s ON s.id=r.session
     LEFT JOIN chat_branches b ON b.session=s.id WHERE r.id=? AND r.session=? AND s.mode='chat' AND r.superseded_by IS NULL`)
   const prefix = db.prepare(
-    'SELECT id,profile,prompt,status,started_at FROM runs WHERE session=? AND superseded_by IS NULL AND rowid<=? ORDER BY rowid',
+    'SELECT id,profile,model,prompt,status,started_at FROM runs WHERE session=? AND superseded_by IS NULL AND rowid<=? ORDER BY rowid',
   )
   const newRun = db.prepare(
-    'INSERT INTO runs(id,session,profile,prompt,status,owner,started_at) VALUES(?,?,?,?,?,?,?)',
+    'INSERT INTO runs(id,session,profile,prompt,status,owner,started_at,model) VALUES(?,?,?,?,?,?,?,?)',
   )
   const addEvent = db.prepare('INSERT INTO events(run,data) VALUES(?,?)')
   return (source: ChatBranch, destination: string) => {
@@ -78,6 +78,7 @@ export function openChatBranches(
             row.status === 'running' ? 'answer' : row.status,
             process.pid,
             row.started_at,
+            row.model,
           )
           const events = readEvents(String(row.id))
           for (let event of row.status === 'running' ? completedSteps(events) : events) {

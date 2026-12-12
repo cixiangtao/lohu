@@ -1709,6 +1709,108 @@ test.concurrent('从插件设置导入并启用标准包，组件随启停生效
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+async function openModelFixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-model-choice-'))
+  const requests: string[] = []
+  const adapter = openAIProvider({
+    async fetch(_url, init) {
+      const { model } = await new Response(init?.body).json()
+      requests.push(model)
+      return responsesResult({
+        status: 'completed',
+        output: [
+          {
+            type: 'message',
+            id: 'msg_fixture',
+            role: 'assistant',
+            status: 'completed',
+            content: [{ type: 'output_text', text: '来自 ' + model, annotations: [] }],
+          },
+        ],
+      })
+    },
+  })
+  const settings = await openModelSettings(join(directory, 'settings.json'), [adapter])
+  await settings.save({ apiKey: 'fixture' })
+  const runtime = await createRuntime({
+    directory,
+    database: ':memory:',
+    profile: 'scripted',
+    plugins: { modelProvider: settings.modelProvider },
+  })
+  const server = webServer(runtime, 'apps/web/dist', settings)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return {
+    runtime,
+    settings,
+    requests,
+    origin: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    async close() {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      await runtime.close()
+      await rm(directory, { recursive: true, force: true })
+    },
+  }
+}
+
+test('会话模型独立恢复，未发送的选择和新会话默认值互不覆盖', async ({ page, onTestFinished }) => {
+  const fixture = await openModelFixture()
+  onTestFinished(() => fixture.close())
+  const { origin, requests } = fixture
+  const picker = page.getByRole('button', { name: /选择模型，当前/ })
+  const menu = page.getByRole('dialog', { name: '模型', exact: true })
+  async function choose(name: string) {
+    await picker.click()
+    await menu.getByRole('button', { name, exact: true }).click()
+    await expect(picker).toContainText(name)
+  }
+  async function ask(prompt: string, model: string) {
+    await page.getByRole('textbox', { name: '任务内容' }).fill(prompt)
+    await page.getByRole('button', { name: '发送任务' }).click()
+    await expect(page.locator('.ha-answer').last()).toHaveText('来自 ' + model)
+    return page.url()
+  }
+  await page.goto(origin)
+  await choose('GPT-6.2 Sol')
+  const first = await ask('第一份方案', 'gpt-6.2-sol')
+  await choose('GPT-6.2 Astra')
+  await page.getByRole('button', { name: '新建会话', exact: true }).click()
+  await expect(picker).toContainText('GPT-6.2 Sol')
+  await choose('GPT-5.6 Luna')
+  const second = await ask('第二份方案', 'gpt-5.6-luna')
+  await page.getByTitle('第一份方案', { exact: true }).click()
+  await page.reload()
+  await expect(picker).toContainText('GPT-6.2 Astra')
+  await ask('修改第一份方案', 'gpt-6.2-astra')
+  await page.goto(second)
+  await expect(picker).toContainText('GPT-5.6 Luna')
+  await choose('本地测试模式')
+  await page.goto(first)
+  await expect(picker).toContainText('GPT-6.2 Astra')
+  await picker.click()
+  await menu.getByRole('button', { name: '设为新会话默认模型' }).click()
+  await expect(menu.getByRole('button', { name: '已是新会话默认模型' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await page.goto(second)
+  await expect(picker).toContainText('本地测试模式')
+  await page.goto(origin + '/?mode=work')
+  await expect(picker).toContainText('GPT-6.2 Astra')
+  const work = await ask('独立工作任务', 'gpt-6.2-astra')
+  await page.goto(origin)
+  await choose('GPT-6.2 Sol')
+  await page.goto(work)
+  await expect(picker).toContainText('GPT-6.2 Astra')
+  const fresh = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } })
+  onTestFinished(() => fresh.close())
+  await fresh.goto(first)
+  await expect(fresh.getByRole('button', { name: /选择模型，当前/ })).toContainText('GPT-6.2 Astra')
+  await fresh.goto(second)
+  await expect(fresh.getByRole('button', { name: /选择模型，当前/ })).toContainText('GPT-5.6 Luna')
+  expect(requests).toEqual(['gpt-6.2-sol', 'gpt-5.6-luna', 'gpt-6.2-astra', 'gpt-6.2-astra'])
+})
+
 test.concurrent('从工作台配置 Anthropic，使用原生模型和同名自定义模型运行 Chat 与 Work', async ({
   page,
   onTestFinished,

@@ -56,7 +56,14 @@ export function applyChange(session: Session, change: Change): Session {
       cursor: change.sequence,
       runs: [
         ...earlier,
-        { id: runId, profile: event.profile, prompt: event.prompt, status: 'running', events: [] },
+        {
+          id: runId,
+          profile: event.profile,
+          model: event.model,
+          prompt: event.prompt,
+          status: 'running',
+          events: [],
+        },
       ],
     }
   }

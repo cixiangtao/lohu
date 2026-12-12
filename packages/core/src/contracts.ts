@@ -285,7 +285,7 @@ export interface SessionStore {
   getRun?(session: string, run: string): Run | undefined
   /** Returns the Chat history as it appeared through this turn, including superseded Work sources. */
   chatHistoryThrough?(session: string, run: string): Run[]
-  /** Starts a run and atomically records its model selection when Work can resume. */
+  /** Starts a run and atomically records its model and any Work checkpoint. */
   begin(
     session: string,
     profile: Profile,
@@ -293,6 +293,7 @@ export interface SessionStore {
     workStart?: WorkStartEvent,
     expectedCursor?: number,
     queued?: QueueClaim,
+    model?: string,
   ): string
   goalSessions?(): string[]
   /** Replaces a Chat turn and its successors atomically if the session cursor still matches. */
@@ -303,6 +304,7 @@ export interface SessionStore {
     cursor: number,
     profile: Profile,
     prompt: string,
+    model?: string,
   ): boolean
   /** Creates a task and its first run together. Returns undefined if the task ID already exists. */
   beginWork?(

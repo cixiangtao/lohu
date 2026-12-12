@@ -36,7 +36,7 @@ export function journal(db: DatabaseSync) {
     throw error
   }
   const read = db.prepare(`
-    SELECT l.seq,l.run,r.profile,r.prompt,e.data,l.queue_item,q.value AS queued,
+    SELECT l.seq,l.run,r.profile,r.model,r.prompt,e.data,l.queue_item,q.value AS queued,
       CASE WHEN l.event_row IS NULL AND l.queue_item IS NULL THEN (
         SELECT id FROM runs WHERE superseded_by=l.run ORDER BY rowid LIMIT 1
       ) END AS replaces_run
@@ -62,6 +62,7 @@ export function journal(db: DatabaseSync) {
               ? {
                   kind: 'started',
                   profile: row.profile as Profile,
+                  ...(typeof row.model === 'string' && { model: row.model }),
                   prompt: String(row.prompt),
                   ...(typeof row.replaces_run === 'string' && { replacesRunId: row.replaces_run }),
                 }

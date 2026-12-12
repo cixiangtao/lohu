@@ -82,3 +82,59 @@ test('preserves native model identifiers in durable provider references', () => 
   for (const invalid of ['/model', 'example/', 'example/org//model', 'unknown provider/model'])
     assert.equal(parseModelReference(invalid), undefined)
 })
+
+test('Chat records its selection without usage and keeps the original model across edits, forks and restarts', async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-turn-model-'))
+  const settings = await openModelSettings(join(directory, 'models.json'), [
+    {
+      id: 'example',
+      name: 'Example',
+      models: [],
+      listModels: async () => [],
+      createModel: (_key, model) => ({ decide: async () => ({ kind: 'answer', text: model }) }),
+    },
+  ])
+  await settings.save({ provider: 'example', apiKey: 'fixture' })
+  const open = () =>
+    createRuntime({
+      directory,
+      database: join(directory, 'history.sqlite'),
+      profile: 'scripted',
+      plugins: { modelProvider: settings.modelProvider },
+    })
+  let runtime = await open()
+  context.onTestFinished(async () => {
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const source = runtime.createSession()
+  const run = runtime.start(source, 'first', 'example/org/first')
+  await run.done
+  const first = runtime.sessions.get(source)!
+  assert.equal(first.runs[0].model, 'example/org/first')
+  assert.equal(
+    first.runs[0].events.some((e) => e.kind === 'usage'),
+    false,
+  )
+  const child = crypto.randomUUID()
+  runtime.sessions.forkChat!({ kind: 'branch', sessionId: source, runId: run.id }, child)
+  const edit = runtime.editChat(source, run.id, {
+    editId: crypto.randomUUID(),
+    cursor: first.cursor,
+    prompt: 'replace',
+    model: 'example/org/second',
+  })
+  await edit.done
+  await runtime.close()
+  runtime = await open()
+  assert.equal(runtime.sessions.get(child)!.runs[0].model, 'example/org/first')
+  assert.equal(runtime.sessions.getRun!(source, run.id)?.model, 'example/org/first')
+  assert.equal(runtime.sessions.chatHistoryThrough!(source, edit.id)[0].model, 'example/org/second')
+  assert.equal(runtime.sessions.get(source)!.runs[0].model, 'example/org/second')
+  assert.deepEqual(
+    runtime.sessions
+      .changes(source, 0)
+      .flatMap(({ event }) => (event.kind === 'started' ? [event.model] : [])),
+    ['example/org/first', 'example/org/second'],
+  )
+})
