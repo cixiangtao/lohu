@@ -4,6 +4,7 @@ import { journal } from './feed.ts'
 import { branchFrom, openChatBranches } from './chat-branches.ts'
 import { openSessionAttention } from './session-attention.ts'
 import { openSessionOrganization } from './session-organization.ts'
+import { openWorkspaceOrganization, workspaceOrder } from './workspace-organization.ts'
 import { openTurnQueue } from './turn-queue.ts'
 import { openProjectHistory } from './project-history.ts'
 import { openToolOutputs } from './tool-outputs.ts'
@@ -112,7 +113,7 @@ export const sqliteSessions = {
       return {
         id: String(row.id),
         directory,
-        name: basename(directory) || directory,
+        name: typeof row.display_name === 'string' ? row.display_name : basename(directory) || directory,
         parentId: typeof row.parent_id === 'string' ? row.parent_id : undefined,
       }
     }
@@ -121,7 +122,7 @@ export const sqliteSessions = {
         .prepare(`
         INSERT INTO workspaces(id, directory, parent_id, listed) VALUES (?, ?, ?, ?)
         ON CONFLICT(directory) DO UPDATE SET listed=max(workspaces.listed, excluded.listed)
-        RETURNING id, directory, parent_id
+        RETURNING id, directory, parent_id, display_name
       `)
         .get(crypto.randomUUID(), directory, parentId ?? null, Number(listed))
       return workspaceFrom(row!)
@@ -160,6 +161,10 @@ export const sqliteSessions = {
         .map(({ name }) => name)
       if (!workspaceColumns.includes('parent_id'))
         db.exec('ALTER TABLE workspaces ADD COLUMN parent_id TEXT REFERENCES workspaces(id)')
+      if (!workspaceColumns.includes('display_name'))
+        db.exec('ALTER TABLE workspaces ADD COLUMN display_name TEXT')
+      if (!workspaceColumns.includes('sort_index'))
+        db.exec('ALTER TABLE workspaces ADD COLUMN sort_index INTEGER')
       if (!workspaceColumns.includes('listed')) {
         db.exec('ALTER TABLE workspaces ADD COLUMN listed INTEGER NOT NULL DEFAULT 1')
         if (legacyDefaultWorkspace)
@@ -176,7 +181,13 @@ export const sqliteSessions = {
         'CREATE INDEX IF NOT EXISTS superseded_runs ON runs(superseded_by) WHERE superseded_by IS NOT NULL',
       )
       db.exec('CREATE INDEX IF NOT EXISTS workspace_sessions ON sessions(workspace_id)')
-      const configuredWorkspace = register(directory)
+      const existing =
+        managedRoot && managedRoot !== directory
+          ? db
+              .prepare('SELECT id, directory, parent_id, display_name FROM workspaces WHERE directory=?')
+              .get(directory)
+          : undefined
+      const configuredWorkspace = existing ? workspaceFrom(existing) : register(directory)
       defaultWorkspace =
         managedRoot && managedRoot !== directory ? register(managedRoot) : configuredWorkspace
       if (db.prepare('SELECT 1 FROM sessions WHERE workspace_id IS NULL LIMIT 1').get()) {
@@ -194,7 +205,9 @@ export const sqliteSessions = {
     const feed = journal(db)
     const reading = openSessionAttention(db)
     const outputs = openToolOutputs(db)
-    const findWorkspace = db.prepare('SELECT id, directory, parent_id FROM workspaces WHERE id=?')
+    const findWorkspace = db.prepare(
+      'SELECT id, directory, parent_id, display_name FROM workspaces WHERE id=?',
+    )
     function getWorkspace(id: string) {
       const row = findWorkspace.get(id)
       if (row) return workspaceFrom(row)
@@ -352,10 +365,12 @@ export const sqliteSessions = {
       },
       workspaces: {
         defaultWorkspace,
-        add: register,
+        ...openWorkspaceOrganization(db, defaultWorkspace.id, register),
         list: () =>
           db
-            .prepare('SELECT id, directory, parent_id FROM workspaces WHERE listed=1 ORDER BY directory')
+            .prepare(
+              `SELECT id, directory, parent_id, display_name FROM workspaces WHERE listed=1 ORDER BY ${workspaceOrder}`,
+            )
             .all()
             .map(workspaceFrom),
         get: getWorkspace,
@@ -371,6 +386,7 @@ export const sqliteSessions = {
         return db
           .prepare(`
           SELECT s.id, s.mode, s.workspace_id, s.display_title, s.pinned, s.archived, w.origin_session, w.origin_run,
+            project.listed,
             b.kind AS branch_kind, b.origin_session AS branch_session, b.origin_run AS branch_run,
             reading.completed,reading.seen,reading.manual,reading.failed,
             coalesce(edited.prompt, point.prompt,
@@ -383,6 +399,7 @@ export const sqliteSessions = {
             (SELECT CASE WHEN b.created_at IS NULL THEN started_at ELSE max(b.created_at,coalesce(started_at,0)) END FROM runs WHERE session=s.id AND superseded_by IS NULL
               ORDER BY rowid DESC LIMIT 1) AS updated_at
           FROM sessions s LEFT JOIN work_tasks w ON w.session=s.id
+          LEFT JOIN workspaces project ON project.id=s.workspace_id
           LEFT JOIN session_reads reading ON reading.session=s.id
           LEFT JOIN chat_branches b ON b.session=s.id LEFT JOIN runs point ON point.id=b.origin_run
           LEFT JOIN chat_edits e ON e.session=s.id LEFT JOIN runs edited ON edited.id=e.edited_run
@@ -396,6 +413,7 @@ export const sqliteSessions = {
             branch: branchFrom(row),
             work: workSource(row),
             workspaceId: String(row.workspace_id ?? defaultWorkspace.id),
+            ...(row.listed === 0 && { ungrouped: true }),
             updatedAt: typeof row.updated_at === 'number' ? row.updated_at : undefined,
             pinned: !!row.pinned,
             archived: !!row.archived,

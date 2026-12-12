@@ -17,7 +17,13 @@ import {
   SquarePen,
 } from 'lucide-react'
 import type { Mode, SessionAction, SessionSummary, Workspace } from '@lohu/protocol'
-import { SessionActions, ViewOptions, type SessionView } from './session-actions.js'
+import {
+  DirectoryActions,
+  ViewOptions,
+  WorkspaceActions,
+  type SessionView,
+  type WorkspaceChangeHandler,
+} from './session-actions.js'
 import { useListDrag } from './hooks/use-list-drag.js'
 import { useMediaQuery } from './hooks/use-media-query.js'
 import { Alert as AlertRoot, AlertDescription } from './components/alert.js'
@@ -103,19 +109,19 @@ function recordGroups(
         { key: 'recent', title: t('recent'), since: recent.getTime(), items: [] as SessionSummary[] },
         { key: 'earlier', title: t('earlier'), since: -Infinity, items: [] as SessionSummary[] },
       ]
-  const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]))
   const byWorkspace = new Map<string, RecordGroup>()
-  for (const item of items) {
-    const workspace = item.workspaceId ? byId.get(item.workspaceId) : undefined
-    if (!workspace || workspace.id === defaultWorkspaceId || workspace.parentId) {
-      dates.find(({ since }) => (item.updatedAt ?? -Infinity) >= since)?.items.push(item)
-      continue
-    }
-    const group = byWorkspace.get(workspace.id)
-    if (group) group.items.push(item)
-    else byWorkspace.set(workspace.id, { key: workspace.id, title: workspace.name, workspace, items: [item] })
+  for (const workspace of workspaces) {
+    if (workspace.id !== defaultWorkspaceId && !workspace.parentId)
+      byWorkspace.set(workspace.id, { key: workspace.id, title: workspace.name, workspace, items: [] })
   }
-  return [...byWorkspace.values(), ...dates.filter(({ items }) => items.length)]
+  const ungrouped: RecordGroup = { key: 'ungrouped', title: t('ungrouped'), items: [] }
+  for (const item of items) {
+    const group = item.workspaceId ? byWorkspace.get(item.workspaceId) : undefined
+    if (group) group.items.push(item)
+    else if (item.ungrouped) ungrouped.items.push(item)
+    else dates.find(({ since }) => (item.updatedAt ?? -Infinity) >= since)?.items.push(item)
+  }
+  return [...byWorkspace.values(), ungrouped, ...dates].filter(({ items }) => items.length)
 }
 
 /** Lists mode-specific history by workspace, with calendar buckets for the default workspace. */
@@ -125,6 +131,7 @@ export function SessionList({
   onSelect,
   onMark,
   onOrganize,
+  onWorkspaceChange,
   view,
   mode = 'chat',
   workspaces,
@@ -136,13 +143,14 @@ export function SessionList({
   onSelect: (id: string) => void
   onMark?: (item: SessionSummary) => void
   onOrganize?: (id: string, change: SessionAction) => Promise<void>
+  onWorkspaceChange?: WorkspaceChangeHandler
   view?: SessionView
   mode?: Mode
   workspaces?: Workspace[]
   defaultWorkspaceId?: string
   presentation?: 'sidebar' | 'queue'
 }) {
-  const { t } = useLocale()
+  const { t, errorText } = useLocale()
   const [searchLabel, listLabel, emptyLabel] =
     mode === 'work'
       ? [t('searchWork'), t('workHistory'), t('workHistoryEmpty')]
@@ -166,6 +174,16 @@ export function SessionList({
   const archiveLabel = t(archived ? 'exitArchive' : 'viewArchive')
   const move = !archived && !filter ? view?.move : undefined
   const drag = useListDrag(move)
+  const [moveError, setMoveError] = useState<unknown>()
+  const projects = groups.flatMap((group) => (group.workspace ? [group.workspace] : []))
+  const dragProject = useListDrag(
+    onWorkspaceChange && !filter && !archived
+      ? (source, target, after) => {
+          setMoveError(undefined)
+          void onWorkspaceChange(source, { action: 'move', target, after }).catch(setMoveError)
+        }
+      : undefined,
+  )
   return (
     <div className="ha-session-list" data-presentation={presentation}>
       <div className="ha-session-header">
@@ -201,13 +219,26 @@ export function SessionList({
         </InputGroup>
       </div>
       <nav aria-label={heading}>
+        {moveError !== undefined && <Alert>{errorText(moveError)}</Alert>}
         {groups.map((group) => (
           <div className="ha-history-group" key={group.key}>
             {group.title && (
-              <h3 title={group.workspace?.directory}>
-                {group.workspace && <Folder size={13} aria-hidden="true" />}
-                <span>{group.title}</span>
-              </h3>
+              <div
+                className="ha-project-heading"
+                {...(group.workspace && dragProject(group.key, 'workspaces', projects))}
+              >
+                <h3 title={group.workspace?.directory}>
+                  {group.workspace && <Folder size={13} aria-hidden="true" />}
+                  <span>{group.title}</span>
+                </h3>
+                {group.workspace && onWorkspaceChange && (
+                  <WorkspaceActions
+                    workspace={group.workspace}
+                    siblings={filter || archived ? [] : projects}
+                    onChange={onWorkspaceChange}
+                  />
+                )}
+              </div>
             )}
             {group.items.map((item, index) => (
               <div className="ha-session-row" key={item.id} {...drag(item.id, group.key, group.items)}>
@@ -267,7 +298,7 @@ export function SessionList({
                   </Button>
                 )}
                 {onOrganize && (
-                  <SessionActions
+                  <DirectoryActions
                     item={item}
                     onOrganize={onOrganize}
                     moveUp={

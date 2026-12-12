@@ -6,12 +6,19 @@ import {
   ArrowUp,
   Check,
   Ellipsis,
+  FolderMinus,
   ListFilter,
   Pencil,
   Pin,
   PinOff,
 } from 'lucide-react'
-import { validDisplayName, type SessionAction, type SessionSummary } from '@lohu/protocol'
+import {
+  validDisplayName,
+  type SessionAction,
+  type SessionSummary,
+  type Workspace,
+  type WorkspaceAction,
+} from '@lohu/protocol'
 import { useLocale } from './locale.js'
 import { Button, Input, Popover } from './primitives.js'
 
@@ -62,7 +69,7 @@ export function ViewOptions({ view }: { view: SessionView }) {
   )
 }
 
-export function RenameForm({
+function RenameForm({
   name,
   label,
   pending,
@@ -88,6 +95,7 @@ export function RenameForm({
       className="ha-rename-form"
       onSubmit={(event) => {
         event.preventDefault()
+        event.stopPropagation()
         if (valid && !pending) save(value.trim())
       }}
     >
@@ -114,33 +122,58 @@ export function RenameForm({
   )
 }
 
-export function SessionActions({
-  item,
-  onOrganize,
-  moveUp,
-  moveDown,
+export type WorkspaceChangeHandler = (id: string, change: WorkspaceAction) => Promise<void>
+
+export function WorkspaceActions({
+  workspace,
+  siblings,
+  onChange,
 }: {
-  item: SessionSummary
-  onOrganize: (id: string, change: SessionAction) => Promise<void>
-  moveUp?: () => void
-  moveDown?: () => void
+  workspace: Workspace
+  siblings: Workspace[]
+  onChange: WorkspaceChangeHandler
 }) {
+  const index = siblings.findIndex((item) => item.id === workspace.id)
+  function move(target: Workspace, after: boolean) {
+    return onChange(workspace.id, { action: 'move', target: target.id, after })
+  }
+  return (
+    <DirectoryActions
+      workspace={workspace}
+      onWorkspaceChange={onChange}
+      moveUp={index > 0 ? () => move(siblings[index - 1], false) : undefined}
+      moveDown={index >= 0 && index + 1 < siblings.length ? () => move(siblings[index + 1], true) : undefined}
+    />
+  )
+}
+
+type DirectoryActionProps =
+  | { item: SessionSummary; onOrganize: (id: string, change: SessionAction) => Promise<void> }
+  | { workspace: Workspace; onWorkspaceChange: WorkspaceChangeHandler }
+
+export function DirectoryActions(
+  props: DirectoryActionProps & {
+    moveUp?: () => void | Promise<void>
+    moveDown?: () => void | Promise<void>
+  },
+) {
+  const { moveUp, moveDown } = props
   const { t, errorText } = useLocale()
   const [open, setOpen] = useState(false)
-  const [renaming, setRenaming] = useState(false)
+  const [panel, setPanel] = useState<'actions' | 'rename' | 'remove'>('actions')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>()
   function toggle(next: boolean) {
     setOpen(next)
-    setRenaming(false)
+    setPanel('actions')
     setError(undefined)
   }
-  async function apply(change: SessionAction) {
+  async function apply(action: () => void | Promise<void>) {
     if (pending) return
     setPending(true)
     setError(undefined)
     try {
-      await onOrganize(item.id, change)
+      await action()
       toggle(false)
     } catch (error) {
       setError(error)
@@ -148,42 +181,78 @@ export function SessionActions({
       setPending(false)
     }
   }
-  const label = t('sessionActions')
+  const label = t('item' in props ? 'sessionActions' : 'workspaceActions')
+  function rename(value: string) {
+    return 'item' in props
+      ? props.onOrganize(props.item.id, { action: 'rename', title: value })
+      : props.onWorkspaceChange(props.workspace.id, { action: 'rename', name: value })
+  }
   return (
     <Popover
       open={open}
-      className={renaming ? 'ha-name-editor' : 'ha-action-menu'}
+      className={panel === 'actions' ? 'ha-action-menu' : undefined}
       label={label}
       onOpenChange={(next) => !pending && toggle(next)}
       trigger={
-        <Button size="icon-sm" variant="ghost" className="ha-row-more" aria-label={label} title={label}>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="ha-row-more"
+          aria-label={label}
+          aria-description={'item' in props ? props.item.title : props.workspace.name}
+          title={label}
+        >
           <Ellipsis />
         </Button>
       }
     >
       <div className="ha-directory-actions">
-        {renaming ? (
+        {panel === 'rename' ? (
           <RenameForm
-            name={item.title}
-            label={t('sessionTitle')}
+            name={'item' in props ? props.item.title : props.workspace.name}
+            label={t('item' in props ? 'sessionTitle' : 'workspaceLabel')}
             pending={pending}
-            save={(title) => void apply({ action: 'rename', title })}
+            save={(title) => void apply(() => rename(title))}
             cancel={() => toggle(false)}
           />
+        ) : panel === 'remove' && 'workspace' in props ? (
+          <div className="ha-remove-project">
+            <p>{t('removeWorkspaceConfirm', { name: props.workspace.name })}</p>
+            <small>{props.workspace.directory}</small>
+            <div>
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => toggle(false)}>
+                {t('cancelExtensionEdit')}
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={pending}
+                onClick={() =>
+                  void apply(() => props.onWorkspaceChange(props.workspace.id, { action: 'remove' }))
+                }
+              >
+                {t('removeWorkspace')}
+              </Button>
+            </div>
+          </div>
         ) : (
           <>
-            <Button variant="ghost" disabled={pending} onClick={() => setRenaming(true)}>
+            <Button variant="ghost" disabled={pending} onClick={() => setPanel('rename')}>
               <Pencil />
               {t('renameEntry')}
             </Button>
-            {!item.archived && (
+            {'item' in props && !props.item.archived && (
               <Button
                 variant="ghost"
                 disabled={pending}
-                onClick={() => void apply({ action: item.pinned ? 'unpin' : 'pin' })}
+                onClick={() =>
+                  void apply(() =>
+                    props.onOrganize(props.item.id, { action: props.item.pinned ? 'unpin' : 'pin' }),
+                  )
+                }
               >
-                {item.pinned ? <PinOff /> : <Pin />}
-                {t(item.pinned ? 'unpinSession' : 'pinSession')}
+                {props.item.pinned ? <PinOff /> : <Pin />}
+                {t(props.item.pinned ? 'unpinSession' : 'pinSession')}
               </Button>
             )}
             {(moveUp || moveDown) && (
@@ -191,10 +260,7 @@ export function SessionActions({
                 <Button
                   variant="ghost"
                   disabled={pending || !moveUp}
-                  onClick={() => {
-                    moveUp?.()
-                    toggle(false)
-                  }}
+                  onClick={() => moveUp && void apply(moveUp)}
                 >
                   <ArrowUp />
                   {t('moveUp')}
@@ -202,24 +268,32 @@ export function SessionActions({
                 <Button
                   variant="ghost"
                   disabled={pending || !moveDown}
-                  onClick={() => {
-                    moveDown?.()
-                    toggle(false)
-                  }}
+                  onClick={() => moveDown && void apply(moveDown)}
                 >
                   <ArrowDown />
                   {t('moveDown')}
                 </Button>
               </>
             )}
-            <Button
-              variant="ghost"
-              disabled={pending}
-              onClick={() => void apply({ action: item.archived ? 'restore' : 'archive' })}
-            >
-              {item.archived ? <ArchiveRestore /> : <Archive />}
-              {t(item.archived ? 'restoreSession' : 'archiveSession')}
-            </Button>
+            {'item' in props ? (
+              <Button
+                variant="ghost"
+                disabled={pending}
+                onClick={() =>
+                  void apply(() =>
+                    props.onOrganize(props.item.id, { action: props.item.archived ? 'restore' : 'archive' }),
+                  )
+                }
+              >
+                {props.item.archived ? <ArchiveRestore /> : <Archive />}
+                {t(props.item.archived ? 'restoreSession' : 'archiveSession')}
+              </Button>
+            ) : (
+              <Button variant="ghost" disabled={pending} onClick={() => setPanel('remove')}>
+                <FolderMinus />
+                {t('removeWorkspace')}
+              </Button>
+            )}
           </>
         )}
         {error !== undefined && <p role="alert">{errorText(error)}</p>}

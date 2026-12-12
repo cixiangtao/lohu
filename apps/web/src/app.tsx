@@ -262,7 +262,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const draftWorkspaceId = selectedWorkspaceId ?? info?.defaultWorkspaceId
   const currentItem = items.find((item) => item.id === id)
   const recordWorkspaceId = session?.workspaceId ?? currentItem?.workspaceId
-  const boundWorkspace = session?.workspace ?? info?.workspaces?.find(({ id }) => id === recordWorkspaceId)
+  const boundWorkspace = info?.workspaces?.find(({ id }) => id === recordWorkspaceId) ?? session?.workspace
   const skillWorkspaceId = (id ? recordWorkspaceId : draftWorkspaceId) ?? info?.defaultWorkspaceId
   const loadSkills = useCallback(
     (signal: AbortSignal) => {
@@ -283,6 +283,15 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const [edit, setEdit] = useState<{ runId: string; text: string }>()
   const draftKey = id ?? 'home.' + mode
   const [draft, setDraft] = useStoredDraft('lohu.draft.' + draftKey)
+  const missingWorkspace = Boolean(
+    !id &&
+    selectedWorkspaceId &&
+    info?.workspaceOrganization &&
+    !info.workspaces?.some((workspace) => workspace.id === selectedWorkspaceId),
+  )
+  useEffect(() => {
+    if (missingWorkspace && !draft) setDraftWorkspace('')
+  }, [missingWorkspace, draft, setDraftWorkspace])
   const clearSentDraft = (text: string) => setDraft((current) => (current.trim() === text ? '' : current))
   const [selected, select] = useState<string>()
   const [navOpen, setNav] = useState(false),
@@ -309,11 +318,16 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   )
   const active = useRef(route),
     inFlight = useRef(false)
-  const { refreshList, mark, organize } = useSessionDirectory(
+  const setWorkspaces = useCallback((workspaces: Workspace[]) => {
+    setInfo((current) => current && { ...current, workspaces })
+  }, [])
+  const { refreshList, mark, organize, organizeWorkspace } = useSessionDirectory(
     info && !!info.sessionReadState,
     setItems,
+    setWorkspaces,
     setError,
   )
+  const manageWorkspace = info?.workspaceOrganization ? organizeWorkspace : undefined
   useReadReceipt(id, session?.id === id ? session?.cursor : undefined, currentItem?.attention, mark)
   const recent = useRef<Partial<Record<Mode, string | null>>>({})
   const workAttempt = useRef<{ key: string; taskId: string } | undefined>(undefined)
@@ -427,7 +441,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     sessionId: id ?? undefined,
     workspaceId: id ? undefined : draftWorkspaceId,
     beforeRunId: edit?.runId,
-    enabled: sessionReady,
+    enabled: sessionReady && !missingWorkspace,
     writableDirectories:
       mode === 'work' ? (id ? session?.workPermissions : draftPermissions)?.writableDirectories : undefined,
     extensionsRevision,
@@ -456,6 +470,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           },
       )
       if (active.current === origin) selectWorkspace(workspace.id)
+      if (info?.workspaceOrganization) await refreshList()
       return true
     } finally {
       inFlight.current = false
@@ -819,7 +834,13 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   }
   const current = session?.runs.find((r) => r.id === selected) ?? session?.runs.at(-1)
   const blocked =
-    compacting || attaching || !info || Boolean(sending) || registeringWorkspace || Boolean(id && !session)
+    missingWorkspace ||
+    compacting ||
+    attaching ||
+    !info ||
+    Boolean(sending) ||
+    registeringWorkspace ||
+    Boolean(id && !session)
   const empty = !id || session?.runs.length === 0
   const home = !id
   function changeTheme(next: 'light' | 'dark') {
@@ -852,6 +873,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     defaultWorkspaceId: info?.defaultWorkspaceId,
     selected: id ?? undefined,
     onOrganize: info?.sessionOrganization ? organize : undefined,
+    onWorkspaceChange: manageWorkspace,
     onMark: info?.sessionReadState
       ? (item: SessionSummary) =>
           void mark(item.id, item.attention?.unread ? 'read' : 'unread', item.attention?.completed ?? 0)
@@ -969,6 +991,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         {(error !== undefined || streamError) && (
           <Alert>{error === undefined ? t('streamReconnecting') : errorText(error)}</Alert>
         )}
+        {missingWorkspace && draft && <Alert>{t('selectDraftWorkspace')}</Alert>}
         {compactNotice?.command && (
           <output className="ha-compact-feedback">
             {t(compactNotice.status === 'busy' ? 'compactBusy' : 'compactEmpty')}
@@ -1068,6 +1091,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                         managedDefault={info.managedWorkspaces}
                         disabled={Boolean(sending)}
                         onPick={pickWorkspace}
+                        onWorkspaceChange={manageWorkspace}
                         onChange={selectWorkspace}
                       />
                     )}

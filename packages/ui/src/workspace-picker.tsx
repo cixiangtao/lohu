@@ -4,6 +4,7 @@ import { Check, ChevronDown, Folder, FolderOpen } from 'lucide-react'
 import type { Workspace } from '@lohu/protocol'
 import { Alert } from './layout.js'
 import { Button, Popover } from './primitives.js'
+import { WorkspaceActions, type WorkspaceChangeHandler } from './session-actions.js'
 
 /** Chooses the directory for a new conversation or Work task and registers local directories. */
 export function WorkspacePicker({
@@ -14,6 +15,7 @@ export function WorkspacePicker({
   disabled,
   onChange,
   onPick,
+  onWorkspaceChange,
 }: {
   defaultId: string
   value: string
@@ -22,6 +24,7 @@ export function WorkspacePicker({
   disabled?: boolean
   onChange: (id: string) => void
   onPick: (signal: AbortSignal) => Promise<boolean>
+  onWorkspaceChange?: WorkspaceChangeHandler
 }) {
   const { t, errorText } = useLocale()
   const [open, setOpen] = useState(false)
@@ -29,8 +32,9 @@ export function WorkspacePicker({
   const [error, setError] = useState<unknown>()
   const request = useRef<AbortController>(null)
   const current = workspaces.find(({ id }) => id === value)
-  const label = value === defaultId ? t('defaultWorkspace') : (current?.name ?? t('workspace'))
+  const label = value === defaultId ? t('defaultWorkspace') : (current?.name ?? t('chooseWorkspace'))
   const options = workspaces.toSorted((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId))
+  const projects = options.filter(({ id, parentId }) => id !== defaultId && !parentId)
 
   useEffect(() => () => request.current?.abort(), [])
 
@@ -80,27 +84,35 @@ export function WorkspacePicker({
     >
       <div className="ha-workspace-menu">
         <ul className="ha-workspace-options" aria-label={t('availableWorkspaces')}>
-          {options.map(({ id, name, directory }) => (
-            <li key={id}>
-              <Button
-                variant="ghost"
-                className="ha-workspace-option"
-                aria-pressed={id === value}
-                disabled={pending}
-                title={directory}
-                onClick={() => {
-                  onChange(id)
-                  close()
-                }}
-              >
-                <span>
-                  <strong>{id === defaultId ? t('defaultWorkspace') : name}</strong>
-                  <small>{managedDefault && id === defaultId ? t('managedWorkspaceHint') : directory}</small>
-                </span>
-                {id === value && <Check data-icon="inline-end" />}
-              </Button>
-            </li>
-          ))}
+          {options.map((workspace) => {
+            const { id, name, directory } = workspace
+            return (
+              <li key={id}>
+                <Button
+                  variant="ghost"
+                  className="ha-workspace-option"
+                  aria-pressed={id === value}
+                  disabled={pending}
+                  title={directory}
+                  onClick={() => {
+                    onChange(id)
+                    close()
+                  }}
+                >
+                  <span>
+                    <strong>{id === defaultId ? t('defaultWorkspace') : name}</strong>
+                    <small>
+                      {managedDefault && id === defaultId ? t('managedWorkspaceHint') : directory}
+                    </small>
+                  </span>
+                  {id === value && <Check data-icon="inline-end" />}
+                </Button>
+                {onWorkspaceChange && id !== defaultId && !workspace.parentId && !pending && (
+                  <WorkspaceActions workspace={workspace} siblings={projects} onChange={onWorkspaceChange} />
+                )}
+              </li>
+            )
+          })}
         </ul>
         <div className="ha-workspace-add">
           {error !== undefined && <Alert>{errorText(error, t('workspacePickFailed'))}</Alert>}

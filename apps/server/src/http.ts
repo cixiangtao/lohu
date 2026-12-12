@@ -27,6 +27,7 @@ import {
   type DirectWorkRequest,
   type RunRequest,
   type WorkRequest,
+  type WorkspaceAction,
 } from '@lohu/protocol'
 import { maxAttachmentBytes, type AttachmentStore } from './attachments.ts'
 import type { ScheduleStore } from './schedules.ts'
@@ -128,6 +129,23 @@ function workspaceFrom(value: object) {
   if (!('workspaceId' in value) || value.workspaceId === undefined) return
   if (!isId(value.workspaceId)) throw new WorkspaceError({ code: 'INVALID_WORKSPACE_SELECTION' })
   return value.workspaceId
+}
+
+function workspaceAction(body: unknown): WorkspaceAction {
+  if (body && typeof body === 'object' && 'action' in body) {
+    if (body.action === 'remove') return { action: 'remove' }
+    if (body.action === 'rename' && 'name' in body && typeof body.name === 'string')
+      return { action: 'rename', name: body.name }
+    if (
+      body.action === 'move' &&
+      'target' in body &&
+      isId(body.target) &&
+      'after' in body &&
+      typeof body.after === 'boolean'
+    )
+      return { action: 'move', target: body.target, after: body.after }
+  }
+  throw new WorkspaceError({ code: 'INVALID_WORKSPACE_REQUEST' })
 }
 
 function permissionsFrom(value: object) {
@@ -233,6 +251,14 @@ export function webServer(
   } = {},
 ) {
   let pickingWorkspace = false
+  const visibleWorkspaces = () => runtime.workspaces?.list().filter(({ parentId }) => !parentId)
+  // A browser can still be showing a removed folder until the next directory refresh.
+  function checkDraftWorkspace(id?: string, taskId?: string) {
+    if (!id || !runtime.workspaces?.organize || id === runtime.workspaces.defaultId) return
+    if (runtime.workspaces.list().some((workspace) => workspace.id === id)) return
+    if (taskId && runtime.sessions.get(taskId)?.workspaceId === id) return
+    throw new WorkspaceError({ code: 'WORKSPACE_NOT_FOUND' })
+  }
   const config = (locale: Locale): RuntimeInfo => ({
     ...workbenchTools(locale),
     profile: runtime.profile,
@@ -249,8 +275,9 @@ export function webServer(
     chatBranching: !!runtime.sessions.forkChat,
     sessionReadState: !!runtime.sessions.reading,
     sessionOrganization: !!runtime.sessions.organize,
+    workspaceOrganization: !!runtime.workspaces?.organize,
     projectHistory: Boolean(runtime.projectHistory) || undefined,
-    workspaces: runtime.workspaces?.list().filter(({ parentId }) => !parentId),
+    workspaces: visibleWorkspaces(),
   })
   function workbenchTools(locale: Locale) {
     const workTools = runtime.workTools
@@ -372,7 +399,9 @@ export function webServer(
         const revision = runtime.sessions.reading?.revision() ?? null
         return send(res, 200, {
           revision,
-          ...(revision !== null && since === String(revision) ? {} : { items: runtime.sessions.list() }),
+          ...(revision !== null && since === String(revision)
+            ? {}
+            : { items: runtime.sessions.list(), workspaces: visibleWorkspaces() }),
         })
       }
       const organize = /^\/api\/sessions\/([a-f0-9-]{36})\/organize$/.exec(path)
@@ -607,6 +636,13 @@ export function webServer(
         await settings.save(draft)
         return send(res, 200, config(locale))
       }
+      const manageProject = /^\/api\/workspaces\/([a-f0-9-]{36})\/organize$/.exec(path)
+      if (method === 'POST' && manageProject && runtime.workspaces?.organize) {
+        const change = workspaceAction(await readJson(req).catch(() => undefined))
+        return runtime.workspaces.organize(manageProject[1], change)
+          ? send(res, 200, { ok: true })
+          : fail(404, 'WORKSPACE_NOT_FOUND')
+      }
       if (method === 'POST' && path === '/api/workspaces' && runtime.workspaces) {
         const value = await readJson(req).catch(() => undefined)
         if (
@@ -728,10 +764,13 @@ export function webServer(
         const value = await readJson(req, true).catch(() => undefined)
         if (!value || typeof value !== 'object' || Array.isArray(value))
           throw new WorkspaceError({ code: 'INVALID_SESSION' })
-        return send(res, 201, { id: runtime.createSession(workspaceFrom(value)) })
+        const workspace = workspaceFrom(value)
+        checkDraftWorkspace(workspace)
+        return send(res, 201, { id: runtime.createSession(workspace) })
       }
       if (method === 'POST' && path === '/api/work') {
         const request = await directWorkFrom(req)
+        checkDraftWorkspace(request.workspaceId, request.taskId)
         const job = runtime.createWork(request)
         job.done.catch((error) => console.error('Work 记录写入失败', error))
         return send(res, 202, { sessionId: request.taskId, id: job.id })

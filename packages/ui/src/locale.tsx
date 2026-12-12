@@ -249,6 +249,18 @@ const copy = {
   newWork: ['新建 Work 任务', 'New Work task'],
   newConversation: ['新建会话', 'New conversation'],
   workspace: ['工作区', 'Workspace'],
+  ungrouped: ['未分组', 'Ungrouped'],
+  workspaceActions: ['工作区操作', 'Workspace actions'],
+  workspaceLabel: ['工作区名称', 'Workspace name'],
+  removeWorkspace: ['移除工作区', 'Remove workspace'],
+  removeWorkspaceConfirm: [
+    '从列表中移除「{name}」？已有会话仍可在原目录继续，文件和定时任务都会保留。重新选择此文件夹即可恢复分组。',
+    'Remove “{name}” from the list? Existing conversations keep their directory, files and schedules. Choose the folder again to restore the group.',
+  ],
+  selectDraftWorkspace: [
+    '原工作区已移除，请为这份草稿重新选择工作区。',
+    'The previous workspace was removed. Select a workspace for this draft.',
+  ],
   home: ['Lohu 首页', 'Lohu home'],
   today: ['今天', 'Today'],
   yesterday: ['昨天', 'Yesterday'],

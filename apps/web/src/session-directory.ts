@@ -1,11 +1,19 @@
 import { useCallback, useEffect, useRef } from 'react'
-import type { ReadAction, SessionAction, SessionListPage, SessionSummary } from '@lohu/protocol'
+import type {
+  ReadAction,
+  SessionAction,
+  SessionListPage,
+  SessionSummary,
+  Workspace,
+  WorkspaceAction,
+} from '@lohu/protocol'
 import { api } from './api'
 
 /** Poll only the catalog revision while the page is visible. Streamed model text never invalidates it. */
 export function useSessionDirectory(
   enabled: boolean | undefined,
   setItems: (items: SessionSummary[]) => void,
+  setWorkspaces: (workspaces: Workspace[]) => void,
   onError: (error: unknown) => void,
 ) {
   const revision = useRef<number | null>(null)
@@ -15,7 +23,7 @@ export function useSessionDirectory(
       if (enabled === undefined) return
       const version = ++latest.current
       try {
-        const page = enabled
+        const page: SessionListPage = enabled
           ? await api<SessionListPage>(
               'session-list' + (revision.current === null ? '' : '?since=' + revision.current),
             )
@@ -23,12 +31,13 @@ export function useSessionDirectory(
         if (version === latest.current) {
           revision.current = page.revision
           if (page.items) setItems(page.items)
+          if (page.workspaces) setWorkspaces(page.workspaces)
         }
       } catch (error) {
         if (!quiet && version === latest.current) onError(error)
       }
     },
-    [enabled, onError, setItems],
+    [enabled, onError, setItems, setWorkspaces],
   )
   useEffect(() => {
     if (enabled === undefined) return
@@ -71,7 +80,14 @@ export function useSessionDirectory(
     },
     [refreshList],
   )
-  return { refreshList, mark, organize }
+  const organizeWorkspace = useCallback(
+    async (id: string, change: WorkspaceAction) => {
+      await api('workspaces/' + id + '/organize', change)
+      await refreshList()
+    },
+    [refreshList],
+  )
+  return { refreshList, mark, organize, organizeWorkspace }
 }
 
 /** A visible page acknowledges just the completion it has actually rendered. */

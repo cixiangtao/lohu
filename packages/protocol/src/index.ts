@@ -233,6 +233,8 @@ export interface SessionSummary {
   branch?: ChatBranch
   work?: WorkSource
   workspaceId?: string
+  /** The project was removed from navigation. The session still uses its original directory. */
+  ungrouped?: boolean
   /** Start time of the latest run in Unix milliseconds. Legacy runs can lack a timestamp. */
   updatedAt?: number
   title: string
@@ -266,6 +268,7 @@ export type ReadAction = 'read' | 'unread' | 'seen'
 export interface SessionListPage {
   revision: number | null
   items?: SessionSummary[]
+  workspaces?: Workspace[]
 }
 /** Public tool metadata. The optional notice localizes the display description. */
 export interface ToolSummary {
@@ -296,6 +299,7 @@ export interface RuntimeInfo {
   chatBranching?: boolean
   sessionReadState?: boolean
   sessionOrganization?: boolean
+  workspaceOrganization?: boolean
   workspaces?: Workspace[]
   tools: ToolSummary[]
   workTools?: RuntimeInfo['tools']
@@ -309,6 +313,11 @@ export interface Workspace {
   /** The default workspace that allocated this session directory. */
   parentId?: string
 }
+
+export type WorkspaceAction =
+  | { action: 'rename'; name: string }
+  | { action: 'move'; target: string; after: boolean }
+  | { action: 'remove' }
 
 /** A visible turn in another session bound to the same workspace. */
 export interface WorkspaceHistoryHit {

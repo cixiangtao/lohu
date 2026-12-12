@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
@@ -90,4 +90,68 @@ test('运行、待恢复和排队中的 Work 始终留在活动列表', async ({
   store.transitionWork!(id, run, store.get(id)!.cursor, 'cancelled')
   expect(archive).toThrow()
   expect(store.list()[0]).toMatchObject({ title: '排版任务', archived: false })
+})
+
+test('工作区重排和移除跨重启保留，原会话、子项目及目录内容可以继续使用', async ({ onTestFinished }) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-project-order-'))
+  const managedWorkspaceRoot = join(directory, 'managed')
+  const open = () =>
+    createRuntime({
+      directory: managedWorkspaceRoot,
+      managedWorkspaceRoot,
+      database: join(directory, 'sessions.db'),
+      profile: 'scripted',
+    })
+  let runtime = await open()
+  onTestFinished(async () => {
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const path = join(directory, 'notes')
+  const nested = join(path, 'nested')
+  await mkdir(nested, { recursive: true })
+  await writeFile(join(path, 'README.md'), '原工作区的文件')
+  const store = runtime.workspaces!
+  const parent = await store.add(path)
+  const child = await store.add(nested)
+  const managed = runtime.sessions.get(runtime.createSession())!.workspaceId!
+  for (const id of [managed, store.defaultId]) {
+    expect(store.organize!(id, { action: 'remove' })).toBe(false)
+    expect(() => store.organize!(parent.id, { action: 'move', target: id, after: true })).toThrow()
+  }
+  const chat = runtime.createSession(parent.id)
+  await runtime.start(chat, '列出文件').done
+  const cursor = runtime.sessions.get(chat)!.cursor
+  const revision = runtime.sessions.reading!.revision()
+  store.organize!(parent.id, { action: 'rename', name: ' 项目笔记 ' })
+  store.organize!(child.id, { action: 'move', target: parent.id, after: false })
+  expect(runtime.sessions.reading!.revision()).toBeGreaterThan(revision)
+  await runtime.close()
+  runtime = await open()
+  const projectIds = () =>
+    runtime
+      .workspaces!.list()
+      .filter((w) => !w.parentId && w.id !== store.defaultId)
+      .map((w) => w.id)
+  expect(projectIds()).toEqual([child.id, parent.id])
+  expect(runtime.sessions.get(chat)?.workspace).toEqual({ ...parent, name: '项目笔记' })
+  runtime.workspaces!.organize!(parent.id, { action: 'remove' })
+  runtime.workspaces!.organize!(parent.id, { action: 'remove' })
+  expect(runtime.workspaces!.organize!(parent.id, { action: 'rename', name: '过期修改' })).toBe(false)
+  await runtime.close()
+  runtime = await open()
+  expect(projectIds()).toEqual([child.id])
+  expect(runtime.sessions.get(chat)).toMatchObject({ cursor, workspaceId: parent.id })
+  expect(runtime.sessions.list()[0]).toMatchObject({ id: chat, ungrouped: true })
+  await runtime.start(chat, '查看启动方式').done
+  expect(
+    runtime.sessions
+      .get(chat)!
+      .runs.at(-1)
+      ?.events.some((event) => event.text.includes('原工作区的文件')),
+  ).toBe(true)
+  expect(await readFile(join(path, 'README.md'), 'utf8')).toBe('原工作区的文件')
+  expect(await runtime.workspaces!.add(path)).toEqual({ ...parent, name: '项目笔记' })
+  expect(projectIds()).toEqual([child.id, parent.id])
+  expect(runtime.sessions.list()[0].ungrouped).toBeFalsy()
 })

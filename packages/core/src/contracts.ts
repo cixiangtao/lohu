@@ -21,6 +21,7 @@ import type {
   ReadAction,
   WorkPermissions,
   Workspace,
+  WorkspaceAction,
   WorkGoal,
   ToolOutputReference,
   WorkFileChange,
@@ -211,6 +212,7 @@ export interface WorkspaceStore {
   list(): Workspace[]
   get(id: string): Workspace | undefined
   add(directory: string): Workspace
+  organize?(id: string, change: WorkspaceAction): boolean
 }
 
 export type ToolResult = Extract<AgentEvent, { kind: 'result' }>

@@ -302,9 +302,6 @@
     align-items: center;
     color: var(--muted-foreground);
   }
-  .ha-session-heading > h2 {
-    margin-inline-end: auto;
-  }
   .ha-history-group [data-drop='before'] {
     box-shadow: inset 0 2px var(--primary);
   }
@@ -313,7 +310,7 @@
   }
 
   .ha-session-list h2 {
-    margin: 0;
+    margin: 0 auto 0 0;
     padding: 0 10px;
     color: var(--muted-foreground);
     font-size: 12px;
@@ -329,6 +326,20 @@
 
   .ha-history-group + .ha-history-group {
     margin-top: 11px;
+  }
+  .ha-project-heading,
+  .ha-workspace-options > li {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .ha-project-heading h3,
+  .ha-workspace-options .ha-workspace-option {
+    min-width: 0;
+    flex: 1;
+  }
+  .ha-project-heading[draggable='true'] h3 {
+    cursor: grab;
   }
 
   .ha-history-group h3 {
@@ -390,6 +401,7 @@
     background: var(--lohu-primary);
   }
   .ha-session-row {
+    position: relative;
     display: flex;
     align-items: center;
     min-width: 0;
@@ -416,8 +428,17 @@
     color: var(--destructive);
   }
   @media (hover: hover) {
+    .ha-session-row:not(:hover):not(:focus-within):not(:has([data-unread], [aria-expanded='true']))
+      :is(.ha-session-read, .ha-row-more) {
+      position: absolute;
+      inset-inline-end: 0;
+    }
+    .ha-session-row:not(:hover):not(:focus-within):has(.ha-row-more) .ha-session-read:not([data-unread]) {
+      inset-inline-end: 32px;
+    }
     .ha-session-row:not(:hover):not(:focus-within) .ha-session-read:not([data-unread]),
-    .ha-session-row:not(:hover):not(:focus-within) .ha-row-more:not([aria-expanded='true']) {
+    :is(.ha-project-heading, .ha-session-row):not(:hover):not(:focus-within)
+      .ha-row-more:not([aria-expanded='true']) {
       opacity: 0;
     }
   }
@@ -473,8 +494,7 @@
   }
 
   .ha-session-list[data-presentation='queue'] .ha-search {
-    flex: 1 1 110px;
-    max-width: 190px;
+    flex: 1 1 155px;
     min-width: 0;
     margin-block: 4px;
   }
@@ -1033,13 +1053,21 @@
     @apply px-2 py-1 text-sm text-destructive;
     overflow-wrap: anywhere;
   }
-  .ha-rename-form {
+  .ha-rename-form,
+  .ha-remove-project {
     @apply grid min-w-0 gap-3 p-2;
+  }
+  .ha-remove-project {
+    overflow-wrap: anywhere;
+  }
+  .ha-remove-project small {
+    color: var(--muted-foreground);
   }
   .ha-rename-form label {
     @apply grid gap-2 text-sm font-medium;
   }
-  .ha-rename-form > div {
+  .ha-rename-form > div,
+  .ha-remove-project > div {
     @apply flex justify-end gap-2;
   }
   @media (pointer: coarse) {

@@ -825,6 +825,7 @@ export async function createRuntime(config: RuntimeConfig) {
       defaultId: workspaces.defaultWorkspace.id,
       list: () => workspaces.list(),
       get: (id: string) => workspaces.get(id),
+      organize: workspaces.organize?.bind(workspaces),
       async add(path: string) {
         if (!isAbsolute(path)) throw new WorkspaceError({ code: 'WORKSPACE_ABSOLUTE_PATH_REQUIRED' })
         const root = await realpath(path).catch(() => undefined)
