@@ -38,6 +38,16 @@ npx @lohu/cli web
 2. 在输入框左下角选择本轮模型。菜单列出已配置服务商的预设，包括 OpenAI 的 GPT 系列和 Anthropic 的 Claude 系列。使用其他支持工具调用的模型时，在「其他模型 ID」中选择服务商并填写原始 ID。[OpenAI 模型目录](https://developers.openai.com/api/docs/models) · [Claude 模型目录](https://platform.claude.com/docs/en/models/overview)
 3. 在模型旁边选择推理强度。菜单显示该预设支持的档位，「默认」沿用服务商的设置。浏览器按服务商和模型记住选择。
 
+**新会话用哪个模型？** 在新建页选择模型，会更新当前浏览器中新 Chat 和新 Work 共用的默认值。在已有会话里换模型只影响当前会话。要让后续新会话也用它，再打开模型菜单，点「设为新会话默认模型」。
+
+**切回旧会话会用哪个模型？** 每轮开始时，Lohu 会记录实际使用的服务商和模型。重新打开会话会恢复最近一轮的选择，分叉和侧聊沿用分叉点的模型。只切换模型还没发送时，当前浏览器会按会话暂存选择。换一个浏览器打开同一会话，可以看到上次实际使用的模型。若旧版记录里找不到模型信息，会沿用新会话默认值。
+
+**调整显示顺序。** 打开「设置 → 模型接入」，点服务商旁的「管理 → 调整模型顺序」。拖动模型，或用上下箭头调序，然后点「保存连接」。收起连接会放弃未保存的修改。顺序按服务商保存在本机，远程目录新出现的模型排在已有模型后面。
+
+**移除连接。** 在「管理」中点击「移除连接」并确认，会清除本机保存的该连接设置和密钥。历史消息和草稿会保留，依赖这个连接的定时任务将无法调用模型。内置服务商可以重新配置，自定义服务商可以重新添加。
+
+如果已选连接被移除，或者刷新目录后确认已选模型下架，输入框会提示「选择模型」。重新选择前仍可编辑草稿，发送会暂时停用。目录读取失败时会保留原选择。通过「其他模型 ID」手动填写的模型可以在目录之外使用。
+
 打开模型菜单时，OpenRouter 会读取当前账号可见的模型，按工具调用和文本输出能力筛选。也可以在「其他模型 ID」中选 OpenRouter 并填写完整上游 ID，例如 `anthropic/claude-sonnet-5.5`。任务会保存完整引用 `openrouter/anthropic/claude-sonnet-5.5`。[OpenRouter 账号模型目录](https://openrouter.ai/docs/api/api-reference/models/list-models-filtered-by-user-provider-preferences-privacy-settings-and-guardrails)
 
 自定义服务商可选择 OpenAI Chat Completions、OpenAI Responses 或 Anthropic Messages。假设根地址是 `https://gateway.example/v1`，三种协议分别请求该地址下的 `/chat/completions`、`/responses` 和 `/messages`。界面会显示实际的生成请求地址。「高级设置」可覆盖请求路径，选择 Bearer Token、自定义密钥请求头（如 `x-api-key`）或无鉴权，也可以为只返回完整响应的网关关闭流式输出。
