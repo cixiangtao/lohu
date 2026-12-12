@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { basename } from 'node:path'
 import { journal } from './feed.ts'
-import { branchFrom, openChatBranches } from './chat-branches.ts'
+import { branchFrom, migrateChatBranches, openChatBranches } from './chat-branches.ts'
 import { openSessionAttention } from './session-attention.ts'
 import { openSessionOrganization } from './session-organization.ts'
 import { openWorkspaceOrganization, workspaceOrder } from './workspace-organization.ts'
@@ -182,6 +182,7 @@ export const sqliteSessions = {
         'CREATE INDEX IF NOT EXISTS superseded_runs ON runs(superseded_by) WHERE superseded_by IS NOT NULL',
       )
       db.exec('CREATE INDEX IF NOT EXISTS workspace_sessions ON sessions(workspace_id)')
+      migrateChatBranches(db)
       const existing =
         managedRoot && managedRoot !== directory
           ? db

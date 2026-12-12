@@ -1,9 +1,48 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, test } from 'vitest'
 import { createRuntime, type ModelService } from '@lohu/core'
 import { outputHint } from '../packages/core/src/plugins/context.ts'
+
+test('旧分支表升级后仍可列出历史会话，新分支保留创建时间', async ({ onTestFinished }) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-branch-migration-'))
+  const database = join(directory, 'history.db')
+  const open = () => createRuntime({ directory, database, profile: 'scripted' })
+  let runtime = await open()
+  onTestFinished(async () => {
+    await runtime.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const sessionId = runtime.createSession()
+  const runId = runtime.sessions.begin(sessionId, 'model', '原始会话')
+  runtime.sessions.append(runId, { kind: 'answer', text: '原始回复' })
+  const source = { sessionId, runId, kind: 'branch' } as const
+  const child = crypto.randomUUID()
+  runtime.sessions.forkChat!(source, child)
+  await runtime.close()
+
+  const legacy = new DatabaseSync(database)
+  try {
+    legacy.exec('ALTER TABLE chat_branches DROP COLUMN created_at; UPDATE runs SET started_at=123')
+  } finally {
+    legacy.close()
+  }
+
+  runtime = await open()
+  const items = runtime.sessions.list()
+  expect(items).toHaveLength(2)
+  expect(items.find((item) => item.id === child)).toMatchObject({ branch: source, updatedAt: 123 })
+  const next = crypto.randomUUID()
+  const before = Date.now()
+  runtime.sessions.forkChat!(source, next)
+  await runtime.close()
+
+  runtime = await open()
+  expect(runtime.sessions.list().find((item) => item.id === next)?.updatedAt).toBeGreaterThanOrEqual(before)
+  expect(runtime.sessions.get(child)?.runs[0].events[0].text).toBe('原始回复')
+})
 
 test('分叉只复制选中轮以前的记录，重试、再次分叉和原会话改写后仍能读原件', async ({ onTestFinished }) => {
   const directory = await mkdtemp(join(tmpdir(), 'lohu-branches-'))

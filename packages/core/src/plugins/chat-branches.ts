@@ -22,6 +22,18 @@ function completedSteps(events: AgentEvent[]): AgentEvent[] {
   return [...events, { kind: 'answer', text: messageText(notice), notice }]
 }
 
+/** Run inside the session schema transaction so concurrent hosts cannot add the column twice. */
+export function migrateChatBranches(db: DatabaseSync) {
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_branches (
+    session TEXT PRIMARY KEY REFERENCES sessions(id), origin_session TEXT NOT NULL REFERENCES sessions(id),
+    origin_run TEXT NOT NULL REFERENCES runs(id), kind TEXT NOT NULL, created_at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS branches_by_source ON chat_branches(origin_session,origin_run)`)
+  const columns = db.prepare('PRAGMA table_info(chat_branches)').all()
+  // Leave unknown creation times NULL so the session list falls back to the latest run.
+  if (!columns.some(({ name }) => name === 'created_at'))
+    db.exec('ALTER TABLE chat_branches ADD COLUMN created_at INTEGER')
+}
+
 /** Creates independent journal rows while sharing immutable tool payloads through local references. */
 export function openChatBranches(
   db: DatabaseSync,
@@ -29,10 +41,6 @@ export function openChatBranches(
   link: (id: string, run: string, source: ToolOutputReference) => void,
   inheritRead: (session: string) => void,
 ) {
-  db.exec(`CREATE TABLE IF NOT EXISTS chat_branches (
-    session TEXT PRIMARY KEY REFERENCES sessions(id), origin_session TEXT NOT NULL REFERENCES sessions(id),
-    origin_run TEXT NOT NULL REFERENCES runs(id), kind TEXT NOT NULL, created_at INTEGER NOT NULL);
-    CREATE INDEX IF NOT EXISTS branches_by_source ON chat_branches(origin_session,origin_run)`)
   const existing = db.prepare(
     'SELECT b.origin_session AS branch_session,b.origin_run AS branch_run,b.kind AS branch_kind FROM sessions s LEFT JOIN chat_branches b ON b.session=s.id WHERE s.id=?',
   )
@@ -59,13 +67,9 @@ export function openChatBranches(
         if (!cut || (source.kind === 'side' ? cut.branch_kind === 'side' : cut.status === 'running'))
           throw new SessionBusy({ code: 'CHAT_BRANCH_INVALID' })
         db.prepare('INSERT INTO sessions(id,workspace_id) VALUES(?,?)').run(destination, cut.workspace_id)
-        db.prepare('INSERT INTO chat_branches VALUES(?,?,?,?,?)').run(
-          destination,
-          source.sessionId,
-          source.runId,
-          source.kind,
-          Date.now(),
-        )
+        db.prepare(
+          'INSERT INTO chat_branches(session,origin_session,origin_run,kind,created_at) VALUES(?,?,?,?,?)',
+        ).run(destination, source.sessionId, source.runId, source.kind, Date.now())
         const rows = prefix.all(source.sessionId, cut.position)
         const ids = new Map(rows.map((row) => [String(row.id), crypto.randomUUID()]))
         for (const row of rows) {
