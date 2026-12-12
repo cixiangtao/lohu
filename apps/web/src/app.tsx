@@ -56,8 +56,10 @@ import {
   SessionList,
   SplitLayout,
   Composer,
+  ChatBranchActions,
   ContextPreview,
   MessageList,
+  Markdown,
   MessageQueue,
   ConversationPane,
   ConversationStart,
@@ -173,6 +175,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const [info, setInfo] = useState<RuntimeInfo>()
   const [extensionsRevision, refreshExtensions] = useState(0)
   const [settings, setSettings] = useState<'general' | 'models' | null>(null)
+  const embeddedSide = window.parent !== window && new URLSearchParams(location.search).get('view') === 'side'
+  const [sideId, setSideId] = useState<string>()
+  const branchAttempt = useRef<{ key: string; id: string }>(null)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const composerInput = useRef<HTMLTextAreaElement>(null)
   const lastCaret = useRef<{ key: string; text: string; position: number }>(null)
@@ -307,6 +312,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     if (!to.id) recent.current[to.mode] = null
     setRoute(to)
     setSession(undefined)
+    setSideId(undefined)
     setCompactNotice(undefined)
     setEdit(undefined)
     editAttempt.current = undefined
@@ -340,7 +346,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     let disposed = false
     let stream: EventSource | undefined
     async function open() {
-      const shot = await api<Session>('sessions/' + id)
+      const shot = await api<Session>(
+        'sessions/' + id + (route.initialRun ? '?atRun=' + route.initialRun : ''),
+      )
       if (disposed) return
       recent.current[sessionMode(shot)] = id
       setSession(shot)
@@ -509,6 +517,43 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setEdit({ runId: run.id, text: run.prompt })
     composerInput.current?.focus()
   }
+  function openSide(target: string) {
+    setSideId(target)
+    setDetail(true)
+  }
+  async function forkChat(run: Run | undefined, kind: 'branch' | 'side', command = false) {
+    if (inFlight.current) return
+    if (
+      !id ||
+      !run ||
+      mode !== 'chat' ||
+      (kind === 'side' && session?.branch?.kind === 'side') ||
+      !info?.chatBranching
+    ) {
+      setError(new LocalizedError({ code: 'CHAT_BRANCH_INVALID' }))
+      return
+    }
+    const origin = active.current
+    const key = [id, run.id, kind].join('/')
+    const target = branchAttempt.current?.key === key ? branchAttempt.current.id : crypto.randomUUID()
+    branchAttempt.current = { key, id: target }
+    inFlight.current = true
+    setError(undefined)
+    try {
+      await api('sessions/' + id + '/runs/' + run.id + '/branch', { kind, id: target })
+      branchAttempt.current = null
+      if (active.current === origin) {
+        if (command) clearSentDraft('/side')
+        if (kind === 'side') openSide(target)
+        else navigate({ mode: 'chat', id: target })
+      }
+      await refreshList()
+    } catch (reason) {
+      if (active.current === origin) setError(reason)
+    } finally {
+      inFlight.current = false
+    }
+  }
   function quoteAnswer(text: string, target?: SessionSummary) {
     const insert = (current: string) => {
       const input = lastCaret.current
@@ -575,6 +620,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const canQueue = !edit && !!session?.queue && !!last && (!!running || !!paused || session.queue.length > 0)
   async function enqueue(text: string) {
     if (inFlight.current || !session || !last) return
+    if (text === '/side' && mode === 'chat') return forkChat(last, 'side', true)
     if (text === '/compact') return compact(true)
     const inherited = inWorkTask ? last.events.find((e) => e.kind === 'work-start') : undefined
     const selected = inWorkTask ? (model ?? inherited?.model) : model
@@ -597,6 +643,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     }
   }
   async function sendFollowUp(text: string) {
+    if (text === '/side' && mode === 'chat') return forkChat(last, 'side', true)
     if (text === '/compact') return compact(true)
     if (!running || inFlight.current) return
     const origin = active.current
@@ -620,6 +667,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     }
   }
   async function send(text: string) {
+    if (!edit && text === '/side' && mode === 'chat') return forkChat(last, 'side', true)
     if (inFlight.current || running || paused || (mode === 'work' && !readyForWork())) return
     inFlight.current = true
     setSending(mode)
@@ -731,7 +779,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     }
   }
   function inspect(run: string) {
-    setDetail(!detailOpen || current?.id !== run || detailView !== 'trace')
+    setDetail(!!sideId || !detailOpen || current?.id !== run || detailView !== 'trace')
+    setSideId(undefined)
     select(run)
     setDetailView('trace')
   }
@@ -763,6 +812,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     [id],
   )
   function openPreview(path: string) {
+    setSideId(undefined)
     setPreviewPath(path)
     setDetailView('files')
     setDetail(true)
@@ -830,6 +880,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   return (
     <ThemeScope theme={theme} accent={themeAccent === 'custom' ? customAccent : themeAccent}>
       <SplitLayout
+        embedded={embeddedSide}
         navigation={nav}
         home={home}
         onHome={newSession}
@@ -838,37 +889,59 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           <ModeSwitch mode={mode} workEnabled={!info || Boolean(info.workTools)} onChange={switchMode} />
         }
         detail={
-          <Inspector
-            run={current}
-            tools={scopedTools?.tools ?? []}
-            toolsStatus={
-              scopedTools
-                ? scopedTools.error === undefined
-                  ? undefined
-                  : errorText(scopedTools.error)
-                : t('loadingTools')
-            }
-            files={
-              session && (
-                <WorkspaceFiles
-                  key={session.id}
-                  list={listFiles}
-                  href={fileHref}
-                  selected={previewPath}
-                  onPreview={openPreview}
-                  onBack={() => setPreviewPath(undefined)}
-                  readPreview={readPreview}
-                  previewKey={session.runs.findLast((r) => r.status !== 'running')?.id}
-                />
-              )
-            }
-            history={
-              session &&
-              info?.projectHistory && <ProjectHistoryPanel key={session.id} sessionId={session.id} />
-            }
-            view={detailView}
-            onViewChange={setDetailView}
-          />
+          sideId ? (
+            <section className="ha-side-panel" aria-label={t('sideChat')}>
+              <div className="ha-message-actions">
+                <strong>{t('sideChat')}</strong>
+                <Button size="sm" variant="ghost" onClick={() => navigate({ mode: 'chat', id: sideId })}>
+                  {t('openInMain')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setSideId(undefined)
+                    setDetail(false)
+                  }}
+                >
+                  {t('close')}
+                </Button>
+              </div>
+              <iframe title={t('sideChat')} src={'?view=side&session=' + sideId} />
+            </section>
+          ) : (
+            <Inspector
+              run={current}
+              tools={scopedTools?.tools ?? []}
+              toolsStatus={
+                scopedTools
+                  ? scopedTools.error === undefined
+                    ? undefined
+                    : errorText(scopedTools.error)
+                  : t('loadingTools')
+              }
+              files={
+                session && (
+                  <WorkspaceFiles
+                    key={session.id}
+                    list={listFiles}
+                    href={fileHref}
+                    selected={previewPath}
+                    onPreview={openPreview}
+                    onBack={() => setPreviewPath(undefined)}
+                    readPreview={readPreview}
+                    previewKey={session.runs.findLast((r) => r.status !== 'running')?.id}
+                  />
+                )
+              }
+              history={
+                session &&
+                info?.projectHistory && <ProjectHistoryPanel key={session.id} sessionId={session.id} />
+              }
+              view={detailView}
+              onViewChange={setDetailView}
+            />
+          )
         }
         workspace={workspaceName}
         workspacePath={boundWorkspace?.directory}
@@ -1106,6 +1179,20 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               sourceHref={work ? '?session=' + work.sessionId : undefined}
             />
           ) : null}
+          {session?.linkedRun && (
+            <details className="ha-branch-origin" open id={'run-' + session.linkedRun.id}>
+              <summary>{t('branchOriginalVersion')}</summary>
+              <p>{attachmentPromptTitle(session.linkedRun.prompt)}</p>
+              <Markdown>{session.linkedRun.events.findLast((e) => e.kind === 'answer')?.text ?? ''}</Markdown>
+            </details>
+          )}
+          {session?.branch && !embeddedSide && (
+            <div className="ha-branch-origin">
+              <a href={'?session=' + session.branch.sessionId + '#run-' + session.branch.runId}>
+                {t('branchOrigin')}
+              </a>
+            </div>
+          )}
           {session?.runs.length ? (
             <MessageList
               initialRun={route.initialRun}
@@ -1115,8 +1202,30 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               selected={detailOpen && detailView === 'trace' ? current?.id : undefined}
               onInspect={inspect}
               work={inWorkTask}
+              turnActions={
+                info?.chatBranching && !inWorkTask && !embeddedSide
+                  ? (run) => (
+                      <ChatBranchActions
+                        run={run}
+                        side={session.branch?.kind !== 'side'}
+                        create={(kind) => void forkChat(run, kind)}
+                        open={(item) =>
+                          item.branch?.kind === 'side'
+                            ? openSide(item.id)
+                            : navigate({ mode: 'chat', id: item.id })
+                        }
+                        items={items.filter(
+                          (item) => item.branch?.sessionId === id && item.branch?.runId === run.id,
+                        )}
+                      />
+                    )
+                  : undefined
+              }
               onEditPrompt={info?.chatEditing && mode === 'chat' ? editPrompt : undefined}
-              quotes={{ targets: edit ? [] : items.filter((item) => item.id !== id), insert: quoteAnswer }}
+              quotes={{
+                targets: edit || embeddedSide ? [] : items.filter((item) => item.id !== id),
+                insert: quoteAnswer,
+              }}
               editDisabled={blocked || !!running || !!session?.queue?.length}
               onApproval={async (approval, allow, always) => {
                 await api('sessions/' + session.id + '/approvals/' + approval, { allow, always })
@@ -1138,6 +1247,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   </div>
                 ) : (
                   mode === 'chat' &&
+                  !embeddedSide &&
                   id &&
                   last?.status === 'answer' &&
                   info?.workTools && (

@@ -11,6 +11,8 @@ import {
   ChevronRight,
   Copy,
   FileText,
+  GitFork,
+  PanelRightOpen,
   FolderOpen,
   Pencil,
   Paperclip,
@@ -30,6 +32,7 @@ import {
   type Mode,
   type Profile,
   type Run,
+  type SessionSummary,
 } from '@lohu/protocol'
 import { AttachmentList } from './attachment-preview.js'
 import { WorkspaceFileLink } from './workspace-files.js'
@@ -455,6 +458,54 @@ function RunProgress({ run }: { run: Run }) {
   )
 }
 
+/** Branch controls stay with the answer that supplied the context. */
+export function ChatBranchActions({
+  run,
+  side,
+  items,
+  create,
+  open,
+}: {
+  run: Run
+  side: boolean
+  items: SessionSummary[]
+  create: (kind: 'branch' | 'side') => void
+  open: (item: SessionSummary) => void
+}) {
+  const { t } = useLocale()
+  return (
+    <>
+      {run.status !== 'running' && (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={t('forkChat')}
+          title={t('forkChat')}
+          onClick={() => create('branch')}
+        >
+          <GitFork />
+        </Button>
+      )}
+      {side && (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label={t('startSideChat')}
+          title={t('startSideChat')}
+          onClick={() => create('side')}
+        >
+          <PanelRightOpen />
+        </Button>
+      )}
+      {items.map((item) => (
+        <Button key={item.id} size="sm" variant="ghost" onClick={() => open(item)}>
+          {t(item.branch?.kind === 'side' ? 'sideChat' : 'branchChat')} · {item.title}
+        </Button>
+      ))}
+    </>
+  )
+}
+
 export function MessageList({
   initialRun,
   fileHref,
@@ -466,6 +517,7 @@ export function MessageList({
   work = false,
   onApproval,
   onEditPrompt,
+  turnActions,
   quotes,
   editDisabled,
 }: {
@@ -479,6 +531,7 @@ export function MessageList({
   work?: boolean
   onApproval?: (id: string, allow: boolean, always?: boolean) => Promise<void>
   onEditPrompt?: (run: Run) => void
+  turnActions?: (run: Run) => ReactNode
   quotes?: MessageQuoteActions
   editDisabled?: boolean
 }) {
@@ -644,9 +697,10 @@ export function MessageList({
                     </WorkspaceFileLink>
                   </div>
                 ))}
-              {copyableAnswer.trim() && (
+              {(copyableAnswer.trim() || turnActions) && (
                 <div className="ha-message-actions">
-                  <CopyMessage text={copyableAnswer} label={t('copyReply')} />
+                  {copyableAnswer.trim() && <CopyMessage text={copyableAnswer} label={t('copyReply')} />}
+                  {turnActions?.(run)}
                 </div>
               )}
               {compact && <CompactSummary record={compact.record} />}

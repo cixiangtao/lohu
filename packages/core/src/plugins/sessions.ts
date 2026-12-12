@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { basename } from 'node:path'
 import { journal } from './feed.ts'
+import { branchFrom, openChatBranches } from './chat-branches.ts'
 import { openTurnQueue } from './turn-queue.ts'
 import { openProjectHistory } from './project-history.ts'
 import { openToolOutputs } from './tool-outputs.ts'
@@ -282,6 +283,7 @@ export const sqliteSessions = {
     const queue = openTurnQueue(db, (id) => updates.emit(id))
     const store: SessionStore = {
       queue,
+      forkChat: openChatBranches(db, readEvents, outputs.link),
       projectHistory: openProjectHistory(db, getWorkspace, readRun),
       outputs,
       reviewBaselines: {
@@ -358,15 +360,17 @@ export const sqliteSessions = {
         return db
           .prepare(`
           SELECT s.id, s.mode, s.workspace_id, w.origin_session, w.origin_run,
-            coalesce(edited.prompt,
+            b.kind AS branch_kind, b.origin_session AS branch_session, b.origin_run AS branch_run,
+            coalesce(edited.prompt, point.prompt,
               (SELECT prompt FROM runs WHERE session=s.id AND superseded_by IS NULL
                 ORDER BY rowid LIMIT 1)) AS title,
             (SELECT count(*) FROM runs WHERE session=s.id AND superseded_by IS NULL) AS count,
             (SELECT status FROM runs WHERE session=s.id AND superseded_by IS NULL
               ORDER BY rowid DESC LIMIT 1) AS status,
-            (SELECT started_at FROM runs WHERE session=s.id AND superseded_by IS NULL
+            (SELECT CASE WHEN b.created_at IS NULL THEN started_at ELSE max(b.created_at,coalesce(started_at,0)) END FROM runs WHERE session=s.id AND superseded_by IS NULL
               ORDER BY rowid DESC LIMIT 1) AS updated_at
           FROM sessions s LEFT JOIN work_tasks w ON w.session=s.id
+          LEFT JOIN chat_branches b ON b.session=s.id LEFT JOIN runs point ON point.id=b.origin_run
           LEFT JOIN chat_edits e ON e.session=s.id LEFT JOIN runs edited ON edited.id=e.edited_run
           WHERE EXISTS (SELECT 1 FROM runs WHERE session=s.id)
           ORDER BY (SELECT max(seq) FROM change_log WHERE session=s.id) DESC
@@ -375,6 +379,7 @@ export const sqliteSessions = {
           .map((row) => ({
             id: String(row.id),
             mode: row.mode === 'work' ? 'work' : 'chat',
+            branch: branchFrom(row),
             work: workSource(row),
             workspaceId: String(row.workspace_id ?? defaultWorkspace.id),
             updatedAt: typeof row.updated_at === 'number' ? row.updated_at : undefined,
@@ -408,8 +413,10 @@ export const sqliteSessions = {
         try {
           const session = db
             .prepare(`
-            SELECT s.mode, s.workspace_id, s.work_permissions, w.origin_session, w.origin_run, edited.prompt AS title
+            SELECT s.mode, s.workspace_id, s.work_permissions, w.origin_session, w.origin_run, coalesce(edited.prompt,point.prompt) AS title,
+              b.kind AS branch_kind, b.origin_session AS branch_session, b.origin_run AS branch_run
             FROM sessions s LEFT JOIN work_tasks w ON w.session=s.id
+            LEFT JOIN chat_branches b ON b.session=s.id LEFT JOIN runs point ON point.id=b.origin_run
             LEFT JOIN chat_edits e ON e.session=s.id LEFT JOIN runs edited ON edited.id=e.edited_run
             WHERE s.id=?
           `)
@@ -425,6 +432,7 @@ export const sqliteSessions = {
             id,
             title: typeof session.title === 'string' ? session.title : undefined,
             mode: session.mode === 'work' ? 'work' : 'chat',
+            branch: branchFrom(session),
             work: workSource(session),
             ...(typeof session.work_permissions === 'string' && {
               workPermissions: JSON.parse(session.work_permissions) as WorkPermissions,

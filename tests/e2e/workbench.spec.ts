@@ -3226,3 +3226,59 @@ test('手机选择回答的一段原文，分别加入当前草稿和另一个 W
     await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]),
   ).toEqual([390, 844])
 })
+
+test('从历史轮次新开分支、返回起点并在侧聊中独立继续', async ({ page }) => {
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  await input.fill('分叉原始议题')
+  await input.press('Enter')
+  await expect(page.locator('.ha-message-actions').getByRole('button', { name: '从此轮分叉' })).toBeVisible()
+  const parent = page.url()
+  await input.fill('原会话后续')
+  await input.press('Enter')
+  await expect(page.getByRole('button', { name: '从此轮分叉' })).toHaveCount(2)
+  await page.getByRole('button', { name: '从此轮分叉' }).first().click()
+  const back = page.getByRole('link', { name: '返回分叉起点' })
+  await expect(back).toBeVisible()
+  await expect(page.locator('.ha-question')).toHaveCount(1)
+  await input.fill('分支独有结论')
+  await input.press('Enter')
+  await expect(page.locator('.ha-question').last()).toHaveText('分支独有结论')
+  const child = page.url()
+  await back.click()
+  await expect(page).toHaveURL(new RegExp('#run-'))
+  await expect(page.locator('.ha-question').last()).toHaveText('原会话后续')
+  await input.fill('/side')
+  await input.press('Enter')
+  const panel = page.frameLocator('iframe[title="侧聊"]')
+  const sideInput = panel.getByRole('textbox', { name: '任务内容' })
+  await expect(sideInput).toBeVisible()
+  await sideInput.fill('侧聊独有结论')
+  await sideInput.press('Enter')
+  await expect(panel.locator('.ha-question').last()).toHaveText('侧聊独有结论')
+  await expect(page.locator('.ha-question')).toHaveCount(2)
+  await page.goto(child)
+  await expect(page.locator('.ha-question').last()).toHaveText('分支独有结论')
+  await page.goto(parent)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: '打开会话导航' }).click()
+  await page
+    .getByRole('dialog', { name: '会话导航' })
+    .getByRole('button', { name: '分支 · 分叉原始议题' })
+    .click()
+  await expect(page).toHaveURL(child)
+  const parentId = new URL(parent).searchParams.get('session')!
+  const source = await (await page.request.get('/api/sessions/' + parentId)).json()
+  const revised = await page.request.post(
+    '/api/sessions/' + parentId + '/runs/' + source.runs[0].id + '/edit',
+    { data: { editId: crypto.randomUUID(), cursor: source.cursor, prompt: '已改写的新议题', model: null } },
+  )
+  expect(revised.ok()).toBe(true)
+  await back.click()
+  await expect(page.locator('details[open]').filter({ hasText: '分叉时的原始轮次' })).toContainText(
+    '分叉原始议题',
+  )
+  expect(
+    await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]),
+  ).toEqual([390, 844])
+})

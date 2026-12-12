@@ -188,6 +188,9 @@ export interface Session {
   /** For an edited Chat, use the revised prompt to distinguish it from its source conversation. */
   title?: string
   mode?: Mode
+  branch?: ChatBranch
+  /** Read-only version requested by a link to a turn subsequently edited in this Chat. */
+  linkedRun?: Run
   work?: WorkSource
   workPermissions?: WorkPermissions
   workspaceId?: string
@@ -226,6 +229,7 @@ export function workArtifacts(runs: readonly Run[]): string[] {
 export interface SessionSummary {
   id: string
   mode?: Mode
+  branch?: ChatBranch
   work?: WorkSource
   workspaceId?: string
   /** Start time of the latest run in Unix milliseconds. Legacy runs can lack a timestamp. */
@@ -260,6 +264,7 @@ export interface RuntimeInfo {
   managedWorkspaces?: boolean
   projectHistory?: boolean
   chatEditing?: boolean
+  chatBranching?: boolean
   workspaces?: Workspace[]
   tools: ToolSummary[]
   workTools?: RuntimeInfo['tools']
@@ -302,6 +307,11 @@ export interface HistoryTextPage {
 export interface WorkSource {
   sessionId: string
   runId: string
+}
+
+/** The source turn and presentation chosen when a Chat was forked. */
+export interface ChatBranch extends WorkSource {
+  kind: 'branch' | 'side'
 }
 
 /** The task ID doubles as an idempotency key for retries of the handoff request. */

@@ -16,6 +16,7 @@ import type {
   ModelOutputDelta,
   Mode,
   WorkSource,
+  ChatBranch,
   WorkPermissions,
   Workspace,
   WorkGoal,
@@ -268,6 +269,8 @@ export interface SessionStore {
   changes(session: string, after: number): Change[]
   subscribe(session: string, callback: () => void): () => void
   create(workspaceId?: string): string
+  /** Forks the visible prefix in one transaction. The destination ID also deduplicates retries. */
+  forkChat?(source: ChatBranch, destination: string): void
   get(id: string): Session | undefined
   /** Reads one run without loading the rest of its session when a tool needs new journal entries. */
   getRun?(session: string, run: string): Run | undefined

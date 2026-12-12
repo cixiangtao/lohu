@@ -171,7 +171,10 @@ export function SessionList({
                 ) : (
                   <MessageSquare data-icon="inline-start" aria-hidden="true" />
                 )}
-                <span>{item.title}</span>
+                <span>
+                  {item.branch && t(item.branch.kind === 'side' ? 'sideChat' : 'branchChat') + ' · '}
+                  {item.title}
+                </span>
                 {item.status === 'running' && (
                   <>
                     <i className="ha-dot" aria-hidden="true" />
@@ -220,6 +223,7 @@ export function ModeSwitch({
 }
 
 export function SplitLayout({
+  embedded,
   navigation,
   modeSwitch,
   actions,
@@ -237,6 +241,7 @@ export function SplitLayout({
   navigationToggleRef,
   restoreNavigationFocus = true,
 }: {
+  embedded?: boolean
   navigation: ReactNode
   modeSwitch?: ReactNode
   actions?: ReactNode
@@ -263,6 +268,15 @@ export function SplitLayout({
   const detailLabel = detailOpen ? t('closeRunDetails') : t('openRunDetails')
   const detailId = useId()
   const navId = useId()
+  if (embedded)
+    return (
+      <main className="ha-side-main">
+        {children}
+        <Dialog title={t('runDetails')} open={detailOpen} onOpenChange={onDetailChange}>
+          {detail}
+        </Dialog>
+      </main>
+    )
 
   return (
     <div

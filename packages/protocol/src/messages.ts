@@ -290,6 +290,18 @@ const messages = {
   SESSION_MODE_MISMATCH: ['请为当前模式选择有效的会话。', 'Select a conversation for the current mode.'],
   SESSION_BUSY: ['该会话已有运行中的任务', 'This conversation already has a task running.'],
   CHAT_EDIT_SOURCE_INVALID: ['请选择一条已结束的对话消息重新编辑。', 'Select a finished Chat turn to edit.'],
+  CHAT_BRANCH_INVALID: [
+    '该轮不能创建分支，请重新选择 Chat 中的轮次。',
+    'Choose an available Chat turn to branch from.',
+  ],
+  CHAT_BRANCH_CONFLICT: [
+    '分支请求与已有会话冲突。',
+    'This branch request conflicts with an existing conversation.',
+  ],
+  CHAT_BRANCH_CHECKPOINT: [
+    '侧聊从进行中的轮次开始，已保留完成的步骤。',
+    'Side chat started with the completed steps of an active turn.',
+  ],
   CHAT_EDIT_UNSUPPORTED: [
     '当前会话存储不支持重新编辑。',
     'The current session store does not support editing.',

@@ -39,18 +39,28 @@ export function prepareToolOutput(
 }
 
 /** The journal and payload are committed together. BLOB slicing matches JavaScript string offsets. */
-export function openToolOutputs(db: DatabaseSync): StoredOutputs & { save(payload: OutputPayload): void } {
+export function openToolOutputs(db: DatabaseSync) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tool_outputs(id TEXT PRIMARY KEY,run TEXT NOT NULL REFERENCES runs(id),content BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS tool_images(output TEXT NOT NULL REFERENCES tool_outputs(id),position INTEGER NOT NULL,mime TEXT NOT NULL,bytes BLOB NOT NULL,PRIMARY KEY(output,position));
+    CREATE TABLE IF NOT EXISTS branch_outputs(id TEXT PRIMARY KEY,run TEXT NOT NULL REFERENCES runs(id),original TEXT NOT NULL REFERENCES tool_outputs(id));
+    CREATE TEMP VIEW readable_outputs AS SELECT id,run,id AS original FROM tool_outputs UNION ALL SELECT id,run,original FROM branch_outputs;
   `)
   const insert = db.prepare('INSERT INTO tool_outputs(id,run,content) VALUES(?,?,?)')
   const addImage = db.prepare('INSERT INTO tool_images(output,position,mime,bytes) VALUES(?,?,?,?)')
-  const page = db.prepare('SELECT substr(content,?,?) AS data FROM tool_outputs WHERE id=? AND run=?')
+  const link = db.prepare(
+    'INSERT INTO branch_outputs SELECT ?,?,original FROM readable_outputs WHERE id=? AND run=?',
+  )
+  const page = db.prepare(
+    'SELECT substr(content,?,?) AS data FROM readable_outputs r JOIN tool_outputs o ON o.id=r.original WHERE r.id=? AND r.run=?',
+  )
   const picture = db.prepare(
-    'SELECT i.mime,i.bytes FROM tool_images i JOIN tool_outputs o ON o.id=i.output WHERE o.run=? AND i.output=? AND i.position=?',
+    'SELECT i.mime,i.bytes FROM readable_outputs r JOIN tool_images i ON i.output=r.original WHERE r.run=? AND r.id=? AND i.position=?',
   )
   return {
+    link(this: void, id: string, run: string, source: OutputPayload['reference']) {
+      link.run(id, run, source.id, source.runId)
+    },
     save({ reference, text, images }) {
       insert.run(reference.id, reference.runId, Buffer.from(text, 'utf16le'))
       images.forEach((image, index) =>
@@ -67,5 +77,8 @@ export function openToolOutputs(db: DatabaseSync): StoredOutputs & { save(payloa
       if (!(row?.bytes instanceof Uint8Array)) throw new LocalizedError({ code: 'TOOL_HISTORY_NOT_FOUND' })
       return { mimeType: String(row.mime), data: Buffer.from(row.bytes).toString('base64') }
     },
+  } satisfies StoredOutputs & {
+    save(payload: OutputPayload): void
+    link(id: string, run: string, source: OutputPayload['reference']): void
   }
 }

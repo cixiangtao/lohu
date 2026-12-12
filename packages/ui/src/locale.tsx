@@ -270,6 +270,13 @@ const copy = {
     'Could not copy. Select the text to copy it manually.',
   ],
   editPrompt: ['重新编辑提问', 'Edit prompt'],
+  forkChat: ['从此轮分叉', 'Branch from this turn'],
+  sideChat: ['侧聊', 'Side chat'],
+  branchChat: ['分支', 'Branch'],
+  startSideChat: ['从此轮开侧聊', 'Start side chat from this turn'],
+  branchOrigin: ['返回分叉起点', 'Return to source turn'],
+  branchOriginalVersion: ['分叉时的原始轮次', 'Original turn at the branch point'],
+  openInMain: ['在主区打开', 'Open in main view'],
   editingPrompt: ['重新发送后将生成新的回答。', 'Resending generates a new answer.'],
   editingEarlierPrompt: [
     '重新发送后将生成新的回答，并移除此轮之后的消息。',

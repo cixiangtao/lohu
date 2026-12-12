@@ -246,6 +246,7 @@ export function webServer(
     defaultWorkspaceId: runtime.workspaces?.defaultId,
     managedWorkspaces: runtime.managedWorkspaces,
     chatEditing: typeof runtime.sessions.beginChatEdit === 'function',
+    chatBranching: !!runtime.sessions.forkChat,
     projectHistory: Boolean(runtime.projectHistory) || undefined,
     workspaces: runtime.workspaces?.list().filter(({ parentId }) => !parentId),
   })
@@ -695,6 +696,21 @@ export function webServer(
         job.done.catch((error) => console.error('Work 记录写入失败', error))
         return send(res, 202, { sessionId: request.taskId, id: job.id })
       }
+      const branch = /^\/api\/sessions\/([a-f0-9-]{36})\/runs\/([a-f0-9-]{36})\/branch$/.exec(path)
+      if (method === 'POST' && branch && runtime.sessions.forkChat) {
+        const body = await readJson(req)
+        if (
+          !body ||
+          typeof body !== 'object' ||
+          !('id' in body) ||
+          !isId(body.id) ||
+          !('kind' in body) ||
+          (body.kind !== 'branch' && body.kind !== 'side')
+        )
+          return fail(400, 'CHAT_BRANCH_INVALID')
+        runtime.sessions.forkChat({ sessionId: branch[1], runId: branch[2], kind: body.kind }, body.id)
+        return send(res, 201, { id: body.id })
+      }
       const handoff = /^\/api\/sessions\/([a-f0-9-]{36})\/work$/.exec(path)
       if (method === 'POST' && handoff) {
         const request = await workFrom(req)
@@ -790,8 +806,17 @@ export function webServer(
         const session = runtime.sessions.get(id)
         if (!session) return fail(404, 'SESSION_NOT_FOUND')
         if (method === 'GET' && !action) {
+          const at = new URL(req.url!, 'http://localhost').searchParams.get('atRun')
+          const linked =
+            at && isId(at) && !session.runs.some((r) => r.id === at) && runtime.sessions.getRun?.(id, at)
           return send(res, 200, {
             ...session,
+            ...(linked && {
+              linkedRun: {
+                ...linked,
+                events: linked.events.map((event) => ({ ...event, text: eventText(event, locale) })),
+              },
+            }),
             runs: session.runs.map((run) => ({
               ...run,
               events: run.events.map((event) => ({ ...event, text: eventText(event, locale) })),
