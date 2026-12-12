@@ -269,6 +269,7 @@ export interface SessionAttention {
 export type ReadAction = 'read' | 'unread' | 'seen'
 export interface SessionListPage {
   revision: number | null
+  modelSettingsRevision?: string
   items?: SessionSummary[]
   workspaces?: Workspace[]
 }
@@ -289,6 +290,7 @@ export interface RuntimeInfo {
   model?: string
   /** OpenAI connection status for clients predating provider selection. */
   modelSettings?: ModelSettings
+  modelSettingsRevision?: string
   modelProviders?: ModelProviderInfo[]
   computerAccess?: ComputerAccess
   workAccess?: WorkAccess

@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createRuntime, type LoopService, type ModelProvider, type ToolProvider } from '@lohu/core'
 import { webServer } from '@lohu/server'
-import { anthropicProvider, openAIProvider, openRouterProvider } from '@lohu/providers'
+import { anthropicProvider, openAIProvider, openRouterProvider, type ModelAdapter } from '@lohu/providers'
 import type {
   ChatEditRequest,
   ContextPreviewRequest,
@@ -1709,7 +1709,7 @@ test.concurrent('从插件设置导入并启用标准包，组件随启停生效
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
-async function openModelFixture() {
+async function openModelFixture(...extra: ModelAdapter[]) {
   const directory = await mkdtemp(join(tmpdir(), 'lohu-model-choice-'))
   const requests: string[] = []
   const adapter = openAIProvider({
@@ -1730,8 +1730,9 @@ async function openModelFixture() {
       })
     },
   })
-  const settings = await openModelSettings(join(directory, 'settings.json'), [adapter])
+  const settings = await openModelSettings(join(directory, 'settings.json'), [adapter, ...extra])
   await settings.save({ apiKey: 'fixture' })
+  for (const { id } of extra) await settings.save({ provider: id, apiKey: 'fixture' })
   const runtime = await createRuntime({
     directory,
     database: ':memory:',
@@ -1754,6 +1755,103 @@ async function openModelFixture() {
     },
   }
 }
+
+test('移除模型连接后跨页阻止误发，历史记录和草稿保留到重新选择', async ({ page, onTestFinished }) => {
+  const fixture = await openModelFixture()
+  onTestFinished(() => fixture.close())
+  const { origin, settings, requests, runtime } = fixture
+  await page.goto(origin)
+  const picker = page.getByRole('button', { name: /选择模型，当前/ })
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  const send = page.getByRole('button', { name: '发送任务' })
+  await picker.click()
+  await page.getByRole('button', { name: 'GPT-6.2 Sol', exact: true }).click()
+  await input.fill('保留原对话')
+  await send.click()
+  await expect(page.locator('.ha-answer')).toHaveText('来自 gpt-6.2-sol')
+  await input.fill('先不要发送')
+  const previous = new URL(page.url()).searchParams.get('session')!
+  const admin = await page.context().newPage()
+  await admin.goto(origin)
+  await admin.getByRole('button', { name: '设置', exact: true }).click()
+  const dialog = admin.getByRole('dialog', { name: '设置', exact: true })
+  await dialog.getByRole('tab', { name: '模型接入' }).click()
+  await dialog.getByRole('button', { name: '管理 OpenAI' }).click()
+  const remove = dialog.getByRole('button', { name: '移除连接' })
+  await remove.click()
+  const confirm = dialog.getByRole('group', { name: '移除连接' })
+  await expect(confirm).toContainText('定时任务')
+  await confirm.getByRole('button', { name: '取消' }).click()
+  expect(settings.public().hasApiKey).toBe(true)
+  await remove.click()
+  await confirm.getByRole('button', { name: '移除连接' }).click()
+  await expect(dialog.getByRole('button', { name: '配置 OpenAI' })).toBeVisible()
+  await admin.keyboard.press('Escape')
+  await expect(admin.getByRole('button', { name: '选择模型', exact: true })).toBeVisible()
+  await page.bringToFront()
+  await expect(page.getByRole('alert')).toContainText('gpt-6.2-sol')
+  await expect(send).toBeDisabled()
+  await input.press('Enter')
+  await expect(input).toHaveValue('先不要发送')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('重新选择模型')
+  await expect(page.locator('.ha-answer')).toHaveText('来自 gpt-6.2-sol')
+  await expect(input).toHaveValue('先不要发送')
+  await expect(send).toBeDisabled()
+  expect(runtime.sessions.get(previous)!.runs).toHaveLength(1)
+  await page.getByRole('button', { name: '选择模型', exact: true }).click()
+  const local = page.getByRole('button', { name: '本地测试模式', exact: true })
+  await expect(local).toHaveAttribute('aria-pressed', 'false')
+  await local.click()
+  await expect(send).toBeEnabled()
+  await expect(input).toHaveValue('先不要发送')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(admin.getByRole('button', { name: '选择模型', exact: true })).toBeVisible()
+  await send.click()
+  await expect.poll(() => runtime.sessions.get(previous)!.runs.at(-1)?.profile).toBe('scripted')
+  expect(requests).toEqual(['gpt-6.2-sol'])
+})
+
+test('手填列表改动后提示重选，保留自定义 ID 和其他服务商的同名模型', async ({ page, onTestFinished }) => {
+  const fixture = await openModelFixture()
+  onTestFinished(() => fixture.close())
+  const { settings, origin } = fixture
+  await settings.save({
+    provider: 'custom',
+    name: '项目网关',
+    auth: 'none',
+    baseURL: 'https://example.test/v1',
+    modelIds: ['gpt-6.2-sol', 'team/second'],
+  })
+  await page.goto(origin)
+  const picker = page.getByRole('button', { name: /选择模型，当前/ })
+  await picker.click()
+  await page.getByRole('button', { name: 'gpt-6.2-sol · 项目网关', exact: true }).click()
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  await dialog.getByRole('tab', { name: '模型接入' }).click()
+  await dialog.getByRole('button', { name: '管理 项目网关' }).click()
+  await dialog.getByRole('button', { name: '调整模型顺序' }).click()
+  await dialog.getByRole('button', { name: '上移 team/second' }).click()
+  const field = dialog.getByLabel('模型 ID（可选）')
+  await expect(field).toHaveValue('team/second\ngpt-6.2-sol')
+  await field.fill('team/second')
+  await dialog.getByRole('button', { name: '保存连接' }).click()
+  await expect(dialog.getByText('项目网关 连接已保存。')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alert')).toContainText('gpt-6.2-sol')
+  await page.getByRole('button', { name: '选择模型', exact: true }).click()
+  await page.getByRole('button', { name: '其他模型 ID' }).click()
+  await chooseSetting(page, page.getByRole('combobox', { name: '模型服务商' }), '项目网关')
+  await page.getByLabel('项目网关 模型 ID').fill('team/unlisted')
+  await page.getByRole('button', { name: '使用模型' }).click()
+  await page.reload()
+  await expect(picker).toContainText('team/unlisted · 项目网关')
+  await picker.click()
+  await page.getByRole('button', { name: 'GPT-6.2 Sol · OpenAI', exact: true }).click()
+  await expect(picker).toContainText('GPT-6.2 Sol · OpenAI')
+})
 
 test('服务商内拖动和手机调序在保存后生效，取消时保留原顺序', async ({ page, onTestFinished }) => {
   const fixture = await openModelFixture()
@@ -1845,6 +1943,17 @@ test('会话模型独立恢复，未发送的选择和新会话默认值互不�
   await expect(fresh.getByRole('button', { name: /选择模型，当前/ })).toContainText('GPT-6.2 Astra')
   await fresh.goto(second)
   await expect(fresh.getByRole('button', { name: /选择模型，当前/ })).toContainText('GPT-5.6 Luna')
+  const store = fixture.runtime.sessions
+  const old = store.create()
+  const oldRun = store.begin(old, 'model', '旧会话')
+  store.append(oldRun, {
+    kind: 'step',
+    text: '历史记录',
+    notice: { code: 'MODEL_REQUEST', params: { step: 1, model: ' · gpt-6.1-terra' } },
+  })
+  store.append(oldRun, { kind: 'answer', text: '没有用量记录的回答' })
+  await fresh.goto(origin + '/?session=' + old)
+  await expect(fresh.getByRole('button', { name: /选择模型，当前/ })).toContainText('GPT-6.1 Terra')
   expect(requests).toEqual(['gpt-6.2-sol', 'gpt-5.6-luna', 'gpt-6.2-astra', 'gpt-6.2-astra'])
 })
 
@@ -1953,6 +2062,78 @@ test.concurrent('从工作台配置 Anthropic，使用原生模型和同名自�
   await expect.poll(() => runtime.sessions.list().find(({ mode }) => mode === 'work')?.status).toBe('answer')
   await page.reload()
   await expect(picker).toContainText('anthropic/gpt-6.2-astra')
+})
+
+test('窄屏英文界面恢复失效的默认模型时能完整显示接入入口', async ({ onTestFinished }) => {
+  const fixture = await openModelFixture()
+  onTestFinished(() => fixture.close())
+  await fixture.settings.remove('openai')
+  const phone = await browser.newPage({
+    locale: 'en-US',
+    viewport: { width: 320, height: 640 },
+    hasTouch: true,
+    colorScheme: 'dark',
+  })
+  onTestFinished(() => phone.close())
+  await phone.addInitScript(() => localStorage.setItem('hala.model', 'gpt-6.2-sol'))
+  await phone.goto(fixture.origin)
+  await phone.getByRole('button', { name: 'Choose a model', exact: true }).click()
+  const menu = phone.getByRole('dialog', { name: 'Model', exact: true })
+  const open = menu.getByRole('button', { name: 'Open model connections' })
+  await expect(open).toBeInViewport({ ratio: 1 })
+  expect(await menu.locator('.ha-model-menu').evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(
+    true,
+  )
+  await open.click()
+  await expect(phone.getByRole('tab', { name: 'Model connections' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('远程目录排序后临时失败保留选中项，成功刷新后提示已下架模型', async ({ page, onTestFinished }) => {
+  let rows: string[] | undefined = ['org/a', 'org/b']
+  const fixture = await openModelFixture(
+    openRouterProvider({
+      async fetch(url) {
+        expect(new URL(new Request(url).url).pathname).toBe('/api/v1/models/user')
+        return rows ? Response.json({ data: rows.map((id) => ({ id })) }) : Response.json({}, { status: 503 })
+      },
+    }),
+  )
+  onTestFinished(() => fixture.close())
+  await page.goto(fixture.origin)
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '设置', exact: true })
+  await settings.getByRole('tab', { name: '模型接入' }).click()
+  await settings.getByRole('button', { name: '管理 OpenRouter' }).click()
+  await settings.getByRole('button', { name: '调整模型顺序' }).click()
+  await settings.getByRole('button', { name: '上移 org/b' }).click()
+  await settings.getByRole('button', { name: '保存连接' }).click()
+  await expect(settings.getByText('OpenRouter 连接已保存。')).toBeVisible()
+  await page.keyboard.press('Escape')
+  const picker = page.getByRole('button', { name: /选择模型，当前/ })
+  await picker.click()
+  const menu = page.getByRole('dialog', { name: '模型', exact: true })
+  await expect(menu.getByRole('button', { name: / · OpenRouter$/ })).toHaveText([
+    'org/b · OpenRouter',
+    'org/a · OpenRouter',
+  ])
+  await menu.getByRole('button', { name: 'org/a · OpenRouter', exact: true }).click()
+  await page.getByRole('textbox', { name: '任务内容' }).fill('保留内容')
+  rows = undefined
+  await picker.click()
+  const retry = menu.getByRole('button', { name: '重新读取' })
+  await expect(retry).toBeVisible()
+  await expect(picker).toContainText('openrouter/org/a')
+  rows = ['org/b']
+  await retry.click()
+  await expect(menu.getByRole('button', { name: 'org/b' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alert')).toContainText('org/a')
+  await page.reload()
+  await expect(page.getByRole('button', { name: '发送任务' })).toBeDisabled()
+  await page.getByRole('button', { name: '选择模型', exact: true }).click()
+  await menu.getByRole('button', { name: 'org/b' }).click()
+  await expect(page.getByRole('button', { name: '发送任务' })).toBeEnabled()
+  await expect(page.getByRole('textbox', { name: '任务内容' })).toHaveValue('保留内容')
 })
 
 test.concurrent('OpenRouter loads its remote catalog on demand and keeps native model slugs intact', async ({

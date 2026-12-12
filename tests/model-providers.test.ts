@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'vitest'
@@ -81,6 +81,53 @@ test('preserves native model identifiers in durable provider references', () => 
   }
   for (const invalid of ['/model', 'example/', 'example/org//model', 'unknown provider/model'])
     assert.equal(parseModelReference(invalid), undefined)
+})
+
+test('removing a provider clears only its local settings and invalidates future selections', async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-disconnect-'))
+  context.onTestFinished(() => rm(directory, { recursive: true, force: true }))
+  const path = join(directory, 'models.json')
+  const store = await openModelSettings(path)
+  await store.save({ provider: 'openai', apiKey: 'keep-this-key' })
+  await store.save({
+    provider: 'custom',
+    name: 'My gateway',
+    baseURL: 'https://example.test/v1',
+    apiKey: 'remove-this-key',
+    modelIds: ['team/one'],
+  })
+  const gateway = store.providers().find((item) => item.name === 'My gateway')!
+  const revision = store.revision()
+  for (const id of [undefined, null, '', 'unknown', 'anthropic']) await assert.rejects(store.remove(id))
+  assert.equal(store.revision(), revision)
+  const runtime = await createRuntime({
+    directory,
+    database: ':memory:',
+    profile: 'scripted',
+    plugins: { modelProvider: store.modelProvider },
+  })
+  context.onTestFinished(() => runtime.close())
+  const session = runtime.createSession()
+  await store.remove(gateway.id)
+  assert.notEqual(store.revision(), revision)
+  assert.equal(store.active(gateway.id), undefined)
+  assert.equal(
+    store.providers().some((item) => item.id === gateway.id),
+    false,
+  )
+  assert.throws(() => runtime.start(session, 'test', gateway.id + '/team/one'), ModelUnavailable)
+  assert.equal(runtime.sessions.get(session)!.runs.length, 0)
+  assert.doesNotMatch(await readFile(path, 'utf8'), /remove-this-key|example\.test/)
+  const restored = await openModelSettings(path)
+  assert.equal(
+    restored.providers().some((item) => item.id === gateway.id),
+    false,
+  )
+  assert.equal(restored.active('openai')?.apiKey, 'keep-this-key')
+  await restored.remove('openai')
+  const disconnected = await openModelSettings(path)
+  assert.equal(disconnected.providers().find((item) => item.id === 'openai')?.hasApiKey, false)
+  assert.doesNotMatch(await readFile(path, 'utf8'), /keep-this-key/)
 })
 
 test('provider order survives restart and catalog churn without reintroducing removed models', async (context) => {

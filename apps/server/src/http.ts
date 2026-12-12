@@ -264,6 +264,7 @@ export function webServer(
     profile: runtime.profile,
     model: runtime.modelName,
     modelSettings: settings?.public(),
+    modelSettingsRevision: settings?.revision(),
     modelProviders: settings?.providers(),
     computerAccess: runtime.computerAccess,
     workAccess: runtime.workAccess,
@@ -399,6 +400,7 @@ export function webServer(
         const revision = runtime.sessions.reading?.revision() ?? null
         return send(res, 200, {
           revision,
+          modelSettingsRevision: settings?.revision(),
           ...(revision !== null && since === String(revision)
             ? {}
             : { items: runtime.sessions.list(), workspaces: visibleWorkspaces() }),
@@ -620,6 +622,13 @@ export function webServer(
           ? await extensions.mcp.test(input)
           : await extensions.mcp.change(input)
         return send(res, 200, result)
+      }
+      if (settings && method === 'POST' && path === '/api/model-settings/remove') {
+        const input = await readJson(req).catch(() => undefined)
+        if (!input || typeof input !== 'object' || !('provider' in input))
+          throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
+        await settings.remove(input.provider)
+        return send(res, 200, config(locale))
       }
       if (
         settings &&

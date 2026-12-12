@@ -641,6 +641,11 @@ const copy = {
   connectionTest: ['测试连接', 'Test connection'],
   connectionSaving: ['正在保存…', 'Saving…'],
   connectionSave: ['保存连接', 'Save connection'],
+  removeConnection: ['移除连接', 'Remove connection'],
+  confirmRemoveConnection: [
+    '移除「{name}」并清除本机保存的连接设置和密钥？历史会话会保留，依赖此连接的定时任务将无法调用模型。',
+    'Remove “{name}” and clear its saved settings and key on this device? Conversations will be kept. Scheduled tasks that use this connection will no longer be able to call the model.',
+  ],
   appTitle: ['Lohu · 智能体工作台', 'Lohu · Agent workbench'],
   loadingTools: ['正在读取可用工具…', 'Loading tools…'],
   newTask: ['新建任务', 'New task'],

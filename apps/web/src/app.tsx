@@ -177,23 +177,48 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const navigationToggle = useRef<HTMLButtonElement>(null)
   // Saves return the full runtime configuration. Apply snapshots in submission order across rows.
   const modelSaves = useRef(Promise.resolve())
-  function saveModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal) {
+  const modelRevision = useRef<string | undefined>(undefined)
+  const applyModels = useCallback((snapshot: RuntimeInfo) => {
+    modelRevision.current = snapshot.modelSettingsRevision
+    setInfo((current) =>
+      current
+        ? {
+            ...current,
+            profile: snapshot.profile,
+            model: snapshot.model,
+            modelProviders: snapshot.modelProviders,
+            modelSettings: snapshot.modelSettings,
+            modelSettingsRevision: snapshot.modelSettingsRevision,
+          }
+        : snapshot,
+    )
+  }, [])
+  const syncModels = useCallback(
+    async (revision: string) => {
+      const previous = modelRevision.current
+      if (previous === revision) return
+      const snapshot = await api<RuntimeInfo>('config')
+      if (previous === modelRevision.current) applyModels(snapshot)
+    },
+    [applyModels],
+  )
+  function saveModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal, path = 'model-settings') {
     const save = modelSaves.current.then(async () => {
       signal.throwIfAborted()
       // Once dispatched, the server can commit a new provider even if its settings row unmounts.
-      const updated = await api<RuntimeInfo>('model-settings', draft)
-      setInfo(updated)
+      applyModels(await api<RuntimeInfo>(path, draft))
     })
     modelSaves.current = save.catch(() => {})
     return save
   }
   const loadModelSettings = useCallback(async (signal: AbortSignal, id: string) => {
+    const previous = modelRevision.current
     const saved = await api<ModelSettings>(
       'model-settings?provider=' + encodeURIComponent(id),
       undefined,
       signal,
     )
-    if (!signal.aborted) {
+    if (!signal.aborted && previous === modelRevision.current) {
       setInfo(
         (current) =>
           current && {
@@ -298,6 +323,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     info && !!info.sessionReadState,
     setItems,
     setWorkspaces,
+    syncModels,
     setError,
   )
   const manageWorkspace = info?.workspaceOrganization ? organizeWorkspace : undefined
@@ -330,12 +356,12 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   }
   useEffect(() => {
     void api<RuntimeInfo>('config')
-      .then(setInfo)
+      .then(applyModels)
       .catch((e) => setError(e))
     const pop = () => navigate(readRoute(), false)
     addEventListener('popstate', pop)
     return () => removeEventListener('popstate', pop)
-  }, [])
+  }, [applyModels])
   useEffect(() => {
     if (!id) return
     let disposed = false
@@ -1391,6 +1417,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           loadModels: selection.loadModels,
           test: testModelSettings,
           save: saveModelSettings,
+          remove: (signal: AbortSignal) =>
+            saveModelSettings({ provider: provider.id }, signal, 'model-settings/remove'),
         }))}
       />
     </ThemeScope>

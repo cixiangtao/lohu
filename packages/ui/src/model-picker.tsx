@@ -97,6 +97,7 @@ export function ModelPicker({
         trigger={
           <Button
             className="ha-model-trigger"
+            data-unavailable={unavailable || undefined}
             disabled={disabled}
             variant="ghost"
             aria-label={unavailable ? label : t('chooseModelCurrent', { model: label })}

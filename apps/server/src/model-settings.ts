@@ -86,10 +86,14 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('无法读取本机模型设置。')
   }
-  const registered = [...adapters]
-  for (const [id, { connection }] of current) {
-    if (connection) registered.push(customProvider({ id, ...connection }))
+  function registryFor(entries: Map<string, SavedCredential>) {
+    const result = [...adapters]
+    for (const [id, { connection }] of entries) {
+      if (connection) result.push(customProvider({ id, ...connection }))
+    }
+    return result
   }
+  const registered = registryFor(current)
 
   function adapterFor(provider: unknown = legacyModelProvider) {
     const adapter = registered.find(({ id }) => id === provider)
@@ -133,9 +137,35 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
   const active = (provider: string) =>
     registered.some(({ id }) => id === provider) ? current.get(provider) : undefined
   let pending = Promise.resolve()
+  let revision = crypto.randomUUID()
+  function write(change: (next: Map<string, SavedCredential>) => void) {
+    const saved = pending.then(async () => {
+      const next = new Map(current)
+      change(next)
+      const registry = registryFor(next)
+      const temp = path + '.' + crypto.randomUUID()
+      try {
+        await writeFile(temp, JSON.stringify({ providers: Object.fromEntries(next) }), {
+          mode: 0o600,
+          flag: 'wx',
+        })
+        await rename(temp, path)
+      } catch (error) {
+        await rm(temp, { force: true }).catch(() => {})
+        throw error
+      }
+      // The router retains this array. Running turns already hold their own adapter and credential.
+      registered.splice(0, registered.length, ...registry)
+      current = next
+      revision = crypto.randomUUID()
+    })
+    pending = saved.catch(() => {})
+    return saved
+  }
   return {
     modelProvider: modelProviderPlugin(registered, active),
     active,
+    revision: () => revision,
     public(provider?: unknown): ModelSettings {
       const id = provider === undefined ? legacyModelProvider : adapterFor(provider).id
       return { provider: id, hasApiKey: Boolean(active(id)?.apiKey) }
@@ -167,9 +197,8 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
         : { configured: false, models: [] }
     },
     save(input: unknown) {
-      const write = pending.then(async () => {
+      return write((next) => {
         const { adapter, apiKey, connection } = draftFor(input)
-        const next = new Map(current)
         const previous = current.get(adapter.id)
         const order = readOrder(record(input) ? input.modelOrder : undefined)
         if (
@@ -186,26 +215,13 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
           connection: connection ?? previous?.connection,
           modelOrder,
         })
-        const temp = path + '.' + crypto.randomUUID()
-        try {
-          await writeFile(temp, JSON.stringify({ providers: Object.fromEntries(next) }), {
-            mode: 0o600,
-            flag: 'wx',
-          })
-          await rename(temp, path)
-          current = next
-          if (connection) {
-            const index = registered.findIndex(({ id }) => id === adapter.id)
-            if (index === -1) registered.push(adapter)
-            else registered[index] = adapter
-          }
-        } catch (error) {
-          await rm(temp, { force: true }).catch(() => {})
-          throw error
-        }
       })
-      pending = write.catch(() => {})
-      return write
+    },
+    remove(provider: unknown) {
+      return write((next) => {
+        if (typeof provider !== 'string' || !active(provider) || !next.delete(provider))
+          throw new ModelSettingsError({ code: 'INVALID_MODEL_PROVIDER' })
+      })
     },
     async test(input: unknown) {
       const { adapter, apiKey } = draftFor(input)

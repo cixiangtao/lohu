@@ -26,6 +26,8 @@ export interface ModelConnection extends Partial<
   name: string
   keyUrl?: string
   baseURL?: string
+  hasApiKey?: boolean
+  remove?: (signal: AbortSignal) => Promise<void>
   load: (signal: AbortSignal, provider: string) => Promise<{ hasApiKey: boolean }>
   loadModels?: (provider: string, signal: AbortSignal) => Promise<string[]>
   save: (draft: ModelSettingsUpdate, signal: AbortSignal) => Promise<void>
@@ -74,7 +76,8 @@ function ConnectionRow({
     creating ? { kind: 'ready', hasApiKey: false } : { kind: 'loading' },
   )
   const [attempt, retry] = useState(0)
-  const [busy, setBusy] = useState<'test' | 'save'>()
+  const [busy, setBusy] = useState<'test' | 'save' | 'remove'>()
+  const [confirmRemoval, setConfirmRemoval] = useState(false)
   const [notice, setNotice] = useState<{ ok: true } | { ok: false; error: unknown }>()
   const [savedName, setSavedName] = useState('')
   const [apiKey, setApiKey] = useState('')
@@ -82,6 +85,7 @@ function ConnectionRow({
   const [draft, setDraft] = useState(() => customModelDraft(creating ? undefined : connection))
   const lifecycle = useRef<AbortController | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
+  const cancelRemoval = useRef<HTMLButtonElement>(null)
   const id = useId()
   const contentId = id + '-connection'
   const keyId = id + '-key'
@@ -105,8 +109,14 @@ function ConnectionRow({
   useEffect(() => {
     if (savedName) toggle.current?.focus()
   }, [savedName])
+  useEffect(() => {
+    if (confirmRemoval) {
+      cancelRemoval.current?.focus()
+      cancelRemoval.current?.closest('fieldset')?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [confirmRemoval])
 
-  const hasApiKey = state.kind === 'ready' && state.hasApiKey
+  const hasApiKey = connection.hasApiKey ?? (state.kind === 'ready' && state.hasApiKey)
   const configured = hasApiKey || custom?.auth === 'none'
   const fields = modelSettingsFor(draft)
   const changedEndpoint = Boolean(
@@ -153,6 +163,7 @@ function ConnectionRow({
 
   function toggleConnection() {
     setExpanded(!expanded)
+    setConfirmRemoval(false)
     setNotice(undefined)
     setSavedName('')
     setOrder(undefined)
@@ -160,7 +171,7 @@ function ConnectionRow({
     setDraft(customModelDraft(creating ? undefined : connection))
   }
 
-  async function submit(action: 'test' | 'save') {
+  async function submit(action: 'test' | 'save' | 'remove') {
     const signal = lifecycle.current?.signal
     if (!signal || signal.aborted || busy) return
     setBusy(action)
@@ -170,7 +181,15 @@ function ConnectionRow({
       : { provider, apiKey }
     if (order && !changedEndpoint) update.modelOrder = order
     try {
-      if (action === 'test') {
+      if (action === 'remove') {
+        if (!connection.remove || !confirmRemoval || !configured || creating) return
+        await connection.remove(signal)
+        if (!signal.aborted) {
+          setState({ kind: 'ready', hasApiKey: false })
+          toggleConnection()
+          toggle.current?.focus()
+        }
+      } else if (action === 'test') {
         await test(update, signal)
         if (!signal.aborted) setNotice({ ok: true })
       } else {
@@ -278,7 +297,7 @@ function ConnectionRow({
             aria-busy={Boolean(busy)}
             onSubmit={(event) => {
               event.preventDefault()
-              if (canSave) void submit('save')
+              if (canSave && !confirmRemoval) void submit('save')
             }}
           >
             <FieldGroup>
@@ -318,20 +337,59 @@ function ConnectionRow({
               ) : (
                 <Alert>{errorText(notice.error)}</Alert>
               ))}
-            <div className="ha-settings-actions">
-              <Button
-                variant="outline"
-                disabled={!canTest || Boolean(busy)}
-                onClick={() => void submit('test')}
-              >
-                {busy === 'test' ? t('connectionTesting') : t('connectionTest')}
-              </Button>
-              <Button type="submit" disabled={!canSave || Boolean(busy)}>
-                {busy === 'save'
-                  ? t('connectionSaving')
-                  : t(changedEndpoint ? 'providerSaveAsNew' : 'connectionSave')}
-              </Button>
-            </div>
+            {confirmRemoval && configured ? (
+              <fieldset className="ha-remove-connection" aria-label={t('removeConnection')}>
+                <p>{t('confirmRemoveConnection', { name })}</p>
+                <div className="ha-settings-actions">
+                  <Button
+                    ref={cancelRemoval}
+                    type="button"
+                    variant="ghost"
+                    disabled={Boolean(busy)}
+                    onClick={() => setConfirmRemoval(false)}
+                  >
+                    {t('cancelExtensionEdit')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={Boolean(busy)}
+                    onClick={() => void submit('remove')}
+                  >
+                    {t('removeConnection')}
+                  </Button>
+                </div>
+              </fieldset>
+            ) : (
+              <div className="ha-settings-actions">
+                {connection.remove && configured && !creating && (
+                  <Button
+                    type="button"
+                    className="ha-disconnect"
+                    variant="ghost"
+                    disabled={Boolean(busy)}
+                    onClick={() => {
+                      setNotice(undefined)
+                      setConfirmRemoval(true)
+                    }}
+                  >
+                    {t('removeConnection')}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  disabled={!canTest || Boolean(busy)}
+                  onClick={() => void submit('test')}
+                >
+                  {busy === 'test' ? t('connectionTesting') : t('connectionTest')}
+                </Button>
+                <Button type="submit" disabled={!canSave || Boolean(busy)}>
+                  {busy === 'save'
+                    ? t('connectionSaving')
+                    : t(changedEndpoint ? 'providerSaveAsNew' : 'connectionSave')}
+                </Button>
+              </div>
+            )}
           </form>
         )}
       </div>

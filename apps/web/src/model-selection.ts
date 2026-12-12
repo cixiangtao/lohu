@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   isModelId,
   modelReference,
@@ -50,10 +50,18 @@ function recordedModel(run?: Run) {
   if (!run) return
   if (run.profile === 'scripted') return null
   if (run.model) return run.model
-  // Before model IDs were stored on runs, Work checkpoints and usage were the only structured sources.
+  // Old turns may only contain a Work checkpoint, a usage event or the first request notice.
+  let requestModel: string | undefined
   for (const event of run.events) {
     if ((event.kind === 'work-start' || event.kind === 'usage') && event.model) return event.model
+    const notice = event.notice
+    if (notice?.code === 'MODEL_REQUEST' || notice?.code === 'MODEL_REQUEST_WITH_REASONING') {
+      const value = notice.params?.model
+      const name = typeof value === 'string' && value.replace(/^ · /u, '')
+      if (isModelId(name)) requestModel = name
+    }
   }
+  return requestModel
 }
 
 const sessionKey = (id: string) => 'lohu.sessionModel.' + id
@@ -88,7 +96,13 @@ export function useModelSelection(info: RuntimeInfo | undefined, id: string | nu
     return result.models
   }, [])
 
-  const fallback: Choice = readChoice(rawDefault) ?? legacy ?? { model: info?.model ?? null }
+  const initial = info?.model
+  useEffect(() => {
+    // Remember a legacy server default before a later disconnect can silently turn it into local mode.
+    if (!rawDefault && !legacy && initial && info?.modelProviders && isModelId(initial))
+      setDefault((saved) => saved || JSON.stringify({ model: initial }))
+  }, [rawDefault, legacy, initial, info?.modelProviders, setDefault])
+  const fallback: Choice = readChoice(rawDefault) ?? legacy ?? { model: initial ?? null }
   const last = session?.runs.at(-1)
   const recorded = recordedModel(last)
   const pending = id ? readChoice(rawChoice) : undefined
@@ -102,19 +116,22 @@ export function useModelSelection(info: RuntimeInfo | undefined, id: string | nu
   const provider = providers.find((item) => item.id === ref?.provider)
   const canonical = ref ? modelReference(ref.provider, ref.model) : null
   const preset = models.find((item) => item.id === canonical)
-  const missing =
-    !!ref &&
-    (!provider ||
-      (choice.source !== 'manual' &&
-        !preset &&
-        (choice.source === 'preset' ||
-          (provider.custom && !provider.remoteCatalog) ||
-          (provider.remoteCatalog && catalogs.get(provider.id)?.includes(ref.model) === false))))
+  // A failed request says nothing about model availability. Only remember confirmed removals.
+  const [removed, setRemoved] = useStoredDraft('lohu.missingRemoteModel.' + (canonical ?? ''))
+  const listed = provider?.remoteCatalog && ref ? catalogs.get(provider.id)?.includes(ref.model) : undefined
+  useEffect(() => {
+    if (listed !== undefined) setRemoved(listed ? '' : '1')
+  }, [listed, setRemoved])
+  const missingRemote =
+    provider?.remoteCatalog && (listed === false || (listed === undefined && removed === '1'))
+  const missingPreset = choice.source === 'preset' || (provider?.custom && !provider.remoteCatalog)
+  const missing = !provider || (choice.source !== 'manual' && !preset && (missingPreset || missingRemote))
   // Embedded hosts can provide a model loop without exposing a configurable catalog.
   const unavailable = info?.modelProviders && missing ? ref?.model : undefined
   const model = provider && !unavailable ? canonical : null
 
   function select(next: string | null, manual = false) {
+    if (next === model && !unavailable && !manual && choice.source === 'manual') return
     const change: Choice = {
       model: next,
       source: !next
@@ -136,7 +153,8 @@ export function useModelSelection(info: RuntimeInfo | undefined, id: string | nu
     unavailable,
     select,
     loadModels,
-    isDefault: fallback.model === choice.model,
+    isDefault:
+      fallback.model === choice.model && (choice.source !== 'manual' || fallback.source === 'manual'),
     makeDefault: () => setDefault(JSON.stringify({ model: choice.model, source: choice.source })),
     rememberNewSession: (target: string) =>
       updateStoredDraft(sessionKey(target), JSON.stringify({ model: choice.model, source: choice.source })),

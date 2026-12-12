@@ -14,6 +14,7 @@ export function useSessionDirectory(
   enabled: boolean | undefined,
   setItems: (items: SessionSummary[]) => void,
   setWorkspaces: (workspaces: Workspace[]) => void,
+  syncModels: (revision: string) => Promise<void>,
   onError: (error: unknown) => void,
 ) {
   const revision = useRef<number | null>(null)
@@ -32,12 +33,13 @@ export function useSessionDirectory(
           revision.current = page.revision
           if (page.items) setItems(page.items)
           if (page.workspaces) setWorkspaces(page.workspaces)
+          if (page.modelSettingsRevision) await syncModels(page.modelSettingsRevision)
         }
       } catch (error) {
         if (!quiet && version === latest.current) onError(error)
       }
     },
-    [enabled, onError, setItems, setWorkspaces],
+    [enabled, onError, setItems, setWorkspaces, syncModels],
   )
   useEffect(() => {
     if (enabled === undefined) return
