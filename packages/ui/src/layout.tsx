@@ -17,7 +17,8 @@ import {
   SquarePen,
 } from 'lucide-react'
 import type { Mode, SessionAction, SessionSummary, Workspace } from '@lohu/protocol'
-import { SessionActions } from './session-actions.js'
+import { SessionActions, ViewOptions, type SessionView } from './session-actions.js'
+import { useListDrag } from './hooks/use-list-drag.js'
 import { useMediaQuery } from './hooks/use-media-query.js'
 import { Alert as AlertRoot, AlertDescription } from './components/alert.js'
 import { InputGroup, InputGroupAddon, InputGroupInput } from './components/input-group.js'
@@ -79,8 +80,9 @@ function recordGroups(
   items: SessionSummary[],
   workspaces?: Workspace[],
   defaultWorkspaceId?: string,
+  view?: SessionView,
 ): RecordGroup[] {
-  if (!workspaces || !defaultWorkspaceId) return [{ key: 'all', items }]
+  if (view?.flat || !workspaces || !defaultWorkspaceId) return [{ key: 'all', items }]
 
   const today = new Date()
   today.setHours(0, 0, 0, 0)
@@ -88,12 +90,19 @@ function recordGroups(
   yesterday.setDate(today.getDate() - 1)
   const recent = new Date(today)
   recent.setDate(today.getDate() - 6)
-  const dates = [
-    { key: 'today', title: t('today'), since: today.getTime(), items: [] as SessionSummary[] },
-    { key: 'yesterday', title: t('yesterday'), since: yesterday.getTime(), items: [] as SessionSummary[] },
-    { key: 'recent', title: t('recent'), since: recent.getTime(), items: [] as SessionSummary[] },
-    { key: 'earlier', title: t('earlier'), since: -Infinity, items: [] as SessionSummary[] },
-  ]
+  const dates = view?.manual
+    ? [{ key: 'default', title: t('defaultWorkspace'), since: -Infinity, items: [] as SessionSummary[] }]
+    : [
+        { key: 'today', title: t('today'), since: today.getTime(), items: [] as SessionSummary[] },
+        {
+          key: 'yesterday',
+          title: t('yesterday'),
+          since: yesterday.getTime(),
+          items: [] as SessionSummary[],
+        },
+        { key: 'recent', title: t('recent'), since: recent.getTime(), items: [] as SessionSummary[] },
+        { key: 'earlier', title: t('earlier'), since: -Infinity, items: [] as SessionSummary[] },
+      ]
   const byId = new Map(workspaces.map((workspace) => [workspace.id, workspace]))
   const byWorkspace = new Map<string, RecordGroup>()
   for (const item of items) {
@@ -116,6 +125,7 @@ export function SessionList({
   onSelect,
   onMark,
   onOrganize,
+  view,
   mode = 'chat',
   workspaces,
   defaultWorkspaceId,
@@ -126,6 +136,7 @@ export function SessionList({
   onSelect: (id: string) => void
   onMark?: (item: SessionSummary) => void
   onOrganize?: (id: string, change: SessionAction) => Promise<void>
+  view?: SessionView
   mode?: Mode
   workspaces?: Workspace[]
   defaultWorkspaceId?: string
@@ -148,15 +159,19 @@ export function SessionList({
     filtered.filter((item) => !item.pinned),
     workspaces,
     defaultWorkspaceId,
+    view,
   )
   if (pinned.length) groups.unshift({ key: 'pinned', title: t('pinned'), items: pinned })
   const heading = archived ? t('archivedSessions') : listLabel
   const archiveLabel = t(archived ? 'exitArchive' : 'viewArchive')
+  const move = !archived && !filter ? view?.move : undefined
+  const drag = useListDrag(move)
   return (
     <div className="ha-session-list" data-presentation={presentation}>
       <div className="ha-session-header">
         <div className="ha-session-heading">
           <h2>{heading}</h2>
+          {view && <ViewOptions view={view} />}
           {onOrganize && (
             <Button
               size="icon-sm"
@@ -194,8 +209,8 @@ export function SessionList({
                 <span>{group.title}</span>
               </h3>
             )}
-            {group.items.map((item) => (
-              <div className="ha-session-row" key={item.id}>
+            {group.items.map((item, index) => (
+              <div className="ha-session-row" key={item.id} {...drag(item.id, group.key, group.items)}>
                 <Button
                   variant="ghost"
                   title={item.title}
@@ -251,7 +266,20 @@ export function SessionList({
                     {item.attention.unread ? <Mail /> : <MailOpen />}
                   </Button>
                 )}
-                {onOrganize && <SessionActions item={item} onOrganize={onOrganize} />}
+                {onOrganize && (
+                  <SessionActions
+                    item={item}
+                    onOrganize={onOrganize}
+                    moveUp={
+                      move && index > 0 ? () => move(item.id, group.items[index - 1].id, false) : undefined
+                    }
+                    moveDown={
+                      move && index + 1 < group.items.length
+                        ? () => move(item.id, group.items[index + 1].id, true)
+                        : undefined
+                    }
+                  />
+                )}
               </div>
             ))}
           </div>

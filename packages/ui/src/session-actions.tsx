@@ -1,8 +1,66 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, Ellipsis, Pencil, Pin, PinOff } from 'lucide-react'
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Ellipsis,
+  ListFilter,
+  Pencil,
+  Pin,
+  PinOff,
+} from 'lucide-react'
 import { validDisplayName, type SessionAction, type SessionSummary } from '@lohu/protocol'
 import { useLocale } from './locale.js'
 import { Button, Input, Popover } from './primitives.js'
+
+export interface SessionView {
+  flat: boolean
+  manual: boolean
+  setFlat: (flat: boolean) => void
+  setManual: (manual: boolean) => void
+  move: (source: string, target: string, after: boolean) => void
+}
+
+export function ViewOptions({ view }: { view: SessionView }) {
+  const { t } = useLocale()
+  const [open, setOpen] = useState(false)
+  const label = t('sessionView')
+  return (
+    <Popover
+      label={label}
+      open={open}
+      onOpenChange={setOpen}
+      className="ha-action-menu"
+      trigger={
+        <Button size="icon-sm" variant="ghost" aria-label={label} title={label}>
+          <ListFilter />
+        </Button>
+      }
+    >
+      <div className="ha-directory-actions ha-view-options">
+        <Button variant="ghost" aria-pressed={!view.flat} onClick={() => view.setFlat(false)}>
+          {t('groupedSessions')}
+          {!view.flat && <Check />}
+        </Button>
+        <Button variant="ghost" aria-pressed={view.flat} onClick={() => view.setFlat(true)}>
+          {t('flatSessions')}
+          {view.flat && <Check />}
+        </Button>
+        <hr />
+        <Button variant="ghost" aria-pressed={!view.manual} onClick={() => view.setManual(false)}>
+          {t('sortByRecent')}
+          {!view.manual && <Check />}
+        </Button>
+        <Button variant="ghost" aria-pressed={view.manual} onClick={() => view.setManual(true)}>
+          {t('manualOrder')}
+          {view.manual && <Check />}
+        </Button>
+      </div>
+    </Popover>
+  )
+}
 
 export function RenameForm({
   name,
@@ -59,9 +117,13 @@ export function RenameForm({
 export function SessionActions({
   item,
   onOrganize,
+  moveUp,
+  moveDown,
 }: {
   item: SessionSummary
   onOrganize: (id: string, change: SessionAction) => Promise<void>
+  moveUp?: () => void
+  moveDown?: () => void
 }) {
   const { t, errorText } = useLocale()
   const [open, setOpen] = useState(false)
@@ -123,6 +185,32 @@ export function SessionActions({
                 {item.pinned ? <PinOff /> : <Pin />}
                 {t(item.pinned ? 'unpinSession' : 'pinSession')}
               </Button>
+            )}
+            {(moveUp || moveDown) && (
+              <>
+                <Button
+                  variant="ghost"
+                  disabled={pending || !moveUp}
+                  onClick={() => {
+                    moveUp?.()
+                    toggle(false)
+                  }}
+                >
+                  <ArrowUp />
+                  {t('moveUp')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  disabled={pending || !moveDown}
+                  onClick={() => {
+                    moveDown?.()
+                    toggle(false)
+                  }}
+                >
+                  <ArrowDown />
+                  {t('moveDown')}
+                </Button>
+              </>
             )}
             <Button
               variant="ghost"

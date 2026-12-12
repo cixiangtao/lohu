@@ -19,6 +19,7 @@ import type {
   ModelSettingsUpdate,
   RunRequest,
   RuntimeInfo,
+  Workspace,
   WorkRequest,
 } from '@lohu/protocol'
 import { openModelSettings } from '../../apps/server/src/model-settings.ts'
@@ -3503,4 +3504,83 @@ test('重命名并置顶来源会话，归档后在手机恢复并从分支返�
   expect(
     await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]),
   ).toEqual([390, 844])
+})
+
+async function openDirectoryFixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-sidebar-'))
+  const runtime = await createRuntime({ directory, database: ':memory:', profile: 'scripted' })
+  const projects: Workspace[] = []
+  for (const name of ['甲项目', '乙项目']) {
+    const path = join(directory, name)
+    await mkdir(path)
+    projects.push(await runtime.workspaces!.add(path))
+  }
+  const host = webServer(runtime, 'apps/web/dist', undefined, async () => projects[0].directory)
+  host.listen(0, '127.0.0.1')
+  await once(host, 'listening')
+  function chat(prompt: string, workspaceId?: string) {
+    const id = runtime.createSession(workspaceId)
+    const run = runtime.sessions.begin(id, 'scripted', prompt)
+    runtime.sessions.append(run, { kind: 'answer', text: '已收到' })
+    return id
+  }
+  return {
+    origin: 'http://127.0.0.1:' + (host.address() as AddressInfo).port,
+    projects,
+    runtime,
+    chat,
+    async close() {
+      host.closeAllConnections()
+      await new Promise<void>((resolve) => host.close(() => resolve()))
+      await runtime.close()
+      await rm(directory, { recursive: true, force: true })
+    },
+  }
+}
+
+test('平铺会话可跨项目拖动，手动顺序在归档、恢复和手机刷新后保留', async ({ page, onTestFinished }) => {
+  const fixture = await openDirectoryFixture()
+  onTestFinished(() => fixture.close())
+  const { projects, origin, chat, runtime } = fixture
+  const brief = chat('需求', projects[0].id)
+  const price = chat('报价', projects[1].id)
+  chat('交稿')
+  await page.goto(origin)
+  const nav = page.getByRole('navigation', { name: '会话记录' })
+  const rows = nav.locator('.ha-session-row')
+  const view = page.getByRole('dialog', { name: '视图选项' })
+  const more = (name: string) => rows.filter({ hasText: name }).getByRole('button', { name: '会话操作' })
+  const menu = page.getByRole('dialog', { name: '会话操作' })
+  await expect(nav.getByRole('heading', { name: '甲项目' })).toBeVisible()
+  await page.getByRole('button', { name: '视图选项' }).click()
+  await view.getByRole('button', { name: '平铺显示' }).click()
+  await page.keyboard.press('Escape')
+  await expect(nav.getByRole('heading')).toHaveCount(0)
+  await expect(rows).toHaveText(['交稿', '报价', '需求'])
+  await rows.last().dragTo(rows.first(), { targetPosition: { x: 35, y: 3 } })
+  await expect(rows).toHaveText(['需求', '交稿', '报价'])
+  expect(runtime.sessions.get(brief)?.workspaceId).toBe(projects[0].id)
+  await more('交稿').click()
+  await menu.getByRole('button', { name: '归档' }).click()
+  await expect(rows).toHaveText(['需求', '报价'])
+  await page.getByRole('button', { name: '查看已归档会话' }).click()
+  await page.getByRole('navigation', { name: '已归档' }).getByRole('button', { name: '会话操作' }).click()
+  await menu.getByRole('button', { name: '恢复会话' }).click()
+  await page.getByRole('button', { name: '返回当前会话列表' }).click()
+  await expect(rows).toHaveText(['需求', '交稿', '报价'])
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expect(rows).toHaveText(['需求', '交稿', '报价'])
+  await more('报价').click()
+  await menu.getByRole('button', { name: '上移' }).click()
+  await expect(rows).toHaveText(['需求', '报价', '交稿'])
+  await runtime.start(price, '新一轮').done
+  await page.reload()
+  await expect(rows).toHaveText(['需求', '报价', '交稿'])
+  await page.getByRole('button', { name: '视图选项' }).click()
+  await expect(view.getByRole('button', { name: '手动排序' })).toHaveAttribute('aria-pressed', 'true')
+  await view.getByRole('button', { name: '最近更新' }).click()
+  await page.keyboard.press('Escape')
+  await expect(rows).toHaveText(['报价', '交稿', '需求'])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })

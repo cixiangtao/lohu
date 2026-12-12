@@ -84,6 +84,7 @@ import '@lohu/ui/styles.css'
 import { Schedules } from './schedules'
 import { ProjectHistoryPanel } from './project-history'
 import { useReadReceipt, useSessionDirectory } from './session-directory'
+import { useSessionOrder } from './session-order'
 import { api, applyChange, loadAttachmentPreview } from './api'
 import { useContextPreview } from './context-preview'
 import { updateStoredDraft, useStoredDraft } from './drafts'
@@ -245,6 +246,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const { id } = route
   const [session, setSession] = useState<Session>()
   const mode = session ? sessionMode(session) : route.mode
+  const modeItems = useMemo(() => items.filter((item) => sessionMode(item) === mode), [items, mode])
+  const { ordered, view } = useSessionOrder(mode, modeItems)
   const [workspacePreference, setDraftWorkspace] = useStoredDraft('lohu.draftWorkspace.' + mode)
   const [draftPermissions, setDraftPermissions] = useState<WorkPermissions>()
   const [goalEnabled, setGoalEnabled] = useState(false)
@@ -843,9 +846,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   }
   const sessionListProps = {
     mode,
-    items: items
-      .filter((item) => sessionMode(item) === mode)
-      .map((item) => (item.id === id && last ? { ...item, status: last.status } : item)),
+    items: ordered.map((item) => (item.id === id && last ? { ...item, status: last.status } : item)),
+    view: info?.sessionOrganization ? view : undefined,
     workspaces: info?.workspaces,
     defaultWorkspaceId: info?.defaultWorkspaceId,
     selected: id ?? undefined,

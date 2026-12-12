@@ -300,8 +300,16 @@
   .ha-session-heading {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     color: var(--muted-foreground);
+  }
+  .ha-session-heading > h2 {
+    margin-inline-end: auto;
+  }
+  .ha-history-group [data-drop='before'] {
+    box-shadow: inset 0 2px var(--primary);
+  }
+  .ha-history-group [data-drop='after'] {
+    box-shadow: inset 0 -2px var(--primary);
   }
 
   .ha-session-list h2 {
@@ -445,6 +453,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    flex-wrap: wrap;
     border-bottom: 1px solid var(--border);
   }
 
@@ -464,7 +473,9 @@
   }
 
   .ha-session-list[data-presentation='queue'] .ha-search {
-    width: min(190px, 52%);
+    flex: 1 1 110px;
+    max-width: 190px;
+    min-width: 0;
     margin-block: 4px;
   }
 
@@ -1010,6 +1021,13 @@
   }
   .ha-directory-actions > button {
     @apply justify-start gap-2;
+  }
+  .ha-view-options > button {
+    justify-content: space-between;
+  }
+  .ha-view-options > hr {
+    margin: 5px 8px;
+    border-color: var(--border);
   }
   .ha-directory-actions [role='alert'] {
     @apply px-2 py-1 text-sm text-destructive;
