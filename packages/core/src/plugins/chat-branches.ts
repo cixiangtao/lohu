@@ -27,6 +27,7 @@ export function openChatBranches(
   db: DatabaseSync,
   readEvents: (id: string) => AgentEvent[],
   link: (id: string, run: string, source: ToolOutputReference) => void,
+  inheritRead: (session: string) => void,
 ) {
   db.exec(`CREATE TABLE IF NOT EXISTS chat_branches (
     session TEXT PRIMARY KEY REFERENCES sessions(id), origin_session TEXT NOT NULL REFERENCES sessions(id),
@@ -97,6 +98,7 @@ export function openChatBranches(
             addEvent.run(id, JSON.stringify(event))
           }
         }
+        inheritRead(destination)
       }
       db.exec('COMMIT')
     } catch (error) {

@@ -83,6 +83,7 @@ import {
 import '@lohu/ui/styles.css'
 import { Schedules } from './schedules'
 import { ProjectHistoryPanel } from './project-history'
+import { useReadReceipt, useSessionDirectory } from './session-directory'
 import { api, applyChange, loadAttachmentPreview } from './api'
 import { useContextPreview } from './context-preview'
 import { updateStoredDraft, useStoredDraft } from './drafts'
@@ -304,6 +305,13 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   )
   const active = useRef(route),
     inFlight = useRef(false)
+  const { refreshList, mark } = useSessionDirectory(info && !!info.sessionReadState, setItems, setError)
+  useReadReceipt(
+    id,
+    session?.id === id ? session?.cursor : undefined,
+    items.find((item) => item.id === id)?.attention,
+    mark,
+  )
   const recent = useRef<Partial<Record<Mode, string | null>>>({})
   const workAttempt = useRef<{ key: string; taskId: string } | undefined>(undefined)
   const editAttempt = useRef<{ key: string; editId: string } | undefined>(undefined)
@@ -331,11 +339,8 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     }
   }
   useEffect(() => {
-    void Promise.all([api<RuntimeInfo>('config'), api<SessionSummary[]>('sessions')])
-      .then(([data, list]) => {
-        setInfo(data)
-        setItems(list)
-      })
+    void api<RuntimeInfo>('config')
+      .then(setInfo)
       .catch((e) => setError(e))
     const pop = () => navigate(readRoute(), false)
     addEventListener('popstate', pop)
@@ -373,7 +378,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       disposed = true
       stream?.close()
     }
-  }, [route, id])
+  }, [route, id, refreshList])
   const toolQuery = new URLSearchParams({ mode })
   const draftGoal = mode === 'work' && !id && goalEnabled ? true : undefined
   const goalRevision = mode === 'work' && session ? currentGoal(session.runs)?.revision : undefined
@@ -405,16 +410,6 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       })
     return () => controller.abort()
   }, [detailOpen, detailView, sessionReady, toolRoute, extensionsRevision, goalRevision])
-  const listVersion = useRef(0)
-  async function refreshList() {
-    const version = ++listVersion.current
-    try {
-      const list = await api<SessionSummary[]>('sessions')
-      if (version === listVersion.current) setItems(list)
-    } catch (e) {
-      setError(e)
-    }
-  }
   const running = session?.runs.find((r) => r.status === 'running')
   const work = session?.work
   const inWorkTask = mode === 'work' && id !== null
@@ -852,6 +847,10 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     workspaces: info?.workspaces,
     defaultWorkspaceId: info?.defaultWorkspaceId,
     selected: id ?? undefined,
+    onMark: info?.sessionReadState
+      ? (item: SessionSummary) =>
+          void mark(item.id, item.attention?.unread ? 'read' : 'unread', item.attention?.completed ?? 0)
+      : undefined,
     onSelect: (target: string) => {
       if (target !== id) navigate({ mode, id: target })
       else setNav(false)

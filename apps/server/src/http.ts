@@ -85,14 +85,14 @@ async function checkpointCursor(req: IncomingMessage) {
   return cursorFrom(await readJson(req).catch(() => undefined))
 }
 
-function cursorFrom(value: unknown) {
+function cursorFrom(value: unknown, minimum = 1) {
   if (
     !value ||
     typeof value !== 'object' ||
     !('cursor' in value) ||
     typeof value.cursor !== 'number' ||
     !Number.isSafeInteger(value.cursor) ||
-    value.cursor < 1
+    value.cursor < minimum
   )
     throw new ModelSettingsError({ code: 'INVALID_RUN' })
   return value.cursor
@@ -247,6 +247,7 @@ export function webServer(
     managedWorkspaces: runtime.managedWorkspaces,
     chatEditing: typeof runtime.sessions.beginChatEdit === 'function',
     chatBranching: !!runtime.sessions.forkChat,
+    sessionReadState: !!runtime.sessions.reading,
     projectHistory: Boolean(runtime.projectHistory) || undefined,
     workspaces: runtime.workspaces?.list().filter(({ parentId }) => !parentId),
   })
@@ -365,6 +366,28 @@ export function webServer(
       if (method === 'GET' && path === '/api/schedules' && extensions.schedules)
         return send(res, 200, extensions.schedules.list())
       if (method === 'GET' && path === '/api/sessions') return send(res, 200, runtime.sessions.list())
+      if (method === 'GET' && path === '/api/session-list') {
+        const since = new URL(req.url!, 'http://localhost').searchParams.get('since')
+        const revision = runtime.sessions.reading?.revision() ?? null
+        return send(res, 200, {
+          revision,
+          ...(revision !== null && since === String(revision) ? {} : { items: runtime.sessions.list() }),
+        })
+      }
+      const reading = /^\/api\/sessions\/([a-f0-9-]{36})\/reading$/.exec(path)
+      if (method === 'POST' && reading && runtime.sessions.reading) {
+        const body = await readJson(req).catch(() => undefined)
+        if (
+          !body ||
+          typeof body !== 'object' ||
+          !('action' in body) ||
+          (body.action !== 'read' && body.action !== 'unread' && body.action !== 'seen')
+        )
+          return fail(400, 'INVALID_SESSION')
+        return runtime.sessions.reading.mark(reading[1], body.action, cursorFrom(body, 0))
+          ? send(res, 200, { ok: true })
+          : fail(404, 'SESSION_NOT_FOUND')
+      }
       const feed = /^\/api\/sessions\/([a-f0-9-]{36})\/events$/.exec(path)
       if (method === 'GET' && feed) {
         const session = runtime.sessions.get(feed[1])

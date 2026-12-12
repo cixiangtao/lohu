@@ -237,6 +237,20 @@ export interface SessionSummary {
   title: string
   count: number
   status: Run['status'] | null
+  attention?: SessionAttention
+}
+export interface SessionAttention {
+  /** Cursor of the latest completion notice, used to acknowledge only rendered content. */
+  completed: number
+  unread: boolean
+  manual: boolean
+  failed: boolean
+  waiting?: 'approval' | 'question' | 'plan'
+}
+export type ReadAction = 'read' | 'unread' | 'seen'
+export interface SessionListPage {
+  revision: number | null
+  items?: SessionSummary[]
 }
 /** Public tool metadata. The optional notice localizes the display description. */
 export interface ToolSummary {
@@ -265,6 +279,7 @@ export interface RuntimeInfo {
   projectHistory?: boolean
   chatEditing?: boolean
   chatBranching?: boolean
+  sessionReadState?: boolean
   workspaces?: Workspace[]
   tools: ToolSummary[]
   workTools?: RuntimeInfo['tools']

@@ -3282,3 +3282,84 @@ test('从历史轮次新开分支、返回起点并在侧聊中独立继续', as
     await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]),
   ).toEqual([390, 844])
 })
+
+test('两个浏览器同步另一项 Work 的运行、待交互和阅读标记', async ({ page, onTestFinished }) => {
+  const runtime = await createRuntime({
+    directory: 'examples/notes',
+    database: ':memory:',
+    profile: 'scripted',
+  })
+  const id = crypto.randomUUID(),
+    title = '核对报价的工作'
+  const run = runtime.sessions.beginWork!(id, title)!
+  const server = webServer(runtime, 'apps/web/dist')
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const second = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' })
+  onTestFinished(async () => {
+    await second.close()
+    server.closeAllConnections()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+    await runtime.close()
+  })
+  const other = await second.newPage()
+  const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/?mode=work'
+  await Promise.all([page.goto(url), other.goto(url)])
+  const nav = (p: Page) => p.getByRole('complementary', { name: '会话导航' })
+  const row = (p: Page) =>
+    nav(p)
+      .locator('.ha-session-row')
+      .filter({ has: p.getByTitle(title, { exact: true }) })
+  await expect(row(other)).toContainText('运行中')
+  const approvalId = crypto.randomUUID()
+  runtime.sessions.append(run, {
+    kind: 'approval',
+    text: '请审批',
+    approval: {
+      id: approvalId,
+      callId: 'price',
+      target: { kind: 'file', operation: 'edit', path: '报价.md' },
+    },
+  })
+  await expect(row(other)).toContainText('待审批')
+  runtime.sessions.append(run, { kind: 'approval-decision', text: '已批准', approvalId, allow: true })
+  const question = {
+    kind: 'question',
+    id: crypto.randomUUID(),
+    call: 'ask',
+    prompt: '币种？',
+    options: ['元'],
+    status: 'waiting',
+  } as const
+  runtime.sessions.append(run, {
+    kind: 'workflow',
+    text: '',
+    update: { ...question, options: [...question.options] },
+  })
+  await expect(row(other)).toContainText('待回复')
+  runtime.sessions.append(run, {
+    kind: 'workflow',
+    text: '',
+    update: { ...question, options: ['元'], status: 'answered', answer: '元' },
+  })
+  runtime.sessions.append(run, {
+    kind: 'workflow',
+    text: '',
+    update: { kind: 'plan', id: 'plan', call: 'pricing', version: 1, steps: ['确认单价'], status: 'review' },
+  })
+  await expect(row(other)).toContainText('待审计划')
+  runtime.sessions.append(run, { kind: 'error', text: '报价源不可用' })
+  const markRead = (p: Page) => row(p).getByRole('button', { name: '标为已读 · ' + title })
+  const markUnread = (p: Page) => row(p).getByRole('button', { name: '标为未读 · ' + title })
+  await expect(markRead(other)).toHaveAttribute('data-failed', 'true')
+  await markRead(page).click()
+  await expect(markUnread(other)).toBeAttached()
+  await markUnread(other).click()
+  await expect(markRead(page)).toBeAttached()
+  await page.reload()
+  await expect(markRead(page)).toBeAttached()
+  await page.bringToFront()
+  await row(page).getByTitle(title, { exact: true }).click()
+  await expect(page.locator('.ha-answer').last()).toHaveText('报价源不可用')
+  await expect(markUnread(other)).toBeAttached()
+}, 35_000)

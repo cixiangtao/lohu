@@ -6,6 +6,8 @@ import {
   ChevronRight,
   Folder,
   MessageSquare,
+  Mail,
+  MailOpen,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRight,
@@ -109,6 +111,7 @@ export function SessionList({
   items,
   selected,
   onSelect,
+  onMark,
   mode = 'chat',
   workspaces,
   defaultWorkspaceId,
@@ -117,6 +120,7 @@ export function SessionList({
   items: SessionSummary[]
   selected?: string
   onSelect: (id: string) => void
+  onMark?: (item: SessionSummary) => void
   mode?: Mode
   workspaces?: Workspace[]
   defaultWorkspaceId?: string
@@ -158,30 +162,63 @@ export function SessionList({
               </h3>
             )}
             {group.items.map((item) => (
-              <Button
-                key={item.id}
-                variant="ghost"
-                title={item.title}
-                aria-current={selected === item.id ? 'page' : undefined}
-                className="ha-session"
-                onClick={() => onSelect(item.id)}
-              >
-                {item.mode === 'work' || item.work ? (
-                  <BriefcaseBusiness data-icon="inline-start" aria-label={t('workTask')} />
-                ) : (
-                  <MessageSquare data-icon="inline-start" aria-hidden="true" />
+              <div className="ha-session-row" key={item.id}>
+                <Button
+                  variant="ghost"
+                  title={item.title}
+                  aria-current={selected === item.id ? 'page' : undefined}
+                  className="ha-session"
+                  onClick={() => onSelect(item.id)}
+                >
+                  {item.mode === 'work' || item.work ? (
+                    <BriefcaseBusiness data-icon="inline-start" aria-label={t('workTask')} />
+                  ) : (
+                    <MessageSquare data-icon="inline-start" aria-hidden="true" />
+                  )}
+                  <span>
+                    {item.branch && t(item.branch.kind === 'side' ? 'sideChat' : 'branchChat') + ' · '}
+                    {item.title}
+                  </span>
+                  {item.attention?.waiting ? (
+                    <small className="ha-session-waiting">
+                      {t(
+                        (
+                          {
+                            approval: 'awaitingApproval',
+                            question: 'awaitingReply',
+                            plan: 'awaitingReview',
+                          } as const
+                        )[item.attention.waiting],
+                      )}
+                    </small>
+                  ) : (
+                    item.status === 'running' && (
+                      <>
+                        <i className="ha-dot" aria-hidden="true" />
+                        <span className="ha-sr-only">{t('running')}</span>
+                      </>
+                    )
+                  )}
+                </Button>
+                {onMark && item.attention && (
+                  <Button
+                    className="ha-session-read"
+                    variant="ghost"
+                    size="icon-sm"
+                    data-unread={item.attention.unread || undefined}
+                    data-failed={item.attention.failed || undefined}
+                    title={
+                      (item.attention.unread
+                        ? (item.attention.failed ? t('unreadFailure') : t('unreadNotice')) + ' · '
+                        : '') + t(item.attention.unread ? 'markRead' : 'markUnread')
+                    }
+                    aria-label={t(item.attention.unread ? 'markRead' : 'markUnread') + ' · ' + item.title}
+                    onClick={() => onMark(item)}
+                  >
+                    {item.attention.unread ? <Mail /> : <MailOpen />}
+                  </Button>
                 )}
-                <span>
-                  {item.branch && t(item.branch.kind === 'side' ? 'sideChat' : 'branchChat') + ' · '}
-                  {item.title}
-                </span>
-                {item.status === 'running' && (
-                  <>
-                    <i className="ha-dot" aria-hidden="true" />
-                    <span className="ha-sr-only">{t('running')}</span>
-                  </>
-                )}
-              </Button>
+              </div>
             ))}
           </div>
         ))}

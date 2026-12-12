@@ -17,6 +17,7 @@ import type {
   Mode,
   WorkSource,
   ChatBranch,
+  ReadAction,
   WorkPermissions,
   Workspace,
   WorkGoal,
@@ -271,6 +272,7 @@ export interface SessionStore {
   create(workspaceId?: string): string
   /** Forks the visible prefix in one transaction. The destination ID also deduplicates retries. */
   forkChat?(source: ChatBranch, destination: string): void
+  reading?: { revision(): number; mark(session: string, action: ReadAction, cursor: number): boolean }
   get(id: string): Session | undefined
   /** Reads one run without loading the rest of its session when a tool needs new journal entries. */
   getRun?(session: string, run: string): Run | undefined

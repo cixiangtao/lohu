@@ -374,6 +374,36 @@
     margin-left: auto;
     background: var(--lohu-primary);
   }
+  .ha-session-row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .ha-session-row .ha-session {
+    flex: 1;
+    min-width: 0;
+  }
+  .ha-session-waiting {
+    margin-inline-start: auto;
+    flex: none;
+    font-size: 0.7rem;
+    color: var(--primary);
+  }
+  .ha-session-read {
+    flex: none;
+    color: var(--muted-foreground);
+  }
+  .ha-session-read[data-unread] {
+    color: var(--primary);
+  }
+  .ha-session-read[data-failed] {
+    color: var(--destructive);
+  }
+  @media (hover: hover) {
+    .ha-session-row:not(:hover):not(:focus-within) .ha-session-read:not([data-unread]) {
+      opacity: 0;
+    }
+  }
 
   .ha-muted {
     padding: 8px 10px;
