@@ -1,6 +1,6 @@
 import { useLocale } from './locale.js'
 import { useState } from 'react'
-import { ChartNoAxesColumnIncreasing, ChevronDown } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import type { CompactRecord, ContextAnalysis, ContextBudget } from '@lohu/protocol'
 import { Button, Popover } from './primitives.js'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
@@ -178,7 +178,27 @@ export function ContextPreview({
           aria-description={description || undefined}
           title={description || t('contextAnalysis')}
         >
-          <ChartNoAxesColumnIncreasing data-icon="inline-start" aria-hidden="true" />
+          <svg
+            viewBox="0 0 20 20"
+            className="ha-usage-ring"
+            aria-hidden="true"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <circle cx="10" cy="10" r="8" opacity=".24" />
+            {limit && (
+              <circle
+                cx="10"
+                cy="10"
+                r="8"
+                pathLength="100"
+                strokeDasharray={Math.min(ratio * 100, 100) + ' 100'}
+                transform="rotate(-90 10 10)"
+              />
+            )}
+          </svg>
+          {!!limit && <span className="ha-usage-label">{t('inputUsageLabel')} </span>}
           <span>{limit ? percent : t('context')}</span>
           {adjusted && <span className="ha-context-shortened">{t('contextShortened')}</span>}
         </Button>

@@ -52,6 +52,7 @@ export function useComposerReferences({
 }) {
   const { t, errorText } = useLocale()
   const listId = useId()
+  const menu = useRef<HTMLDivElement>(null)
   const [cursor, setCursor] = useState<{ scope: string; position: number }>()
   const [index, setIndex] = useState(0)
   const [notice, setNotice] = useState(false)
@@ -96,10 +97,52 @@ export function useComposerReferences({
   }
   const highlighted = Math.max(0, Math.min(index, options.length - 1))
   const optionId = (i: number) => listId + '-' + i
-  useEffect(() => {
-    if (query !== undefined && options.length)
-      document.getElementById(listId + '-' + highlighted)?.scrollIntoView({ block: 'nearest' })
-  }, [query, highlighted, options.length, listId])
+  const open = active !== undefined
+  useLayoutEffect(() => {
+    const popup = menu.current
+    const composer = input.current?.closest('.ha-composer')
+    const pane = composer?.closest('.ha-conversation')
+    if (!open || !popup || !composer || !pane) return
+    // The home composer can be near the top of a scrolling pane, unlike the chat composer.
+    const viewport = window.visualViewport
+    const position = () => {
+      const bounds = pane.getBoundingClientRect()
+      const anchor = composer.getBoundingClientRect()
+      const top = viewport?.offsetTop ?? 0
+      const bottom = top + (viewport?.height ?? window.innerHeight)
+      // Leave an 8px gap on both the editor and the viewport side of the menu.
+      const above = anchor.top - Math.max(top, bounds.top) - 16
+      const below = Math.min(bottom, bounds.bottom) - anchor.bottom - 16
+      const down = below > above
+      popup.dataset.side = down ? 'bottom' : 'top'
+      popup.style.setProperty('--anchor-height', anchor.height + 'px')
+      popup.style.setProperty('--available-height', Math.max(0, below, above) + 'px')
+    }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(composer)
+    observer.observe(pane)
+    pane.addEventListener('scroll', position)
+    viewport?.addEventListener('resize', position)
+    viewport?.addEventListener('scroll', position)
+    return () => {
+      observer.disconnect()
+      pane.removeEventListener('scroll', position)
+      viewport?.removeEventListener('resize', position)
+      viewport?.removeEventListener('scroll', position)
+    }
+  }, [open, input])
+
+  useLayoutEffect(() => {
+    const popup = menu.current
+    const row = popup?.querySelector('[aria-selected="true"]')
+    if (!popup || !row) return
+    // Keep keyboard navigation inside the list without scrolling the composer.
+    const bounds = popup.getBoundingClientRect()
+    const item = row.getBoundingClientRect()
+    if (item.top < bounds.top) popup.scrollTop -= bounds.top - item.top
+    else if (item.bottom > bounds.bottom) popup.scrollTop += item.bottom - bounds.bottom
+  }, [query, highlighted, options.length])
 
   useLayoutEffect(() => {
     const next = restore.current
@@ -112,6 +155,8 @@ export function useComposerReferences({
     if (!source || restore.current) return
     setNotice(false)
     if (el.selectionStart !== el.selectionEnd) return setCursor(undefined)
+    // A selection event can follow an arrow key even when the caret did not move.
+    if (cursor?.scope === source.scope && cursor.position === el.selectionStart && text === el.value) return
     setCursor({ scope: source.scope, position: el.selectionStart })
     setIndex(0)
   }
@@ -197,7 +242,7 @@ export function useComposerReferences({
       </Button>
     ),
     menu: active && (
-      <div className="ha-reference-menu">
+      <div ref={menu} className="ha-reference-menu">
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-to-interactive-role -- Arrow keys in the textarea navigate the rows of this two-action grid. */}
         <table id={listId} role="grid" aria-label={t('referenceOptions')}>
           <tbody>

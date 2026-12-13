@@ -3,6 +3,8 @@ export * from './primitives.js'
 export {
   parseHexColor,
   themeAccents,
+  readingLayouts,
+  type ReadingLayout,
   type HexColor,
   type ThemeAccent,
   type ThemeAccentChoice,
@@ -12,6 +14,7 @@ export { AttachmentPreviewContext } from './attachment-preview.js'
 export * from './conversation.js'
 export { MessageQueue } from './message-queue.js'
 export * from './layout.js'
+export { SessionSearchDialog, type SessionSearchService } from './session-search.js'
 export * from './trace.js'
 export * from './markdown.js'
 export type { ModelConnection } from './model-settings.js'

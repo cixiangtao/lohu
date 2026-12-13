@@ -34,7 +34,7 @@ export function WorkAction({
   return (
     <Button
       className="ha-work-action"
-      variant="outline"
+      variant="ghost"
       size="sm"
       disabled={busy || disabled}
       onClick={onStart}

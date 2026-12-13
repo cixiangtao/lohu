@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Forward, Quote } from 'lucide-react'
 import type { SessionSummary } from '@lohu/protocol'
 import { useLocale } from './locale.js'
@@ -24,11 +24,7 @@ function selectedAnswer(area: HTMLElement) {
   const top = Math.max(0, pane?.top ?? 0)
   const bottom = Math.min(window.innerHeight, pane?.bottom ?? window.innerHeight)
   if (rect.bottom <= top || rect.top >= bottom || rect.width === 0) return
-  return {
-    text,
-    left: Math.max(8, Math.min(rect.left, window.innerWidth - 200)),
-    top: rect.top >= top + 44 ? rect.top - 42 : Math.min(bottom - 40, rect.bottom + 4),
-  }
+  return { text, rect, top, bottom, left: pane?.left ?? 0, right: pane?.right ?? window.innerWidth }
 }
 
 /** Exposes a quote action only for a native selection wholly contained in a single answer. */
@@ -45,6 +41,19 @@ export function MessageQuoteAction({
   const [choosing, setChoosing] = useState<string>()
   const [destination, setDestination] = useState('')
   const [error, setError] = useState<unknown>()
+  useLayoutEffect(() => {
+    const popup = toolbar.current
+    if (!popup || !selection) return
+    // The action labels and any inline error determine the actual size of the toolbar.
+    const { rect, top, bottom, left, right } = selection
+    popup.style.maxHeight = Math.max(0, bottom - top - 16) + 'px'
+    popup.style.maxWidth = `min(20rem, ${Math.max(0, right - left - 16)}px)`
+    const { width, height } = popup.getBoundingClientRect()
+    const above = rect.top - height - 8
+    const y = above >= top + 8 ? above : rect.bottom + 8
+    popup.style.top = Math.max(top + 8, Math.min(y, bottom - height - 8)) + 'px'
+    popup.style.left = Math.max(left + 8, Math.min(rect.left, right - width - 8)) + 'px'
+  }, [selection, error, targets.length])
   useEffect(() => {
     const root = area.current
     if (!root || choosing !== undefined) return
@@ -93,7 +102,7 @@ export function MessageQuoteAction({
           }
         }}
       >
-        <div className="ha-quote-destination">
+        <div className="ha-dialog-body ha-quote-destination">
           <blockquote>{choosing}</blockquote>
           <select
             aria-label={t('quoteTarget')}
@@ -122,7 +131,7 @@ export function MessageQuoteAction({
   }
   if (!selection) return null
   return (
-    <div ref={toolbar} className="ha-quote-selection" style={{ left: selection.left, top: selection.top }}>
+    <div ref={toolbar} className="ha-quote-selection">
       <Button
         type="button"
         variant="ghost"

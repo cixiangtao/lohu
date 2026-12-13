@@ -5,16 +5,21 @@ import { api } from './api'
 
 /** Creates schedules with the selected workspace and opens their resulting Work conversations. */
 export function Schedules({
+  open,
+  onOpenChange,
+  finalFocus,
   model,
   workspaceId,
   onOpenTask,
 }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  finalFocus: () => HTMLElement | null
   model: string | null
   workspaceId?: string
   onOpenTask: (id: string) => void
 }) {
   const { t, locale, errorText } = useLocale()
-  const [open, setOpen] = useState(false)
   const [items, setItems] = useState<ScheduleSummary[]>([])
   const [frequency, setFrequency] = useState('weekly')
   const [busy, setBusy] = useState(false)
@@ -62,13 +67,8 @@ export function Schedules({
     return new Date(time).toLocaleString(locale, { timeZone })
   }
   return (
-    <Dialog
-      title={t('schedules')}
-      trigger={<Button variant="ghost">{t('schedules')}</Button>}
-      open={open}
-      onOpenChange={setOpen}
-    >
-      <div className="ha-schedules">
+    <Dialog title={t('schedules')} open={open} onOpenChange={onOpenChange} finalFocus={finalFocus}>
+      <div className="ha-dialog-body ha-schedules">
         {error !== undefined && <Alert>{errorText(error)}</Alert>}
         <form
           onSubmit={async (e) => {
@@ -183,7 +183,7 @@ export function Schedules({
                           size="sm"
                           variant="ghost"
                           onClick={() => {
-                            setOpen(false)
+                            onOpenChange(false)
                             onOpenTask(entry.taskId!)
                           }}
                         >

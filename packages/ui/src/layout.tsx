@@ -1,20 +1,37 @@
 import { useLocale, type UiCopy } from './locale.js'
-import { useId, useState, type ReactNode, type Ref } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import {
   AlertCircle,
   Archive,
   ArrowLeft,
   BriefcaseBusiness,
+  CalendarDays,
+  ChevronDown,
   ChevronRight,
   Folder,
   MessageSquare,
   Mail,
   MailOpen,
+  Menu,
+  MessageSquareText,
   PanelLeftClose,
-  PanelLeftOpen,
   PanelRight,
+  Pin,
   Search,
   SquarePen,
+  X,
 } from 'lucide-react'
 import type { Mode, SessionAction, SessionSummary, Workspace } from '@lohu/protocol'
 import {
@@ -27,13 +44,91 @@ import {
 import { useListDrag } from './hooks/use-list-drag.js'
 import { useMediaQuery } from './hooks/use-media-query.js'
 import { Alert as AlertRoot, AlertDescription } from './components/alert.js'
-import { InputGroup, InputGroupAddon, InputGroupInput } from './components/input-group.js'
 import { ToggleGroup, ToggleGroupItem } from './components/toggle-group.js'
 import { BrandMark, Button, Dialog, IconButton, Tooltip } from './primitives.js'
+
+interface HistoryControls {
+  pinned: boolean
+  canPin: boolean
+  togglePin: () => void
+  close: () => void
+}
+
+const OpenHistoryContext = createContext<(() => void) | null>(null)
+const HistoryContext = createContext<HistoryControls | null>(null)
+
+export function SchedulesButton(props: ComponentProps<typeof Button>) {
+  const { t } = useLocale()
+  return (
+    <Button variant="ghost" aria-label={t('schedules')} {...props}>
+      <CalendarDays aria-hidden="true" />
+      <span>{t('schedules')}</span>
+    </Button>
+  )
+}
+
+function byActivity(a: SessionSummary, b: SessionSummary) {
+  return (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+}
+
+export function RecentSessions({
+  items,
+  mode,
+  onSelect,
+}: {
+  items: SessionSummary[]
+  mode: Mode
+  onSelect: (id: string) => void
+}) {
+  const { t, locale } = useLocale()
+  const openHistory = useContext(OpenHistoryContext)
+  const [today] = useState(() => new Date().toDateString())
+  const rows = useMemo(
+    () =>
+      items
+        .filter((item) => !item.archived)
+        .sort(byActivity)
+        .slice(0, 3),
+    [items],
+  )
+  if (!rows.length) return null
+  return (
+    <section className="ha-home-history">
+      <header>
+        <h2>{t(mode === 'work' ? 'recentWork' : 'recentChats')}</h2>
+        {openHistory && (
+          <Button variant="ghost" size="sm" onClick={openHistory}>
+            {t(mode === 'work' ? 'allWork' : 'allChats')}
+            <ChevronRight aria-hidden="true" />
+          </Button>
+        )}
+      </header>
+      {rows.map((item) => {
+        const Icon = item.pinned ? Pin : mode === 'work' ? BriefcaseBusiness : MessageSquare
+        const date = item.updatedAt ? new Date(item.updatedAt) : undefined
+        return (
+          <Button key={item.id} variant="ghost" onClick={() => onSelect(item.id)} title={item.title}>
+            <Icon aria-hidden="true" />
+            <span>{item.title}</span>
+            {item.attention?.unread && <i className="ha-dot" aria-label={t('unreadNotice')} />}
+            {date && (
+              <time dateTime={date.toISOString()}>
+                {date.toDateString() === today
+                  ? date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })
+                  : date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}
+              </time>
+            )}
+          </Button>
+        )
+      })}
+    </section>
+  )
+}
 
 export function Navigation({
   children,
   onNew,
+  onSearch,
   footer,
   workspace,
   workspacePath,
@@ -41,23 +136,29 @@ export function Navigation({
 }: {
   children: ReactNode
   onNew: () => void
+  onSearch?: () => void
   footer?: ReactNode
   workspace?: string
   workspacePath?: string
   mode?: Mode
 }) {
   const { t } = useLocale()
+  const panel = useContext(HistoryContext)
   return (
     <div className="ha-nav">
-      <div className="ha-brand">
-        <BrandMark size={26} />
-        <b>Lohu</b>
-      </div>
       <div className="ha-nav-body">
-        <Button className="ha-new" onClick={onNew}>
-          <SquarePen data-icon="inline-start" />
-          {mode === 'work' ? t('newWork') : t('newConversation')}
-        </Button>
+        {!panel && (
+          <Button className="ha-new" onClick={onNew}>
+            <SquarePen data-icon="inline-start" />
+            {mode === 'work' ? t('newWork') : t('newConversation')}
+          </Button>
+        )}
+        {!panel && onSearch && (
+          <Button variant="ghost" className="ha-search-entry" onClick={onSearch}>
+            <Search aria-hidden="true" />
+            {t('globalSearch')}
+          </Button>
+        )}
         {workspace && (
           <div className="ha-nav-workspace" title={workspacePath ?? t('workspaceName', { workspace })}>
             <Folder size={17} aria-hidden="true" />
@@ -69,7 +170,7 @@ export function Navigation({
         )}
         {children}
       </div>
-      {footer && <div className="ha-nav-foot">{footer}</div>}
+      {!panel && footer && <div className="ha-nav-foot">{footer}</div>}
     </div>
   )
 }
@@ -151,16 +252,10 @@ export function SessionList({
   presentation?: 'sidebar' | 'queue'
 }) {
   const { t, errorText } = useLocale()
-  const [searchLabel, listLabel, emptyLabel] =
-    mode === 'work'
-      ? [t('searchWork'), t('workHistory'), t('workHistoryEmpty')]
-      : [t('searchConversations'), t('chatHistory'), t('chatHistoryEmpty')]
-  const [query, setQuery] = useState('')
+  const panel = useContext(HistoryContext)
+  const [folded, setFolded] = useState<Set<string>>(() => new Set())
   const [archived, setArchived] = useState(false)
-  const filter = query.trim().toLowerCase()
-  const filtered = items.filter(
-    (item) => !!item.archived === archived && item.title.toLowerCase().includes(filter),
-  )
+  const filtered = items.filter((item) => !!item.archived === archived)
   const pinned = filtered.filter((item) => item.pinned)
   const groups = recordGroups(
     t,
@@ -170,14 +265,14 @@ export function SessionList({
     view,
   )
   if (pinned.length) groups.unshift({ key: 'pinned', title: t('pinned'), items: pinned })
-  const heading = archived ? t('archivedSessions') : listLabel
+  const heading = t(archived ? 'archivedSessions' : mode === 'work' ? 'workHistory' : 'chatHistory')
   const archiveLabel = t(archived ? 'exitArchive' : 'viewArchive')
-  const move = !archived && !filter ? view?.move : undefined
+  const move = archived ? undefined : view?.move
   const drag = useListDrag(move)
   const [moveError, setMoveError] = useState<unknown>()
   const projects = groups.flatMap((group) => (group.workspace ? [group.workspace] : []))
   const dragProject = useListDrag(
-    onWorkspaceChange && !filter && !archived
+    onWorkspaceChange && !archived
       ? (source, target, after) => {
           setMoveError(undefined)
           void onWorkspaceChange(source, { action: 'move', target, after }).catch(setMoveError)
@@ -196,27 +291,29 @@ export function SessionList({
               variant="ghost"
               aria-label={archiveLabel}
               title={archiveLabel}
-              onClick={() => {
-                setQuery('')
-                setArchived(!archived)
-              }}
+              onClick={() => setArchived(!archived)}
             >
               {archived ? <ArrowLeft /> : <Archive />}
             </Button>
           )}
+          {panel?.canPin && (
+            <IconButton
+              variant="ghost"
+              size="icon-sm"
+              label={t(panel.pinned ? 'unpinNavigation' : 'pinNavigation')}
+              title={t(panel.pinned ? 'unpinNavigation' : 'pinNavigation')}
+              aria-pressed={panel.pinned}
+              onClick={panel.togglePin}
+            >
+              <Pin />
+            </IconButton>
+          )}
+          {panel && (
+            <IconButton variant="ghost" size="icon-sm" label={t('close')} onClick={panel.close}>
+              <X />
+            </IconButton>
+          )}
         </div>
-        <InputGroup className="ha-search">
-          <InputGroupAddon>
-            <Search aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            aria-label={searchLabel}
-            placeholder={searchLabel}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </InputGroup>
       </div>
       <nav aria-label={heading}>
         {moveError !== undefined && <Alert>{errorText(moveError)}</Alert>}
@@ -228,96 +325,118 @@ export function SessionList({
                 {...(group.workspace && dragProject(group.key, 'workspaces', projects))}
               >
                 <h3 title={group.workspace?.directory}>
-                  {group.workspace && <Folder size={13} aria-hidden="true" />}
-                  <span>{group.title}</span>
+                  <button
+                    type="button"
+                    aria-expanded={!folded.has(group.key)}
+                    onClick={() => {
+                      const next = new Set(folded)
+                      if (next.has(group.key)) next.delete(group.key)
+                      else next.add(group.key)
+                      setFolded(next)
+                    }}
+                  >
+                    {group.workspace && <Folder size={13} aria-hidden="true" />}
+                    <span>{group.title}</span>
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </button>
                 </h3>
                 {group.workspace && onWorkspaceChange && (
                   <WorkspaceActions
                     workspace={group.workspace}
-                    siblings={filter || archived ? [] : projects}
+                    siblings={archived ? [] : projects}
                     onChange={onWorkspaceChange}
                   />
                 )}
               </div>
             )}
-            {group.items.map((item, index) => (
-              <div className="ha-session-row" key={item.id} {...drag(item.id, group.key, group.items)}>
-                <Button
-                  variant="ghost"
-                  title={item.title}
-                  aria-current={selected === item.id ? 'page' : undefined}
-                  className="ha-session"
-                  onClick={() => onSelect(item.id)}
-                >
-                  {item.mode === 'work' || item.work ? (
-                    <BriefcaseBusiness data-icon="inline-start" aria-label={t('workTask')} />
-                  ) : (
-                    <MessageSquare data-icon="inline-start" aria-hidden="true" />
-                  )}
-                  <span>
-                    {item.branch && t(item.branch.kind === 'side' ? 'sideChat' : 'branchChat') + ' · '}
-                    {item.title}
-                  </span>
-                  {item.attention?.waiting ? (
-                    <small className="ha-session-waiting">
-                      {t(
-                        (
-                          {
-                            approval: 'awaitingApproval',
-                            question: 'awaitingReply',
-                            plan: 'awaitingReview',
-                          } as const
-                        )[item.attention.waiting],
-                      )}
-                    </small>
-                  ) : (
-                    item.status === 'running' && (
-                      <>
-                        <i className="ha-dot" aria-hidden="true" />
-                        <span className="ha-sr-only">{t('running')}</span>
-                      </>
-                    )
-                  )}
-                </Button>
-                {onMark && item.attention && !item.archived && (
+            {!folded.has(group.key) &&
+              group.items.map((item, index) => (
+                <div className="ha-session-row" key={item.id} {...drag(item.id, group.key, group.items)}>
                   <Button
-                    className="ha-session-read"
                     variant="ghost"
-                    size="icon-sm"
-                    data-unread={item.attention.unread || undefined}
-                    data-failed={item.attention.failed || undefined}
-                    title={
-                      (item.attention.unread
-                        ? (item.attention.failed ? t('unreadFailure') : t('unreadNotice')) + ' · '
-                        : '') + t(item.attention.unread ? 'markRead' : 'markUnread')
-                    }
-                    aria-label={t(item.attention.unread ? 'markRead' : 'markUnread') + ' · ' + item.title}
-                    onClick={() => onMark(item)}
+                    title={item.title}
+                    aria-current={selected === item.id ? 'page' : undefined}
+                    className="ha-session"
+                    onKeyDown={(event) => {
+                      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+                      const list = event.currentTarget.closest('.ha-session-list')
+                      if (!list) return
+                      const rows = Array.from(list.querySelectorAll<HTMLButtonElement>('.ha-session'))
+                      const index = rows.indexOf(event.currentTarget)
+                      event.preventDefault()
+                      rows[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus()
+                    }}
+                    onClick={() => onSelect(item.id)}
                   >
-                    {item.attention.unread ? <Mail /> : <MailOpen />}
+                    {item.mode === 'work' || item.work ? (
+                      <BriefcaseBusiness data-icon="inline-start" aria-label={t('workTask')} />
+                    ) : (
+                      <MessageSquare data-icon="inline-start" aria-hidden="true" />
+                    )}
+                    <span>
+                      {item.branch && t(item.branch.kind === 'side' ? 'sideChat' : 'branchChat') + ' · '}
+                      {item.title}
+                    </span>
+                    {item.attention?.waiting ? (
+                      <small className="ha-session-waiting">
+                        {t(
+                          (
+                            {
+                              approval: 'awaitingApproval',
+                              question: 'awaitingReply',
+                              plan: 'awaitingReview',
+                            } as const
+                          )[item.attention.waiting],
+                        )}
+                      </small>
+                    ) : (
+                      item.status === 'running' && (
+                        <>
+                          <i className="ha-dot" aria-hidden="true" />
+                          <span className="ha-sr-only">{t('running')}</span>
+                        </>
+                      )
+                    )}
                   </Button>
-                )}
-                {onOrganize && (
-                  <DirectoryActions
-                    item={item}
-                    onOrganize={onOrganize}
-                    moveUp={
-                      move && index > 0 ? () => move(item.id, group.items[index - 1].id, false) : undefined
-                    }
-                    moveDown={
-                      move && index + 1 < group.items.length
-                        ? () => move(item.id, group.items[index + 1].id, true)
-                        : undefined
-                    }
-                  />
-                )}
-              </div>
-            ))}
+                  {onMark && item.attention && !item.archived && (
+                    <Button
+                      className="ha-session-read"
+                      variant="ghost"
+                      size="icon-sm"
+                      data-unread={item.attention.unread || undefined}
+                      data-failed={item.attention.failed || undefined}
+                      title={
+                        (item.attention.unread
+                          ? (item.attention.failed ? t('unreadFailure') : t('unreadNotice')) + ' · '
+                          : '') + t(item.attention.unread ? 'markRead' : 'markUnread')
+                      }
+                      aria-label={t(item.attention.unread ? 'markRead' : 'markUnread') + ' · ' + item.title}
+                      onClick={() => onMark(item)}
+                    >
+                      {item.attention.unread ? <Mail /> : <MailOpen />}
+                    </Button>
+                  )}
+                  {onOrganize && (
+                    <DirectoryActions
+                      item={item}
+                      onOrganize={onOrganize}
+                      moveUp={
+                        move && index > 0 ? () => move(item.id, group.items[index - 1].id, false) : undefined
+                      }
+                      moveDown={
+                        move && index + 1 < group.items.length
+                          ? () => move(item.id, group.items[index + 1].id, true)
+                          : undefined
+                      }
+                    />
+                  )}
+                </div>
+              ))}
           </div>
         ))}
         {!filtered.length && (
           <p className="ha-muted">
-            {filter ? t('noHistoryMatches') : archived ? t('archivedEmpty') : emptyLabel}
+            {t(archived ? 'archivedEmpty' : mode === 'work' ? 'workHistoryEmpty' : 'chatHistoryEmpty')}
           </p>
         )}
       </nav>
@@ -347,8 +466,12 @@ export function ModeSwitch({
           if (next === 'chat' || next === 'work') onChange(next)
         }}
       >
-        <ToggleGroupItem value="chat">Chat</ToggleGroupItem>
+        <ToggleGroupItem value="chat">
+          <MessageSquare aria-hidden="true" />
+          Chat
+        </ToggleGroupItem>
         <ToggleGroupItem value="work" disabled={!workEnabled}>
+          <BriefcaseBusiness aria-hidden="true" />
           Work
         </ToggleGroupItem>
       </ToggleGroup>
@@ -358,11 +481,14 @@ export function ModeSwitch({
 
 export function SplitLayout({
   embedded,
+  mode = 'chat',
+  unread,
   navigation,
   modeSwitch,
   actions,
   home = false,
   onHome,
+  onSearch,
   detail,
   children,
   workspace,
@@ -376,11 +502,14 @@ export function SplitLayout({
   restoreNavigationFocus = true,
 }: {
   embedded?: boolean
+  mode?: Mode
+  unread?: boolean
   navigation: ReactNode
   modeSwitch?: ReactNode
   actions?: ReactNode
   home?: boolean
   onHome?: () => void
+  onSearch?: () => void
   detail: ReactNode
   children: ReactNode
   workspace?: string
@@ -396,9 +525,39 @@ export function SplitLayout({
   const { t } = useLocale()
   const mobile = useMediaQuery('(max-width: 719px)')
   const dockDetails = useMediaQuery('(min-width: 1080px)')
-  const [navCollapsed, setNavCollapsed] = useState(false)
-  const collapsed = mobile || navCollapsed
-  const navLabel = navCollapsed ? t('openNavigation') : t('closeNavigation')
+  const canPin = useMediaQuery(detailOpen && dockDetails ? '(min-width: 1200px)' : '(min-width: 900px)')
+  const [pin, setPin] = useState(false)
+  const sidebar = useRef<HTMLElement>(null)
+  const pinned = pin && canPin
+  const visible = navOpen || pinned
+  const navLabel = visible ? t('closeNavigation') : t('openNavigation')
+  const newLabel = t(mode === 'work' ? 'newWork' : 'newConversation')
+  const searchLabel = t('globalSearch')
+  const closeHistory = useCallback(() => {
+    setPin(false)
+    onNavChange(false)
+    sidebar.current?.querySelector<HTMLButtonElement>('.ha-rail [aria-controls]')?.focus()
+  }, [onNavChange])
+  useEffect(() => {
+    if (embedded) return
+    function shortcut(event: KeyboardEvent) {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector('[role="dialog"]:not([hidden])')
+      )
+        return
+      if (onSearch && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        onSearch()
+      } else if (!mobile && event.key === 'Escape' && visible && !pinned) {
+        event.preventDefault()
+        closeHistory()
+      }
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [mobile, embedded, visible, pinned, closeHistory, onSearch])
   const detailLabel = detailOpen ? t('closeRunDetails') : t('openRunDetails')
   const detailId = useId()
   const navId = useId()
@@ -416,21 +575,79 @@ export function SplitLayout({
     <div
       className="ha-layout"
       data-home={home || undefined}
-      data-navigation={collapsed ? 'hidden' : undefined}
+      data-navigation={mobile ? 'hidden' : pinned ? 'pinned' : visible ? 'floating' : 'rail'}
+      onPointerDownCapture={(e) => {
+        if (
+          !mobile &&
+          navOpen &&
+          !pinned &&
+          e.target instanceof Node &&
+          e.currentTarget.contains(e.target) &&
+          !sidebar.current?.contains(e.target)
+        )
+          onNavChange(false)
+      }}
     >
       {!mobile && (
-        <aside
-          id={navId}
-          className="ha-desktop-nav"
-          aria-label={t('conversationNavigation')}
-          hidden={navCollapsed}
-        >
-          {navigation}
+        <aside ref={sidebar} className="ha-desktop-nav" aria-label={t('conversationNavigation')}>
+          <div className="ha-rail">
+            {onHome && (
+              <Tooltip label={newLabel} side="right">
+                <IconButton className="ha-new" label={newLabel} onClick={onHome}>
+                  <SquarePen />
+                </IconButton>
+              </Tooltip>
+            )}
+            <Tooltip label={navLabel} side="right">
+              <IconButton
+                ref={navigationToggleRef}
+                variant="ghost"
+                label={navLabel}
+                data-unread={unread || undefined}
+                aria-controls={navId}
+                aria-expanded={visible}
+                onClick={() => (visible ? closeHistory() : onNavChange(true))}
+              >
+                {visible ? <PanelLeftClose /> : <MessageSquareText />}
+              </IconButton>
+            </Tooltip>
+            {onSearch && (
+              <Tooltip label={searchLabel} side="right">
+                <IconButton
+                  variant="ghost"
+                  label={searchLabel}
+                  aria-keyshortcuts="Control+K Meta+K"
+                  aria-haspopup="dialog"
+                  onClick={onSearch}
+                >
+                  <Search />
+                </IconButton>
+              </Tooltip>
+            )}
+            <div className="ha-rail-foot">{actions}</div>
+          </div>
+          <div className="ha-history-panel" id={navId} hidden={!visible}>
+            {visible && (
+              <HistoryContext.Provider
+                value={{
+                  pinned,
+                  canPin,
+                  close: closeHistory,
+                  togglePin: () => {
+                    setPin(!pinned)
+                    onNavChange(pinned)
+                  },
+                }}
+              >
+                {navigation}
+              </HistoryContext.Provider>
+            )}
+          </div>
         </aside>
       )}
       <header className="ha-bar">
         <div className="ha-bar-nav">
-          {mobile ? (
+          {mobile && (
             <Dialog
               title={t('conversationNavigation')}
               side="left"
@@ -438,26 +655,18 @@ export function SplitLayout({
               onOpenChange={onNavChange}
               finalFocus={restoreNavigationFocus ? undefined : false}
               trigger={
-                <IconButton ref={navigationToggleRef} label={t('openNavigation')} variant="ghost">
-                  <PanelLeftOpen size={19} />
+                <IconButton
+                  ref={navigationToggleRef}
+                  data-unread={unread || undefined}
+                  label={t('openNavigation')}
+                  variant="ghost"
+                >
+                  <Menu size={19} />
                 </IconButton>
               }
             >
               {navigation}
             </Dialog>
-          ) : (
-            <Tooltip label={navLabel}>
-              <IconButton
-                ref={navigationToggleRef}
-                label={navLabel}
-                variant="ghost"
-                aria-expanded={!navCollapsed}
-                aria-controls={navId}
-                onClick={() => setNavCollapsed(!navCollapsed)}
-              >
-                {navCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-              </IconButton>
-            </Tooltip>
           )}
           {onHome && (
             <Button className="ha-home-link" variant="ghost" aria-label={t('home')} onClick={onHome}>
@@ -472,7 +681,7 @@ export function SplitLayout({
               <span className="ha-workspace" title={workspacePath ?? t('workspaceName', { workspace })}>
                 <Folder size={13} aria-hidden="true" />
                 <span>{workspace}</span>
-                <ChevronRight size={12} aria-hidden="true" />
+                <i aria-hidden="true">/</i>
               </span>
             )}
             <p className="ha-bar-title" title={title}>
@@ -508,10 +717,21 @@ export function SplitLayout({
               {detail}
             </Dialog>
           )}
-          {actions}
         </div>
       </header>
-      <main className="ha-main">{children}</main>
+      <main className="ha-main">
+        <OpenHistoryContext.Provider
+          value={() => {
+            if (pinned)
+              sidebar.current
+                ?.querySelector<HTMLButtonElement>('.ha-session, .ha-session-heading button')
+                ?.focus()
+            else onNavChange(true)
+          }}
+        >
+          {children}
+        </OpenHistoryContext.Provider>
+      </main>
       {dockDetails && detailOpen && (
         <aside id={detailId} aria-label={t('runDetails')} className="ha-desktop-trace">
           {detail}

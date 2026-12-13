@@ -44,6 +44,8 @@ import {
   ThemeScope,
   parseHexColor,
   themeAccents,
+  readingLayouts,
+  type ReadingLayout,
   type HexColor,
   type ThemeAccentChoice,
   LocaleScope,
@@ -51,6 +53,11 @@ import {
   Navigation,
   ModeSwitch,
   SessionList,
+  SessionSearchDialog,
+  SchedulesButton,
+  Tooltip,
+  type SessionSearchService,
+  RecentSessions,
   SplitLayout,
   Composer,
   ChatBranchActions,
@@ -79,7 +86,6 @@ import {
 } from '@lohu/ui'
 import '@lohu/ui/styles.css'
 import { Schedules } from './schedules'
-import { ProjectHistoryPanel } from './project-history'
 import { useReadReceipt, useSessionDirectory } from './session-directory'
 import { useSessionOrder } from './session-order'
 import { useModelSelection } from './model-selection'
@@ -97,6 +103,10 @@ const defaultCustomAccent = '#6d28d9'
 const loadMcpConnections = (signal: AbortSignal) => api<McpConnection[]>('extensions/mcp', undefined, signal)
 const loadPlugins = (signal: AbortSignal) =>
   api<AgentPluginSummary[]>('extensions/plugins', undefined, signal)
+const sessionSearch: SessionSearchService = {
+  find: (params, signal) => api('session-search', params, signal),
+  read: (params, signal) => api('session-search', params, signal),
+}
 const computerAccess = {
   load: async (signal: AbortSignal) =>
     (await api<{ access: ComputerAccess }>('computer-access', undefined, signal)).access,
@@ -169,12 +179,13 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const embeddedSide = window.parent !== window && new URLSearchParams(location.search).get('view') === 'side'
   const [sideId, setSideId] = useState<string>()
   const branchAttempt = useRef<{ key: string; id: string }>(null)
-  const settingsButton = useRef<HTMLButtonElement>(null)
   const composerInput = useRef<HTMLTextAreaElement>(null)
   const lastCaret = useRef<{ key: string; text: string; position: number }>(null)
   const pendingQuoteCaret = useRef<{ key: string; value: string; caret: number }>(null)
   const focusComposer = useRef(false)
   const navigationToggle = useRef<HTMLButtonElement>(null)
+  const [navigationDialog, setNavigationDialog] = useState<'search' | 'schedules' | null>(null)
+  const navigationOrigin = useRef<HTMLElement | null>(null)
   // Saves return the full runtime configuration. Apply snapshots in submission order across rows.
   const modelSaves = useRef(Promise.resolve())
   const modelRevision = useRef<string | undefined>(undefined)
@@ -306,6 +317,10 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       ? 'dark'
       : 'light'
   })
+  const [reading, setReading] = useState<ReadingLayout>(() => {
+    const saved = localStorage.getItem('lohu.readingLayout')
+    return readingLayouts.find((key) => key === saved) ?? 'compact'
+  })
   const [themeAccent, setThemeAccent] = useState<ThemeAccentChoice>(() => {
     const saved = localStorage.getItem(accentPreferenceKey)
     if (saved === 'custom') return saved
@@ -344,6 +359,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     setError(undefined)
     setStreamError(false)
     setNav(false)
+    setNavigationDialog(null)
     setDetail(false)
     setDetailView('trace')
     setPreviewPath(undefined)
@@ -519,10 +535,14 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       setAttaching(false)
     }
   }
+  function openModelSettings() {
+    navigationOrigin.current = composerInput.current
+    setSettings('models')
+  }
   function readyForWork() {
     if (unavailable) return false
     if (model) return true
-    if (!modelsConfigured) setSettings('models')
+    if (!modelsConfigured) openModelSettings()
     else setError(new LocalizedError({ code: 'WORK_MODEL_SELECTION_REQUIRED' }))
     return false
   }
@@ -862,8 +882,19 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     navigate({ mode, id: null })
     void refreshList()
   }
+  const openSearch = useCallback(() => {
+    navigationOrigin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setNav(false)
+    setNavigationDialog('search')
+  }, [])
+  const navigationFocus = () => {
+    const origin = navigationOrigin.current
+    return origin && origin !== document.body && origin.getClientRects().length
+      ? origin
+      : navigationToggle.current
+  }
   const openSettings = (event: React.MouseEvent<HTMLButtonElement>) => {
-    settingsButton.current = event.currentTarget
+    navigationOrigin.current = event.currentTarget
     setNav(false)
     setSettings('general')
   }
@@ -885,20 +916,28 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       else setNav(false)
     },
   }
+  const schedulesButton = (
+    <SchedulesButton
+      aria-haspopup="dialog"
+      onClick={(event) => {
+        navigationOrigin.current = event.currentTarget
+        setNav(false)
+        setNavigationDialog('schedules')
+      }}
+    />
+  )
+  const settingsButton = <SettingsButton onClick={openSettings} />
   const nav = (
     <Navigation
       mode={mode}
       workspace={workspaceName}
       workspacePath={boundWorkspace?.directory}
       onNew={newSession}
+      onSearch={openSearch}
       footer={
         <>
-          <Schedules
-            model={model}
-            workspaceId={recordWorkspaceId ?? draftWorkspaceId}
-            onOpenTask={(id) => navigate({ mode: 'work', id })}
-          />
-          <SettingsButton onClick={openSettings} />
+          {schedulesButton}
+          {settingsButton}
         </>
       }
     >
@@ -906,13 +945,29 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     </Navigation>
   )
   return (
-    <ThemeScope theme={theme} accent={themeAccent === 'custom' ? customAccent : themeAccent}>
+    <ThemeScope
+      theme={theme}
+      data-reading={reading}
+      accent={themeAccent === 'custom' ? customAccent : themeAccent}
+    >
       <SplitLayout
         embedded={embeddedSide}
         navigation={nav}
         home={home}
         onHome={newSession}
-        actions={<SettingsButton onClick={openSettings} />}
+        onSearch={openSearch}
+        mode={mode}
+        unread={ordered.some((item) => !item.archived && item.attention?.unread)}
+        actions={
+          <>
+            <Tooltip label={t('schedules')} side="right">
+              {schedulesButton}
+            </Tooltip>
+            <Tooltip label={t('settings')} side="right">
+              {settingsButton}
+            </Tooltip>
+          </>
+        }
         modeSwitch={
           <ModeSwitch mode={mode} workEnabled={!info || Boolean(info.workTools)} onChange={switchMode} />
         }
@@ -962,10 +1017,6 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   />
                 )
               }
-              history={
-                session &&
-                info?.projectHistory && <ProjectHistoryPanel key={session.id} sessionId={session.id} />
-              }
               view={detailView}
               onViewChange={setDetailView}
             />
@@ -986,7 +1037,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         navOpen={navOpen}
         onNavChange={setNav}
         navigationToggleRef={navigationToggle}
-        restoreNavigationFocus={settings === null}
+        restoreNavigationFocus={settings === null && navigationDialog === null}
         detailOpen={detailOpen}
         onDetailChange={setDetail}
       >
@@ -1027,9 +1078,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           }
           history={
             home ? (
-              <div className="ha-home-history">
-                <SessionList key={mode} {...sessionListProps} presentation="queue" />
-              </div>
+              <RecentSessions items={ordered} mode={mode} onSelect={sessionListProps.onSelect} />
             ) : undefined
           }
           queue={
@@ -1188,7 +1237,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                   models={selection.models}
                   providers={configuredProviders}
                   loadModels={selection.loadModels}
-                  onConfigure={() => setSettings('models')}
+                  onConfigure={openModelSettings}
                   reasoningEffort={reasoningEffort}
                   onReasoningEffortChange={(value) => {
                     if (!preset) return
@@ -1293,18 +1342,20 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                       {t('endPausedWork')}
                     </Button>
                   </div>
-                ) : (
-                  mode === 'chat' &&
-                  !embeddedSide &&
-                  id &&
-                  last?.status === 'answer' &&
-                  info?.workTools && (
-                    <WorkAction
-                      busy={sending === 'work'}
-                      disabled={blocked || !!unavailable}
-                      onStart={() => void sendWork({ sessionId: id, sourceRunId: last.id })}
-                    />
-                  )
+                ) : undefined
+              }
+              finalAction={
+                !paused &&
+                mode === 'chat' &&
+                !embeddedSide &&
+                id &&
+                last?.status === 'answer' &&
+                info?.workTools && (
+                  <WorkAction
+                    busy={sending === 'work'}
+                    disabled={blocked || !!unavailable}
+                    onStart={() => void sendWork({ sessionId: id, sourceRunId: last.id })}
+                  />
                 )
               }
             />
@@ -1313,6 +1364,27 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           ) : null}
         </ConversationPane>
       </SplitLayout>
+      <Schedules
+        open={navigationDialog === 'schedules'}
+        onOpenChange={(open) => setNavigationDialog(open ? 'schedules' : null)}
+        finalFocus={navigationFocus}
+        model={model}
+        workspaceId={recordWorkspaceId ?? draftWorkspaceId}
+        onOpenTask={(id) => navigate({ mode: 'work', id })}
+      />
+      <SessionSearchDialog
+        open={navigationDialog === 'search'}
+        onOpenChange={(open) => setNavigationDialog(open ? 'search' : null)}
+        items={items}
+        workspaces={info?.workspaces}
+        defaultWorkspaceId={info?.defaultWorkspaceId}
+        service={info?.sessionSearch ? sessionSearch : undefined}
+        finalFocus={navigationFocus}
+        onSelect={(item) => {
+          setNavigationDialog(null)
+          if (item.id !== id) navigate({ mode: sessionMode(item), id: item.id })
+        }}
+      />
       <SettingsDialog
         open={settings !== null}
         onOpenChange={(open) => setSettings(open ? 'general' : null)}
@@ -1322,9 +1394,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
             focusComposer.current = false
             return composerInput.current
           }
-          return settingsButton.current?.getClientRects().length
-            ? settingsButton.current
-            : navigationToggle.current
+          return navigationFocus()
         }}
         onLocaleChange={onLocaleChange}
         computerAccess={info?.computerAccess ? computerAccess : undefined}
@@ -1344,6 +1414,13 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         appearance={{
           value: theme,
           onChange: changeTheme,
+          reading: {
+            value: reading,
+            onChange: (next) => {
+              localStorage.setItem('lohu.readingLayout', next)
+              setReading(next)
+            },
+          },
           accent: {
             value: themeAccent,
             onChange: changeThemeAccent,

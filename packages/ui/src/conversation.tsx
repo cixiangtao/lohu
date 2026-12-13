@@ -6,6 +6,7 @@ import { useComposerReferences, type ComposerReferences } from './composer-refer
 import { MessageQuoteAction, type MessageQuoteActions } from './message-quote-action.js'
 import { cn } from 'cn'
 import {
+  ArrowDown,
   ArrowUp,
   Check,
   ChevronRight,
@@ -15,7 +16,10 @@ import {
   PanelRightOpen,
   FolderOpen,
   Pencil,
-  Paperclip,
+  Maximize2,
+  Minimize2,
+  Plus,
+  CircleCheck,
   Route,
   Search,
   Square,
@@ -68,11 +72,38 @@ export function ConversationPane({
   suggestions?: ReactNode
   history?: ReactNode
 }) {
+  const { t } = useLocale()
+  const content = useRef<HTMLDivElement>(null)
+  const [showJump, setShowJump] = useState(false)
   return (
     <div className="ha-conversation" data-empty={intro ? true : undefined}>
-      <div className="ha-content" hidden={!!intro}>
+      <div
+        ref={content}
+        className="ha-content"
+        hidden={!!intro}
+        onScroll={(e) => {
+          const pane = e.currentTarget
+          setShowJump(pane.scrollHeight - pane.scrollTop - pane.clientHeight > 72)
+        }}
+      >
         {children}
       </div>
+      {!intro && showJump && (
+        <div className="ha-jump">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('jumpToLatest')}
+            title={t('jumpToLatest')}
+            onClick={() => {
+              const pane = content.current
+              if (pane) pane.scrollTop = pane.scrollHeight
+            }}
+          >
+            <ArrowDown />
+          </Button>
+        </div>
+      )}
       {(intro || queue || composer || suggestions || history) && (
         <div className="ha-compose-region">
           {intro}
@@ -140,6 +171,8 @@ export function Composer({
   const { locale, t } = useLocale()
   const { text, attachments } = splitAttachmentPrompt(value)
   const editHelp = useId()
+  const [expanded, setExpanded] = useState(false)
+  const expandLabel = t(expanded ? 'collapseDraft' : 'expandDraft')
   const fileInput = useRef<HTMLInputElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   useImperativeHandle(inputRef, () => input.current!, [])
@@ -163,8 +196,13 @@ export function Composer({
   const sendLabel = t(onCancelEdit ? 'sendEditedPrompt' : onQueue ? 'enqueue' : 'sendTask')
   const mode = model || (profile ? profileText(profile, locale) : undefined)
   const send = () => {
-    if (!disabled && (!sendDisabled || (running && onFollowUp)) && value.trim())
-      (running ? (onFollowUp ?? onQueue) : (onQueue ?? onSend))?.(value.trim())
+    if (!disabled && (!sendDisabled || (running && onFollowUp)) && value.trim()) {
+      const dispatch = running ? (onFollowUp ?? onQueue) : (onQueue ?? onSend)
+      if (dispatch) {
+        setExpanded(false)
+        dispatch(value.trim())
+      }
+    }
   }
   return (
     <form
@@ -174,9 +212,25 @@ export function Composer({
         send()
       }}
     >
+      {workspaceControl && <div className="ha-composer-workspace">{workspaceControl}</div>}
       {mention.menu}
       {mention.notice}
-      <InputGroup className="ha-composer">
+      <InputGroup className="ha-composer" data-expanded={expanded || undefined}>
+        <Button
+          type="button"
+          className="ha-expand-draft"
+          variant="ghost"
+          size="icon-sm"
+          aria-expanded={expanded}
+          title={expandLabel}
+          aria-label={expandLabel}
+          onClick={() => {
+            setExpanded(!expanded)
+            input.current?.focus()
+          }}
+        >
+          {expanded ? <Minimize2 /> : <Maximize2 />}
+        </Button>
         {onCancelEdit && (
           <InputGroupAddon align="block-start" className="ha-composer-edit">
             <span id={editHelp}>{t(editRemovesFollowing ? 'editingEarlierPrompt' : 'editingPrompt')}</span>
@@ -241,6 +295,11 @@ export function Composer({
           aria-haspopup={referenceSource ? 'grid' : undefined}
           onKeyDown={(e) => {
             if (mention.onKeyDown(e)) return
+            if (expanded && e.key === 'Escape' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              setExpanded(false)
+              return
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
               e.preventDefault()
               send()
@@ -267,15 +326,8 @@ export function Composer({
             )}
           </InputGroupAddon>
         )}
-        <InputGroupAddon align="block-end">
-          {leadingControl ??
-            (mode && (
-              <span className="ha-mode" title={mode}>
-                <Terminal size={15} />
-                <span>{mode}</span>
-              </span>
-            ))}
-          <div className="ha-composer-actions">
+        <InputGroupAddon align="block-end" className="ha-composer-toolbar">
+          <div className="ha-composer-tools">
             {onFiles && (
               <>
                 <input
@@ -293,18 +345,28 @@ export function Composer({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
+                  className="ha-attach"
                   title={t('attachFiles')}
                   aria-label={t('attachFiles')}
                   disabled={disabled}
                   onClick={() => fileInput.current?.click()}
                 >
-                  <Paperclip aria-hidden="true" />
+                  <Plus aria-hidden="true" />
                 </Button>
               </>
             )}
             {attaching && <output>{t('uploading')}</output>}
             {references}
             {mention.trigger}
+          </div>
+          {leadingControl ??
+            (mode && (
+              <span className="ha-mode" title={mode}>
+                <Terminal size={15} />
+                <span>{mode}</span>
+              </span>
+            ))}
+          <div className="ha-composer-actions">
             {permissionsControl}
             {contextControl}
             {running ? (
@@ -332,11 +394,6 @@ export function Composer({
             )}
           </div>
         </InputGroupAddon>
-        {workspaceControl && (
-          <InputGroupAddon align="block-end" className="ha-composer-workspace">
-            {workspaceControl}
-          </InputGroupAddon>
-        )}
       </InputGroup>
     </form>
   )
@@ -516,6 +573,7 @@ export function MessageList({
   runs,
   selected,
   onInspect,
+  finalAction,
   afterLast,
   work = false,
   onApproval,
@@ -530,6 +588,7 @@ export function MessageList({
   onInspect: (id: string) => void
   fileHref?: (path: string) => string
   onPreview?: (path: string) => void
+  finalAction?: ReactNode
   afterLast?: ReactNode
   work?: boolean
   onApproval?: (id: string, allow: boolean, always?: boolean) => Promise<void>
@@ -605,7 +664,7 @@ export function MessageList({
         return (
           <article key={run.id} id={'run-' + run.id}>
             {(!work || index > 0) && (
-              <div>
+              <div className="ha-question-group">
                 <div className="ha-question">
                   <UserPrompt prompt={run.prompt} />
                 </div>
@@ -635,25 +694,33 @@ export function MessageList({
                 </div>
               ))}
             <div className="ha-response">
-              <Button
-                className="ha-inspect"
-                variant="ghost"
-                aria-label={t(calls.length ? 'viewToolCalls' : 'viewTrace', { trace: traceLabel })}
-                aria-description={tools ? t('runStatusWithTools', { status, tools }) : status}
-                aria-expanded={selected === run.id}
-                onClick={() => onInspect(run.id)}
-              >
-                <Route data-icon="inline-start" aria-hidden="true" />
-                <span className="ha-inspect-summary">
-                  <strong>{traceLabel}</strong>
-                  {tools && <small title={tools}>{tools}</small>}
-                </span>
-                <span className="ha-run-state" data-status={run.status}>
-                  <i className="ha-dot" aria-hidden="true" />
-                  {status}
-                </span>
-                <ChevronRight data-icon="inline-end" aria-hidden="true" />
-              </Button>
+              <div className="ha-response-meta">
+                <BrandMark size={25} />
+                <b>Lohu</b>
+                <Button
+                  className="ha-inspect"
+                  variant="ghost"
+                  aria-label={t(calls.length ? 'viewToolCalls' : 'viewTrace', { trace: traceLabel })}
+                  aria-description={tools ? t('runStatusWithTools', { status, tools }) : status}
+                  aria-expanded={selected === run.id}
+                  onClick={() => onInspect(run.id)}
+                >
+                  {run.status === 'answer' ? (
+                    <CircleCheck className="ha-complete" aria-hidden="true" />
+                  ) : (
+                    <Route aria-hidden="true" />
+                  )}
+                  <span className="ha-inspect-summary">
+                    <strong>{traceLabel}</strong>
+                    {tools && <small title={tools}>{tools}</small>}
+                  </span>
+                  <span className="ha-run-state" data-status={run.status}>
+                    <i className="ha-dot" aria-hidden="true" />
+                    {status}
+                  </span>
+                  <ChevronRight data-icon="inline-end" aria-hidden="true" />
+                </Button>
+              </div>
               {activity.map(({ index, channel, text }) => {
                 const active = streaming && index === activeActivity
                 return channel === 'reasoning' ? (
@@ -700,10 +767,11 @@ export function MessageList({
                     </WorkspaceFileLink>
                   </div>
                 ))}
-              {(copyableAnswer.trim() || turnActions) && (
+              {(copyableAnswer.trim() || turnActions || (run.id === last?.id && finalAction)) && (
                 <div className="ha-message-actions">
                   {copyableAnswer.trim() && <CopyMessage text={copyableAnswer} label={t('copyReply')} />}
                   {turnActions?.(run)}
+                  {run.id === last?.id && finalAction}
                 </div>
               )}
               {compact && <CompactSummary record={compact.record} />}
@@ -731,7 +799,10 @@ export function ConversationStart({
   const { t } = useLocale()
   return (
     <div className="ha-welcome">
-      <h1>{mode === 'work' ? t('newWork') : t('startTask')}</h1>
+      <h1>
+        <BrandMark size={34} />
+        {mode === 'work' ? t('newWork') : t('startTask')}
+      </h1>
       {workspacePicker ??
         (mode === 'work' ? (
           <p>{workspace ? t('workDeliverTo', { workspace }) : t('workDeliverToWorkspace')}</p>

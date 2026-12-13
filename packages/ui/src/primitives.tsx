@@ -93,12 +93,20 @@ export function IconButton({
   return <Button size="icon-lg" {...props} aria-label={label} className={cn('ha-icon', className)} />
 }
 /** Shows a tooltip in the trigger's theme scope. */
-export function Tooltip({ label, children }: { label: string; children: ReactElement }) {
+export function Tooltip({
+  label,
+  side,
+  children,
+}: {
+  label: string
+  side?: ComponentProps<typeof TooltipContent>['side']
+  children: ReactElement
+}) {
   const container = useContext(PortalTarget)
   return (
     <TooltipRoot>
       <TooltipTrigger render={children} />
-      <TooltipContent portalContainer={container} sideOffset={6}>
+      <TooltipContent portalContainer={container} side={side} sideOffset={side === 'right' ? 10 : 6}>
         {label}
       </TooltipContent>
     </TooltipRoot>
@@ -149,6 +157,7 @@ export function Dialog({
   onOpenChange,
   side = 'center',
   className,
+  initialFocus,
   finalFocus,
 }: {
   title: string
@@ -158,6 +167,7 @@ export function Dialog({
   onOpenChange?: (open: boolean) => void
   side?: 'left' | 'right' | 'center'
   className?: string
+  initialFocus?: ComponentProps<typeof DialogContent>['initialFocus']
   finalFocus?: ComponentProps<typeof DialogContent>['finalFocus']
 }) {
   const { t } = useLocale()
@@ -166,6 +176,7 @@ export function Dialog({
   // Controlled sheets can open from a message as well as from their header trigger.
   const contentProps = {
     className: cn('ha-dialog', className),
+    initialFocus,
     finalFocus: finalFocus ?? (trigger ? triggerRef : undefined),
     portalContainer,
     showCloseButton: false,
@@ -179,7 +190,7 @@ export function Dialog({
       {trigger && <DialogTrigger ref={triggerRef} render={trigger} />}
       <DialogContent {...contentProps}>
         <DialogHeader className="ha-dialog-head">
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle title={title}>{title}</DialogTitle>
           <DialogClose render={closeButton}>
             <X aria-hidden="true" />
           </DialogClose>
@@ -192,7 +203,7 @@ export function Dialog({
       {trigger && <SheetTrigger ref={triggerRef} render={trigger} />}
       <SheetContent {...contentProps} side={side}>
         <SheetHeader className="ha-dialog-head">
-          <SheetTitle>{title}</SheetTitle>
+          <SheetTitle title={title}>{title}</SheetTitle>
           <SheetClose render={closeButton}>
             <X aria-hidden="true" />
           </SheetClose>

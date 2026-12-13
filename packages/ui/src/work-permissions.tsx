@@ -77,7 +77,7 @@ export function WorkPermissionsControl({
         </Button>
       }
     >
-      <div className="ha-permission-fields">
+      <div className="ha-dialog-body ha-permission-fields">
         <label>
           <input
             type="checkbox"
@@ -88,6 +88,7 @@ export function WorkPermissionsControl({
           {t('requireRead')}
         </label>
         <PreferenceSelect
+          orientation="vertical"
           label={t('taskToolAccess')}
           description={access === 'full' ? t('taskFullAccessHelp') : undefined}
           value={access}
@@ -96,6 +97,7 @@ export function WorkPermissionsControl({
           disabled={busy}
         />
         <PreferenceSelect
+          orientation="vertical"
           label={t('filesystemScope')}
           value={sandbox}
           onChange={setSandbox}

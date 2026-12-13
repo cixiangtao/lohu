@@ -12,13 +12,13 @@ function savedIds(raw: string): string[] | undefined {
   }
 }
 
-/** Keep one sequence per mode, including rows temporarily hidden by search, grouping or archiving. */
+/** Keep one sequence per mode, including rows temporarily hidden by grouping or archiving. */
 export function useSessionOrder(mode: Mode, items: SessionSummary[]) {
   const [layout, setLayout] = useStoredDraft('lohu.sessionLayout.' + mode)
   const [raw, save] = useStoredDraft('lohu.sessionOrder.' + mode)
   const saved = useMemo(() => savedIds(raw), [raw])
   const ordered = useMemo(() => {
-    if (!saved) return items
+    if (!saved) return items.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     const remaining = new Map(items.map((item) => [item.id, item]))
     const known: SessionSummary[] = []
     for (const id of saved) {

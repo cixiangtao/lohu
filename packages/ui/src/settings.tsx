@@ -10,6 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from './components/select.js'
+import { ToggleGroup, ToggleGroupItem } from './components/toggle-group.js'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs.js'
 import { useMediaQuery } from './hooks/use-media-query.js'
 import { Alert } from './layout.js'
@@ -19,6 +20,8 @@ import { Button, Dialog } from './primitives.js'
 import {
   parseHexColor,
   themeAccents,
+  readingLayouts,
+  type ReadingLayout,
   type HexColor,
   type ThemeAccent,
   type ThemeAccentChoice,
@@ -46,6 +49,7 @@ interface SettingsSectionsProps {
   appearance?: {
     value: Appearance
     onChange: (appearance: Appearance) => void
+    reading?: { value: ReadingLayout; onChange: (layout: ReadingLayout) => void }
     accent?: {
       value: ThemeAccentChoice
       onChange: (accent: ThemeAccentChoice) => void
@@ -203,15 +207,25 @@ function SettingsSections({
             <h3>{t('themeSettings')}</h3>
           </header>
           <FieldGroup className="ha-settings-preferences">
-            <PreferenceSelect
-              label={t('appearance')}
-              value={appearance.value}
-              onChange={appearance.onChange}
-              options={[
-                { value: 'light', label: t('lightTheme') },
-                { value: 'dark', label: t('darkTheme') },
-              ]}
-            />
+            <ToggleGroup
+              className="ha-appearance"
+              aria-label={t('appearance')}
+              value={[appearance.value]}
+              onValueChange={([value]) => {
+                if (value === 'light' || value === 'dark') appearance.onChange(value)
+              }}
+            >
+              {(['light', 'dark'] as const).map((theme) => (
+                <ToggleGroupItem key={theme} value={theme}>
+                  <span aria-hidden="true" className="ha-theme-preview" data-preview={theme}>
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  {t(theme === 'light' ? 'lightTheme' : 'darkTheme')}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
             {appearance.accent && (
               <>
                 <PreferenceSelect<ThemeAccentChoice>
@@ -241,6 +255,30 @@ function SettingsSections({
                     </Suspense>
                   </div>
                 )}
+              </>
+            )}
+            {appearance.reading && (
+              <>
+                <div className="ha-reading-control">
+                  <span>{t('readingLayout')}</span>
+                  <ToggleGroup
+                    size="sm"
+                    spacing={0}
+                    value={[appearance.reading.value]}
+                    aria-label={t('readingLayout')}
+                    onValueChange={([key]) => {
+                      const layout = readingLayouts.find((item) => item === key)
+                      if (layout) appearance.reading?.onChange(layout)
+                    }}
+                  >
+                    {readingLayouts.map((key) => (
+                      <ToggleGroupItem key={key} value={key}>
+                        {t(`reading.${key}`)}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </div>
+                <p className="ha-reading-sample">{t('readingSample')}</p>
               </>
             )}
           </FieldGroup>
@@ -352,6 +390,7 @@ function AccentSwatch({ accent }: { accent: ThemeAccent }) {
 export function PreferenceSelect<Value extends string>({
   label,
   description,
+  orientation = 'horizontal',
   value,
   options,
   onChange,
@@ -359,6 +398,7 @@ export function PreferenceSelect<Value extends string>({
 }: {
   label: string
   description?: string
+  orientation?: 'horizontal' | 'vertical'
   value: Value
   options: readonly PreferenceOption<Value>[]
   onChange: (value: Value) => void
@@ -374,7 +414,11 @@ export function PreferenceSelect<Value extends string>({
     </FieldLabel>
   )
   return (
-    <Field className="ha-settings-preference" orientation="horizontal" data-disabled={disabled || undefined}>
+    <Field
+      className={orientation === 'horizontal' ? 'ha-settings-preference' : 'gap-2'}
+      orientation={orientation}
+      data-disabled={disabled || undefined}
+    >
       {description ? (
         <FieldContent>
           {heading}
@@ -396,12 +440,12 @@ export function PreferenceSelect<Value extends string>({
           id={id}
           aria-labelledby={labelId}
           aria-describedby={descriptionId}
-          className="ha-settings-select"
+          className={orientation === 'horizontal' ? 'ha-settings-select' : 'ha-stacked-select'}
         >
           {selected?.swatch && <AccentSwatch accent={selected.swatch} />}
           <SelectValue lang={selected?.lang} />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className={orientation === 'vertical' ? 'ha-stacked-options' : undefined}>
           <SelectGroup>
             {options.map(({ value, label, lang, swatch }) => (
               <SelectItem key={value} value={value} lang={lang}>

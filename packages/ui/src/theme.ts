@@ -1,3 +1,6 @@
+export const readingLayouts = ['compact', 'regular', 'relaxed'] as const
+export type ReadingLayout = (typeof readingLayouts)[number]
+
 /** Accent choices supported by the workbench, in display order. */
 export const themeAccents = ['default', 'blue', 'violet', 'teal', 'amber', 'rose'] as const
 

@@ -54,6 +54,21 @@ const test = baseTest.extend<{ page: Page }>({
   },
 })
 
+async function openHistory(page: Page, pin = false) {
+  await page.getByRole('button', { name: '打开会话导航' }).click()
+  if (pin) await page.getByRole('button', { name: '固定列表', exact: true }).click()
+}
+
+async function expectDialogFrame(dialog: Locator) {
+  await expect(dialog).toHaveCSS('border-radius', '20px')
+  await expect(dialog).toBeInViewport({ ratio: 1 })
+  const header = dialog.locator('.ha-dialog-head')
+  await expect(header).toHaveCSS('min-height', '56px')
+  await expect(header.getByRole('heading')).toHaveCSS('font-size', '15px')
+  await expect(header.getByRole('button', { name: '关闭', exact: true })).toBeInViewport({ ratio: 1 })
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+}
+
 async function openMobileSettings(page: Page) {
   await page.getByRole('button', { name: '打开会话导航' }).click()
   const navigation = page.getByRole('dialog', { name: '会话导航' })
@@ -487,7 +502,9 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
   await workMode.click()
   await expect(workMode).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('heading', { name: '新建 Work 任务' })).toBeVisible()
+  await openHistory(page)
   await expect(page.getByRole('navigation', { name: '任务记录' })).toBeVisible()
+  await page.keyboard.press('Escape')
   await compose.fill(directPrompt)
   await chatMode.click()
   await expect(compose).toHaveValue('Chat 草稿')
@@ -553,9 +570,11 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
     data: { ...direct, workspaceId: runtime.workspaces!.defaultId },
   })
   expect(conflict.status()).toBe(409)
+  await openHistory(page)
   await expect(
     page.getByRole('navigation', { name: '任务记录' }).getByRole('heading', { name: '项目甲' }),
   ).toBeVisible()
+  await page.keyboard.press('Escape')
   const directUrl = page.url()
   await compose.fill(question)
   await page.getByRole('button', { name: '上下文分析' }).click()
@@ -603,6 +622,7 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
   await page.getByRole('button', { name: `${file} 已新建`, exact: true }).click()
   const fileReview = page.getByRole('dialog', { name: file })
   await expect(fileReview.getByLabel('文件内容')).toHaveText(firstDelivery.trim())
+  await expectDialogFrame(fileReview)
   await fileReview.getByRole('button', { name: /create_document/ }).click()
   await expect(fileReview.getByText('参数', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
@@ -702,6 +722,7 @@ test.concurrent('默认 Chat 创建独立工作目录并在刷新后显示原路
   expect(path.endsWith('/' + id)).toBe(true)
   await expect.poll(() => runtime.sessions.get(id)?.runs[0]?.status).toBe('answer')
   await page.reload()
+  await openHistory(page)
   await expect(page.locator('.ha-nav-workspace')).toHaveAttribute('title', path)
   await expect(
     page.getByRole('navigation', { name: '会话记录' }).getByRole('heading', { name: '今天' }),
@@ -733,6 +754,7 @@ test.concurrent('长会话只滚动消息列表，输入框保持在视口内', 
   await expect(page.getByRole('button', { name: '复制回答' })).toBeVisible()
 
   const messages = page.locator('.ha-content')
+  const jump = page.getByRole('button', { name: '跳到最新消息' })
   for (const viewport of [
     { width: 1280, height: 720 },
     { width: 390, height: 844 },
@@ -741,11 +763,13 @@ test.concurrent('长会话只滚动消息列表，输入框保持在视口内', 
     await messages.evaluate((el) => el.scrollTo(0, 0))
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBe(viewport.height)
     await expect(composer).toBeInViewport({ ratio: 1 })
-    const scrollTop = await messages.evaluate((el) => {
-      el.scrollTop = el.scrollHeight
-      return el.scrollTop
-    })
-    expect(scrollTop).toBeGreaterThan(0)
+    await expect(jump).toBeInViewport({ ratio: 1 })
+    const view = (await messages.boundingBox())!
+    expect((await jump.boundingBox())!.y).toBeGreaterThanOrEqual(view.y + view.height)
+    await jump.click()
+    await expect(jump).toBeHidden()
+    const remaining = await messages.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+    expect(Math.abs(remaining)).toBeLessThanOrEqual(1)
     await expect(composer).toBeInViewport({ ratio: 1 })
   }
 })
@@ -761,15 +785,19 @@ test.concurrent('运行、回看、切换会话及刷新', async ({ page }) => {
   await expect(workspacePicker).toContainText('默认工作区')
   const navigation = page.getByRole('complementary', { name: '会话导航' })
   const history = navigation.getByRole('navigation', { name: '会话记录' })
+  await expect(history).toBeHidden()
+  await expect(navigation).toHaveCSS('width', '68px')
+  await expect(page.getByRole('heading', { name: '开始一个任务' })).toHaveCSS('font-size', '26px')
+  await openHistory(page, true)
   await expect(history).toBeVisible()
-  await expect(navigation.locator('.ha-nav')).toHaveCSS('background-color', 'rgb(250, 250, 250)')
+  await expect(navigation.locator('.ha-nav')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await expect(navigation.getByRole('button', { name: '新建会话', exact: true })).toHaveCSS(
     'background-color',
     'rgb(135, 78, 254)',
   )
   await expect(page.getByRole('button', { name: 'Chat', pressed: true })).toHaveCSS(
     'background-color',
-    'rgb(240, 233, 255)',
+    'rgb(255, 255, 255)',
   )
   await expect(page.getByRole('main')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await expect(
@@ -777,18 +805,20 @@ test.concurrent('运行、回看、切换会话及刷新', async ({ page }) => {
   ).toBeVisible()
   const composerFrame = page.locator('.ha-composer')
   await expect(composerFrame).toHaveCSS('background-color', 'oklch(1 0 0)')
-  await expect(composerFrame).toHaveCSS('border-top-color', 'rgb(143, 143, 143)')
-  await expect(composerFrame).toHaveCSS('border-top-left-radius', '28.8px')
+  await expect(composerFrame.locator('textarea')).toHaveCSS('font-size', '15px')
+  await expect(composerFrame).toHaveCSS('border-top-left-radius', '21px')
   await expect(page.getByRole('complementary', { name: '运行详情' })).toHaveCount(0)
   const quickTask = page.getByRole('button', { name: '查看启动方式' })
-  await expect(quickTask).toHaveCSS('background-color', 'rgb(245, 240, 255)')
-  await expect(quickTask).toHaveCSS('color', 'rgb(98, 48, 206)')
+  await expect(quickTask).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(quickTask.locator('svg')).toHaveCSS('color', 'rgb(98, 48, 206)')
   await quickTask.click()
   await expect(page.locator('main').getByText('node index.mjs', { exact: true })).toBeVisible()
   await expect(workspacePicker).toHaveCount(0)
   await expect(
     page.getByRole('navigation', { name: '会话记录' }).getByRole('heading', { name: '今天' }),
   ).toBeVisible()
+  await expect(page.locator('.ha-answer').first()).toHaveCSS('font-size', '15px')
+  await expect(page.locator('.ha-answer').first()).toHaveCSS('line-height', '26px')
   const first = page.url()
   const inspect = page.getByRole('button', { name: '查看 2 次工具调用' })
   await expect(inspect).toContainText('read_file')
@@ -800,30 +830,33 @@ test.concurrent('运行、回看、切换会话及刷新', async ({ page }) => {
   await expect(inspect).toHaveCSS('background-color', 'rgb(240, 233, 255)')
   await expect(inspect.locator('strong')).toHaveCSS('color', 'rgb(80, 38, 170)')
   await expect(details.getByRole('tab', { name: '执行轨迹', selected: true })).toHaveCSS(
-    'background-color',
-    'rgb(240, 233, 255)',
+    'color',
+    'rgb(98, 48, 206)',
   )
   await expect(details.getByText('返回最终回答')).toBeVisible()
+  await expect(details.getByRole('tab', { name: '历史' })).toHaveCount(0)
   await details.getByRole('button', { name: /read_file/ }).click()
   await expect(details.getByText('# Field Notes', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: '关闭运行详情' }).click()
   await expect(details).toHaveCount(0)
   await page.getByRole('button', { name: '收起会话导航' }).click()
   await expect(page.getByRole('navigation', { name: '会话记录' })).toBeHidden()
-  await page.getByRole('button', { name: '打开会话导航' }).click()
+  await openHistory(page, true)
   await page.getByRole('button', { name: '新建会话', exact: true }).click()
   await expect(workspacePicker).toContainText('默认工作区')
-  await navigation.getByRole('searchbox', { name: '搜索会话' }).fill('怎么启动')
   await expect(history.getByRole('button', { name: '这个项目怎么启动？', exact: true })).toBeVisible()
   await page.getByRole('textbox', { name: '任务内容' }).fill('读取不存在的文件')
   await expect(composerFrame).toHaveCSS('border-top-color', 'rgb(135, 78, 254)')
   const send = page.getByRole('button', { name: '发送任务' })
   await expect(send).toHaveCSS('background-color', 'rgb(135, 78, 254)')
-  await expect(send).toHaveCSS('border-top-left-radius', '41.6px')
+  await expect(send).toHaveCSS('border-top-left-radius', '50%')
   await send.click()
   await expect(page.getByText('工具错误：找不到指定路径', { exact: true }).first()).toBeVisible()
-  await page.getByRole('searchbox', { name: '搜索会话' }).fill('怎么启动')
-  await page.getByRole('button', { name: '这个项目怎么启动？', exact: true }).first().click()
+  await navigation.getByRole('button', { name: '全局搜索' }).click()
+  const search = page.getByRole('dialog', { name: '全局搜索' }).getByRole('searchbox')
+  await search.fill('怎么启动')
+  await search.press('ArrowDown')
+  await page.keyboard.press('Enter')
   await expect(page).toHaveURL(first)
   await page.reload()
   await expect(page.locator('main').getByText('node index.mjs', { exact: true })).toBeVisible()
@@ -837,13 +870,98 @@ test.concurrent('运行、回看、切换会话及刷新', async ({ page }) => {
   await expect(inspect).toHaveAttribute('aria-expanded', 'true')
   await expect(details.getByText('返回最终回答')).toBeVisible()
 })
+test('深色导航的图标提示向右展开，悬浮会话记录与操作菜单共用底色', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/')
+  const tip = page.locator('[data-slot="tooltip-content"][data-open]')
+  for (const name of ['打开会话导航', '定时任务', '设置']) {
+    const button = page.getByRole('button', { name, exact: true })
+    await button.hover()
+    await expect(tip).toHaveText(name)
+    await expect(tip).toHaveCSS('border-radius', '8px')
+    await expect(tip).toHaveAttribute('data-side', 'right')
+    await expect(tip).toBeInViewport({ ratio: 1 })
+  }
+  await openHistory(page)
+  const panel = page.locator('.ha-history-panel')
+  await expect(panel).toHaveCSS('border-radius', '16px')
+  await expect(panel.locator('.ha-nav')).toHaveCSS('background-color', 'rgb(32, 38, 50)')
+  await panel.getByRole('button', { name: '视图选项' }).click()
+  const menu = page.getByRole('dialog', { name: '视图选项' })
+  await expect(menu).toHaveCSS('background-color', 'rgb(32, 38, 50)')
+  await expect(menu.getByRole('button', { name: '平铺显示' })).toHaveCSS('border-radius', '10px')
+})
+
+test('紧凑排版、编辑区与会话导航切换时保留草稿和单屏布局', async ({ page }) => {
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const history = page.getByRole('navigation', { name: '会话记录' })
+  const layout = page.locator('.ha-layout')
+  const draft = '请保留当前草稿'
+  await input.fill(draft)
+  const original = await input.boundingBox()
+  await button('展开编辑').click()
+  await expect(input).toBeFocused()
+  expect((await input.boundingBox())!.height).toBeGreaterThan(original!.height)
+  await input.press('Escape')
+  await expect(button('展开编辑')).toHaveAttribute('aria-expanded', 'false')
+  await expect(input).toHaveValue(draft)
+  await input.press('Control+k')
+  const panel = page.getByRole('dialog', { name: '全局搜索' })
+  const search = panel.getByRole('searchbox')
+  await expect(search).toBeFocused()
+  await expectDialogFrame(panel)
+  await expect(layout).toHaveAttribute('data-navigation', 'rail')
+  await search.fill('没有这个会话-测试')
+  await expect(panel.getByText('没有匹配的记录')).toBeVisible()
+  await search.press('Escape')
+  await expect(search).toHaveValue('')
+  await search.press('Escape')
+  await expect(panel).toBeHidden()
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue(draft)
+  await openHistory(page, true)
+  await expect(layout).toHaveAttribute('data-navigation', 'pinned')
+  await input.click()
+  await expect(history).toBeVisible()
+  await button('取消固定列表').click()
+  await input.click()
+  await expect(history).toBeHidden()
+  await expect(button('最近会话')).toHaveCount(0)
+  await expect(button('全局搜索')).toHaveCount(1)
+  await button('设置').click()
+  await page.getByRole('tab', { name: '主题', exact: true }).click()
+  await expect(button('紧凑')).toHaveAttribute('aria-pressed', 'true')
+  await button('标准').click()
+  await expect(page.locator('.ha-reading-sample')).toHaveCSS('font-size', '16px')
+  await expect(page.locator('.ha-reading-sample')).toHaveCSS('line-height', '26px')
+  await button('紧凑').click()
+  await page.keyboard.press('Escape')
+  await expect(input).toHaveValue(draft)
+  await expect(input).toHaveCSS('font-size', '15px')
+  for (const width of [1080, 720, 390, 320]) {
+    await page.setViewportSize({ width, height: 680 })
+    await expect(input).toHaveCSS('font-size', width < 720 ? '16px' : '15px')
+    await expect(input).toHaveValue(draft)
+    await expect(button('发送任务')).toBeInViewport({ ratio: 1 })
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollHeight <= innerHeight &&
+          document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true)
+  }
+})
+
 test.concurrent('手机独立面板、主题与键盘退出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   await openMobileSettings(page)
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
   await settings.getByRole('tab', { name: '主题' }).click()
-  await chooseSetting(page, settings.getByRole('combobox', { name: '外观' }), '深色')
+  await settings.getByRole('button', { name: '深色', exact: true }).click()
   await expect(page.locator('[data-lohu-theme]')).toHaveAttribute('data-lohu-theme', 'dark')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -928,28 +1046,29 @@ test.concurrent('编辑草稿时保留百分比，切换会话或模型时清除
     (req) => req.url().endsWith('/api/context') && req.postDataJSON().prompt === '甲',
   )
   await input.fill('甲')
-  await expect(trigger).toHaveText('10%')
+  await expect(trigger).toHaveText('输入 10%')
   await firstRequest
   await input.fill('甲乙')
-  await expect(trigger).toHaveText('10%')
+  await expect(trigger).toHaveText('输入 10%')
   await trigger.click()
   const dialog = page.getByRole('dialog', { name: '上下文分析' })
   await expect(dialog.getByText('上次估算（更新中）')).toBeVisible()
   await expect(dialog.getByRole('meter')).toHaveAttribute('value', '100')
   gate.emit('drafts')
-  await expect(trigger).toHaveText('30%')
+  await expect(trigger).toHaveText('输入 30%')
   await expect(dialog.getByText('下次请求预计输入')).toBeVisible()
   await expect(dialog.getByRole('meter')).toHaveAttribute('value', '300')
   await page.keyboard.press('Escape')
+  await openHistory(page)
   await page.getByRole('navigation', { name: '会话记录' }).getByRole('button', { name: '另一段对话' }).click()
   await expect(trigger).toHaveText('上下文')
   gate.emit('session')
-  await expect(trigger).toHaveText('50%')
+  await expect(trigger).toHaveText('输入 50%')
   await page.getByRole('button', { name: /选择模型，当前/ }).click()
   await page.getByRole('button', { name: 'GPT-6.2 Astra', exact: true }).click()
   await expect(trigger).toHaveText('上下文')
   gate.emit('model')
-  await expect(trigger).toHaveText('70%')
+  await expect(trigger).toHaveText('输入 70%')
 })
 
 test.concurrent('在手机上查看上下文预览，随草稿更新并在请求失败后恢复', async ({ page }) => {
@@ -998,6 +1117,7 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   await expect(
     dialog.getByText('剩余', { exact: false }).filter({ has: page.getByTitle('57,530 Token') }),
   ).toBeVisible()
+  await expect(dialog).toHaveCSS('border-radius', '16px')
   await expect(dialog).toBeInViewport({ ratio: 1 })
   await page.keyboard.press('Escape')
   fail = true
@@ -1500,6 +1620,11 @@ test.concurrent('Work 独立审批与额外目录随任务恢复，新任务沿�
   const taskButton = page.getByRole('button', { name: /^任务权限，当前为/ })
   const permissions = page.getByRole('dialog', { name: '任务权限', exact: true })
   await taskButton.click()
+  await expectDialogFrame(permissions)
+  await expect(permissions.getByRole('combobox', { name: '文件与命令权限' })).toHaveCSS(
+    'border-radius',
+    '12px',
+  )
   await permissions.getByRole('textbox', { name: '额外可写目录' }).fill(extra)
   await permissions.getByRole('button', { name: '保存', exact: true }).click()
   await expect(permissions).toBeHidden()
@@ -1915,6 +2040,7 @@ test('会话模型独立恢复，未发送的选择和新会话默认值互不�
   await expect(picker).toContainText('GPT-6.2 Sol')
   await choose('GPT-5.6 Luna')
   const second = await ask('第二份方案', 'gpt-5.6-luna')
+  await openHistory(page)
   await page.getByTitle('第一份方案', { exact: true }).click()
   await page.reload()
   await expect(picker).toContainText('GPT-6.2 Astra')
@@ -2419,7 +2545,7 @@ test.concurrent('从设置列表管理连接，并在手机上挑选近期模型
   await expect(menu).toHaveCount(0)
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
   await expect(settings).toHaveCSS('position', 'fixed')
-  await expect(settings).toHaveCSS('border-top-left-radius', '41.6px')
+  await expectDialogFrame(settings)
   await expect(settings).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   const settingsTabs = settings.getByRole('tablist', { name: '设置分区' })
   await expect(settingsTabs).toHaveAttribute('data-orientation', 'horizontal')
@@ -2624,11 +2750,14 @@ test('桌面设置分区支持方向键导航并保存外观', async ({ page }) 
   expect(sidebar!.x + sidebar!.width).toBeLessThanOrEqual(content!.x)
   expect(sidebar!.y).toBe(content!.y)
 
-  await expect(preferences.getByRole('combobox', { name: '外观' })).toHaveCount(0)
+  await expect(preferences.getByRole('button', { name: '浅色' })).toHaveCount(0)
   await general.press('ArrowDown')
   await expect(theme).toBeFocused()
-  const appearance = settings.getByRole('tabpanel', { name: '主题' }).getByRole('combobox', { name: '外观' })
-  await expect(appearance).toHaveCSS('background-color', 'oklch(1 0 0)')
+  const light = settings.getByRole('button', { name: '浅色', exact: true })
+  const dark = settings.getByRole('button', { name: '深色', exact: true })
+  await expect(light).toHaveAttribute('aria-pressed', 'true')
+  const accent = settings.getByRole('combobox', { name: '主题色' })
+  await expect(accent).toHaveCSS('background-color', 'oklch(1 0 0)')
   await theme.press('ArrowDown')
   await expect(models).toBeFocused()
   await expect(models).toHaveAttribute('aria-selected', 'true')
@@ -2636,23 +2765,23 @@ test('桌面设置分区支持方向键导航并保存外观', async ({ page }) 
 
   await models.press('ArrowUp')
   await expect(theme).toBeFocused()
-  await appearance.press('Enter')
+  await accent.press('Enter')
   const options = page.getByRole('listbox')
   await expect(options).toBeVisible()
   await expect(options.getByRole('option', { selected: true })).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(options).toHaveCount(0)
   await expect(settings).toBeVisible()
-  await expect(appearance).toBeFocused()
-  await appearance.press('Enter')
-  await expect(options.getByRole('option', { selected: true })).toBeFocused()
-  await page.keyboard.press('End')
-  await expect(options.getByRole('option', { name: '深色' })).toBeFocused()
+  await expect(accent).toBeFocused()
+  await light.press('ArrowRight')
+  await expect(dark).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(appearance.locator('[data-slot="select-value"]')).toHaveText('深色')
+  await expect(dark).toHaveAttribute('aria-pressed', 'true')
   await expect(settings).toHaveCSS('background-color', 'rgb(32, 38, 50)')
-  await appearance.click()
-  await expect(options.getByRole('option', { name: '深色' })).toHaveAttribute('aria-selected', 'true')
+  await settings.getByRole('button', { name: '宽松' }).click()
+  await expect(settings.locator('.ha-reading-sample')).toHaveCSS('font-size', '16px')
+  await accent.press('Enter')
+  await expect(options.getByRole('option', { selected: true })).toBeFocused()
   await expect(options.locator('..')).toHaveCSS('background-color', 'rgb(32, 38, 50)')
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
@@ -2660,7 +2789,9 @@ test('桌面设置分区支持方向键导航并保存外观', async ({ page }) 
   await page.reload()
   await trigger.click()
   await theme.click()
-  await expect(appearance.locator('[data-slot="select-value"]')).toHaveText('深色')
+  await expect(dark).toHaveAttribute('aria-pressed', 'true')
+  await expect(settings.getByRole('button', { name: '宽松' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.ha-composer textarea')).toHaveCSS('font-size', '16px')
 })
 
 test('主题色立即生效、随外观适配并保留到刷新后', async ({ page }) => {
@@ -2689,7 +2820,7 @@ test('主题色立即生效、随外观适配并保留到刷新后', async ({ pa
   await expect(value).toHaveText('蓝色')
   await expect(send).toHaveCSS('background-color', 'rgb(29, 78, 216)')
 
-  await chooseSetting(page, settings.getByRole('combobox', { name: '外观' }), '深色')
+  await settings.getByRole('button', { name: '深色', exact: true }).click()
   await expect(value).toHaveText('蓝色')
   await expect(send).toHaveCSS('background-color', 'rgb(147, 197, 253)')
 
@@ -2747,7 +2878,7 @@ test('自定义主题色支持精确输入和取色，切换预设后仍可恢�
   await hex.fill('369')
   await hex.press('Enter')
   await expect(hex).toHaveValue('#336699')
-  await chooseSetting(page, settings.getByRole('combobox', { name: '外观' }), '深色')
+  await settings.getByRole('button', { name: '深色', exact: true }).click()
   await expect(hex).toHaveValue('#336699')
   await expect(send).toHaveCSS('background-color', 'rgb(132, 163, 193)')
   await chooseSetting(page, accent, '默认')
@@ -2821,7 +2952,7 @@ test('附件、会话引用和定时任务管理可从工作台直接操作', as
   const fullImage = imageDialog.getByRole('img', { name: imageName })
   await expect(fullImage).toBeVisible()
   expect(await fullImage.evaluate((img: HTMLImageElement) => img.naturalHeight)).toBe(96)
-  expect(await imageDialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await expectDialogFrame(imageDialog)
   await page.keyboard.press('Escape')
   await page.setViewportSize(desktop)
   await composer.evaluate((element) => {
@@ -2848,6 +2979,7 @@ test('附件、会话引用和定时任务管理可从工作台直接操作', as
   ).toBeVisible()
   await page.getByRole('button', { name: '定时任务', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '定时任务' })
+  await expectDialogFrame(dialog)
   await dialog.getByLabel('执行要求').fill('生成本周摘要')
   await dialog.getByRole('button', { name: '创建定时任务' }).click()
   await expect(dialog.getByText('生成本周摘要', { exact: true })).toBeVisible()
@@ -2858,6 +2990,25 @@ test('附件、会话引用和定时任务管理可从工作台直接操作', as
   await dialog.getByRole('button', { name: '删除', exact: true }).click()
   await expect(dialog.getByText('生成本周摘要', { exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '定时任务', exact: true })).toBeFocused()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await openHistory(page)
+  const drawer = page.getByRole('dialog', { name: '会话导航' })
+  await expect(drawer).toHaveCSS('border-radius', '0px')
+  await drawer.getByRole('button', { name: '定时任务', exact: true }).click()
+  await expect(drawer).toHaveCount(0)
+  await expect(page.locator('[data-slot="dialog-overlay"]')).toHaveCSS(
+    'background-color',
+    'rgba(17, 15, 42, 0.19)',
+  )
+  await expect(dialog.getByRole('button', { name: '关闭', exact: true })).toHaveCSS('width', '44px')
+  await dialog.getByLabel('执行要求').fill('第一行\n'.repeat(60))
+  await dialog.getByLabel('重复').selectOption('once')
+  await expect(dialog.locator('input[type="datetime-local"]')).toBeInViewport({ ratio: 1 })
+  await expectDialogFrame(dialog)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: '打开会话导航' })).toBeFocused()
+  await page.setViewportSize(desktop)
   await page.getByRole('button', { name: /选择模型，当前/ }).click()
   await page.getByRole('button', { name: '本地测试模式', exact: true }).click()
   const runRequest = page.waitForRequest(
@@ -3102,7 +3253,10 @@ test('会话预览保留 PDF 页码并交付修订原件，文件树可看源码
   ).toBe(true)
 })
 
-test.concurrent('手机从同工作区的正文命中核对原文，打开对应的会话轮次', async ({ page, onTestFinished }) => {
+test.concurrent('手机全局搜索支持跨工作区检索、工作区筛选、原文分页与会话定位', async ({
+  page,
+  onTestFinished,
+}) => {
   const root = await mkdtemp(join(tmpdir(), 'lohu-history-web-'))
   await mkdir(join(root, 'other'))
   const runtime = await createRuntime({ directory: root, database: ':memory:', profile: 'scripted' })
@@ -3136,11 +3290,13 @@ test.concurrent('手机从同工作区的正文命中核对原文，打开对应
   const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(origin + '/?session=' + second)
-  await page.getByRole('button', { name: '打开运行详情' }).click()
-  await page.getByRole('tab', { name: '历史', exact: true }).click()
-  const panel = page.getByRole('tabpanel', { name: '历史' })
+  await openHistory(page)
+  await page.getByRole('button', { name: '全局搜索' }).click()
+  const panel = page.getByRole('dialog', { name: '全局搜索' })
+  await expect(page.getByRole('dialog', { name: '会话导航' })).toBeHidden()
   await panel.getByRole('searchbox').fill('配色决议')
-  await panel.getByRole('button', { name: '查找' }).click()
+  await expect(panel.getByText(/PRIVATE/)).toBeVisible()
+  await chooseSetting(page, panel.getByRole('combobox', { name: '筛选工作区' }), '默认工作区')
   const result = panel.getByRole('button', { name: /项目周会.*ZX-71/ })
   await expect(result).toBeVisible()
   await expect(panel.getByText(/PRIVATE/)).toHaveCount(0)
@@ -3339,6 +3495,7 @@ test('从 @ 目录下钻引用带空格的文件，Chat 读取后将剪贴板里
   const path = '素材 目录/最终 方案.md'
   await mkdir(join(directory, '素材 目录'), { recursive: true })
   await writeFile(join(directory, path), '文档版本 v1')
+  for (let i = 0; i < 8; i++) await writeFile(join(directory, `参考资料-${i}.txt`), '')
   const gate = new EventEmitter()
   const release = once(gate, 'release')
   const settings = await openModelSettings(join(root, 'models.json'))
@@ -3397,6 +3554,28 @@ test('从 @ 目录下钻引用带空格的文件，Chat 读取后将剪贴板里
   await page.goto(origin)
   const input = page.getByRole('textbox', { name: '任务内容' })
   const options = page.getByRole('grid', { name: '引用候选' })
+  const suggestions = page.locator('.ha-reference-menu')
+  const editor = page.locator('.ha-composer')
+  await page.setViewportSize({ width: 320, height: 568 })
+  for (const expanded of [false, true]) {
+    if (expanded) await page.getByRole('button', { name: '展开编辑' }).click()
+    await input.fill('@')
+    await expect(options.getByRole('button', { name: '参考资料-7.txt' })).toBeVisible()
+    await expect(suggestions).toHaveAttribute('data-side', expanded ? 'top' : 'bottom')
+    await expect(suggestions).toBeInViewport({ ratio: 1 })
+    await expect(options.getByRole('row').first()).toBeInViewport({ ratio: 1 })
+    expect(await suggestions.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    const before = await editor.boundingBox()
+    await input.press('ArrowUp')
+    await expect(options.getByRole('row').last()).toHaveAttribute('aria-selected', 'true')
+    await expect(options.getByRole('row').last()).toBeInViewport({ ratio: 1 })
+    expect(await editor.boundingBox()).toEqual(before)
+    await input.press('Escape')
+    await expect(suggestions).toBeHidden()
+    await input.fill('')
+  }
+  await input.press('Escape')
+  await page.setViewportSize({ width: 390, height: 844 })
   await input.fill('user@example.org')
   await expect(options).toHaveCount(0)
   await input.fill('@素材')
@@ -3514,7 +3693,8 @@ test('手机选择回答的一段原文，分别加入当前草稿和另一个 W
     .join('\n')
   const sourceDraft = '来源草稿\n\n' + block + '\n\n补充要求'
   const quoteHere = page.getByRole('button', { name: '引用到草稿', exact: true })
-  await expect(quoteHere).toBeInViewport()
+  await expect(page.locator('.ha-quote-selection')).toBeInViewport({ ratio: 1 })
+  await expect(quoteHere).toHaveCSS('min-height', '44px')
   await quoteHere.click()
   await expect(input).toHaveValue(sourceDraft)
   await expect(input).toBeFocused()
@@ -3528,6 +3708,7 @@ test('手机选择回答的一段原文，分别加入当前草稿和另一个 W
   await page.getByRole('button', { name: '引用到其他会话', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '引用到其他会话' })
   await expect(dialog.locator('blockquote')).toHaveText(excerpt)
+  await expectDialogFrame(dialog)
   await dialog.getByRole('combobox', { name: '选择目标会话' }).selectOption(target)
   await dialog.getByRole('button', { name: '引用到草稿' }).click()
   await expect(page).toHaveURL(origin + '/?mode=work&session=' + target)
@@ -3630,6 +3811,7 @@ test('两个浏览器同步另一项 Work 的运行、待交互和阅读标记',
   const other = await second.newPage()
   const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port + '/?mode=work'
   await Promise.all([page.goto(url), other.goto(url)])
+  await Promise.all([openHistory(page), openHistory(other)])
   const nav = (p: Page) => p.getByRole('complementary', { name: '会话导航' })
   const row = (p: Page) =>
     nav(p)
@@ -3682,6 +3864,7 @@ test('两个浏览器同步另一项 Work 的运行、待交互和阅读标记',
   await markUnread(other).click()
   await expect(markRead(page)).toBeAttached()
   await page.reload()
+  await openHistory(page)
   await expect(markRead(page)).toBeAttached()
   await page.bringToFront()
   await row(page).getByTitle(title, { exact: true }).click()
@@ -3787,10 +3970,13 @@ test('重命名并置顶来源会话，归档后在手机恢复并从分支返�
     page.locator('.ha-session-row').filter({ has: page.getByRole('button', { name: title, exact: true }) })
   const menu = page.getByRole('dialog', { name: '会话操作' })
   const more = (title: string) => row(title).getByRole('button', { name: '会话操作' })
+  await openHistory(page)
   await more(original).click()
   await menu.getByRole('button', { name: '重命名' }).click()
   const field = menu.getByRole('textbox', { name: '会话名称' })
   await expect(field).toBeFocused()
+  await expect(menu).toHaveCSS('border-radius', '16px')
+  await expect(field).toHaveCSS('border-radius', '12px')
   await field.fill(' ')
   await expect(menu.getByRole('button', { name: '保存' })).toBeDisabled()
   await field.fill(renamed)
@@ -3858,6 +4044,52 @@ async function openDirectoryFixture() {
   }
 }
 
+test('首页全局搜索合并同会话标题和正文，支持分页、筛选和打开归档的 Work', async ({
+  page,
+  onTestFinished,
+}) => {
+  const fixture = await openDirectoryFixture()
+  onTestFinished(() => fixture.close())
+  const { origin, projects, chat, runtime } = fixture
+  const { sessions } = runtime
+  const report = chat('行程周报', projects[0].id)
+  const id = crypto.randomUUID()
+  const work = sessions.beginWork!(id, '整理周报', undefined, projects[1].id)!
+  sessions.append(work, { kind: 'answer', text: '周报已生成' })
+  sessions.organize!(id, { action: 'archive' })
+  for (let index = 0; index < 8; index++) {
+    const run = sessions.begin(report, 'model', '更新进度')
+    sessions.append(run, { kind: 'answer', text: '行程规划第 ' + index + ' 版' })
+  }
+  await page.goto(origin)
+  await expect(page.getByRole('main').getByText('行程周报')).toBeVisible()
+  await page.keyboard.press('Meta+k')
+  const panel = page.getByRole('dialog', { name: '全局搜索' })
+  const field = panel.getByRole('searchbox')
+  await expect(field).toBeFocused()
+  await field.fill('行程')
+  await expect(panel.locator('.ha-search-snippet')).toHaveCount(6)
+  await expect(panel.locator('.ha-search-session strong')).toHaveText(['行程周报'])
+  await panel.getByRole('button', { name: '下一页' }).click()
+  await expect(panel.locator('.ha-search-snippet')).toHaveText(['行程规划第 1 版', '行程规划第 0 版'])
+  const result = panel.getByRole('button', { name: /行程规划第 0 版/ })
+  await result.click()
+  await expect(panel.locator('pre')).toHaveText('行程规划第 0 版')
+  await page.keyboard.press('Escape')
+  await expect(result).toBeFocused()
+  await field.fill('周报')
+  await expect(panel.locator('.ha-search-snippet')).toHaveText(['周报已生成'])
+  await expect(panel.locator('.ha-search-session strong')).toHaveCount(2)
+  await chooseSetting(page, panel.getByRole('combobox', { name: '筛选工作区' }), '乙项目')
+  await expect(panel.locator('.ha-search-session strong')).toHaveText(['整理周报'])
+  await expect(panel.getByText(/已归档.*乙项目/)).toBeVisible()
+  await expect(panel.locator('.ha-search-snippet')).toHaveText(['周报已生成'])
+  await field.press('Enter')
+  await expect(page).toHaveURL(origin + '/?mode=work&session=' + id)
+  await expect(page.getByRole('button', { name: '恢复会话' })).toBeVisible()
+  await expect(page.locator('.ha-answer')).toContainText('周报已生成')
+})
+
 test('平铺会话可跨项目拖动，手动顺序在归档、恢复和手机刷新后保留', async ({ page, onTestFinished }) => {
   const fixture = await openDirectoryFixture()
   onTestFinished(() => fixture.close())
@@ -3866,6 +4098,7 @@ test('平铺会话可跨项目拖动，手动顺序在归档、恢复和手机�
   const price = chat('报价', projects[1].id)
   chat('交稿')
   await page.goto(origin)
+  await openHistory(page)
   const nav = page.getByRole('navigation', { name: '会话记录' })
   const rows = nav.locator('.ha-session-row')
   const view = page.getByRole('dialog', { name: '视图选项' })
@@ -3890,12 +4123,14 @@ test('平铺会话可跨项目拖动，手动顺序在归档、恢复和手机�
   await expect(rows).toHaveText(['需求', '交稿', '报价'])
   await page.setViewportSize({ width: 390, height: 844 })
   await page.reload()
+  await openHistory(page)
   await expect(rows).toHaveText(['需求', '交稿', '报价'])
   await more('报价').click()
   await menu.getByRole('button', { name: '上移' }).click()
   await expect(rows).toHaveText(['需求', '报价', '交稿'])
   await runtime.start(price, '新一轮').done
   await page.reload()
+  await openHistory(page)
   await expect(rows).toHaveText(['需求', '报价', '交稿'])
   await page.getByRole('button', { name: '视图选项' }).click()
   await expect(view.getByRole('button', { name: '手动排序' })).toHaveAttribute('aria-pressed', 'true')
@@ -3919,6 +4154,7 @@ test('工作区改名与排序同步到另一页，移除时保留草稿和原�
   const other = await page.context().newPage()
   await other.goto(origin + '/?session=' + source)
   await page.goto(origin)
+  await Promise.all([openHistory(page, true), openHistory(other, true)])
   const picker = page.getByRole('button', { name: /^选择工作区，当前/ })
   const menu = page.getByRole('dialog', { name: '选择工作区', exact: true })
   const actions = page.getByRole('dialog', { name: '工作区操作' })
