@@ -233,14 +233,17 @@ export interface ProjectSessionEntry {
   source?: WorkSource
 }
 
+export interface HistoryRecords {
+  runs(order: 'oldest' | 'newest', session?: string): Iterable<{ run: Run; session: ProjectSessionEntry }>
+  read(session: string, run: string): Run | undefined
+}
+
 /** Scoped to one persisted workspace binding and the caller's pinned handoff. */
-export interface ProjectHistory {
+export interface ProjectHistory extends HistoryRecords {
   sessionId: string
   sourceId?: string
   workspace: Workspace
   list(skip: number, limit: number, parent?: string): ProjectSessionEntry[]
-  runs(order: 'oldest' | 'newest', session?: string): Iterable<{ run: Run; session: ProjectSessionEntry }>
-  read(session: string, run: string): Run | undefined
 }
 
 export type QueueClaim = Pick<QueuedPrompt, 'id' | 'revision'>
@@ -257,6 +260,8 @@ export interface SessionQueueStore {
 export interface SessionStore {
   queue?: SessionQueueStore
   projectHistory?(session: string): ProjectHistory | undefined
+  /** Local operator search across visible turns. Never supply this to a model tool. */
+  sessionSearch?(workspaceId?: string): HistoryRecords
   outputs?: StoredOutputs
   /** Appends operator or host metadata to an existing turn, including a completed turn. */
   annotate?(

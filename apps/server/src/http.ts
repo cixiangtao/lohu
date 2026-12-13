@@ -278,6 +278,7 @@ export function webServer(
     sessionOrganization: !!runtime.sessions.organize,
     workspaceOrganization: !!runtime.workspaces?.organize,
     projectHistory: Boolean(runtime.projectHistory) || undefined,
+    sessionSearch: Boolean(runtime.sessionSearch) || undefined,
     workspaces: visibleWorkspaces(),
   })
   function workbenchTools(locale: Locale) {
@@ -730,15 +731,22 @@ export function webServer(
         return send(res, 200, { ok: true })
       }
       const historyRoute = /^\/api\/sessions\/([a-f0-9-]{36})\/history$/.exec(path)
-      if (method === 'POST' && historyRoute && runtime.projectHistory) {
-        const history = runtime.projectHistory(historyRoute[1])
-        if (!history) return fail(404, 'SESSION_NOT_FOUND')
+      const operatorSearch = path === '/api/session-search' && runtime.sessionSearch
+      if (method === 'POST' && (operatorSearch || (historyRoute && runtime.projectHistory))) {
         const input = await readJson(req).catch(() => undefined)
         if (!input || typeof input !== 'object' || Array.isArray(input))
           return fail(400, 'TOOL_HISTORY_ARGUMENTS')
+        const workspaceId = operatorSearch && 'workspaceId' in input ? input.workspaceId : undefined
+        if (workspaceId !== undefined && workspaceId !== 'ungrouped' && !isId(workspaceId))
+          return fail(400, 'TOOL_HISTORY_ARGUMENTS')
+        const history = operatorSearch
+          ? operatorSearch(workspaceId)
+          : historyRoute && runtime.projectHistory?.(historyRoute[1])
+        if (!history) return fail(404, 'SESSION_NOT_FOUND')
         if ('query' in input && typeof input.query === 'string') {
           const skip = 'skip' in input ? input.skip : 0
-          if (typeof skip !== 'number') return fail(400, 'TOOL_HISTORY_ARGUMENTS')
+          if (typeof skip !== 'number' || (operatorSearch && !input.query.trim()))
+            return fail(400, 'TOOL_HISTORY_ARGUMENTS')
           const controller = new AbortController()
           const abort = () => controller.abort()
           res.on('close', abort)

@@ -6,7 +6,7 @@ import {
   type WorkspaceHistoryResults,
 } from '@lohu/protocol'
 import { scheduler } from 'node:timers/promises'
-import type { ProjectHistory, ToolService, StoredOutputs } from '../contracts.ts'
+import type { HistoryRecords, ProjectHistory, ToolService, StoredOutputs } from '../contracts.ts'
 
 interface HistoryView {
   current: readonly Run[]
@@ -238,7 +238,7 @@ async function search<L extends object>(
 }
 
 export async function searchProjectHistory(
-  project: ProjectHistory,
+  project: HistoryRecords,
   query: string,
   skip: number,
   outputs?: StoredOutputs,
@@ -251,7 +251,7 @@ export async function searchProjectHistory(
       yield {
         run,
         location: {
-          scope: 'workspace' as const,
+          ...('workspace' in project && { scope: 'workspace' as const }),
           session_id: session.session_id,
           mode: session.mode,
           title: session.title,
@@ -299,7 +299,7 @@ function readRecord(
 }
 
 export function readProjectHistory(
-  project: ProjectHistory,
+  project: HistoryRecords,
   sessionId: string,
   runId: string,
   event: number,

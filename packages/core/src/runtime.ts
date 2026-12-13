@@ -30,6 +30,7 @@ import {
   ToolOutcomeUnknown,
   WorkspaceError,
   type AgentEvent,
+  type HistoryRecords,
   type LoopInput,
   type OutputPayload,
   type LoopService,
@@ -195,6 +196,15 @@ export async function createRuntime(config: RuntimeConfig) {
 
   const sessions = service(ctx, 'sessions')
   const projectFor = sessions.projectHistory?.bind(sessions)
+  const operatorSearch = sessions.sessionSearch?.bind(sessions)
+  function historyReader(records: HistoryRecords) {
+    return {
+      search: (query: string, skip: number, signal?: AbortSignal) =>
+        searchProjectHistory(records, query, skip, sessions.outputs, signal),
+      read: (session: string, run: string, event: number, offset: number) =>
+        readProjectHistory(records, session, run, event, offset, sessions.outputs),
+    }
+  }
   const emptyHistory = createHistoryTools(
     () => ({ current: [], source: [] }),
     sessions.outputs,
@@ -840,17 +850,12 @@ export async function createRuntime(config: RuntimeConfig) {
     },
     sessions,
     queue,
+    sessionSearch: operatorSearch && ((workspaceId?: string) => historyReader(operatorSearch(workspaceId))),
     projectHistory:
       projectFor &&
       ((sessionId: string) => {
         const project = projectFor(sessionId)
-        if (!project) return
-        return {
-          search: (query: string, skip: number, signal?: AbortSignal) =>
-            searchProjectHistory(project, query, skip, sessions.outputs, signal),
-          read: (peer: string, run: string, event: number, offset: number) =>
-            readProjectHistory(project, peer, run, event, offset, sessions.outputs),
-        }
+        return project && historyReader(project)
       }),
     async fileReferences(
       scope: Pick<SessionScope, 'sessionId' | 'workspaceId'>,

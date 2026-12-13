@@ -299,6 +299,7 @@ export interface RuntimeInfo {
   defaultWorkspaceId?: string
   managedWorkspaces?: boolean
   projectHistory?: boolean
+  sessionSearch?: boolean
   chatEditing?: boolean
   chatBranching?: boolean
   sessionReadState?: boolean
@@ -323,7 +324,7 @@ export type WorkspaceAction =
   | { action: 'move'; target: string; after: boolean }
   | { action: 'remove' }
 
-/** A visible turn in another session bound to the same workspace. */
+/** A visible entry returned by workspace history or the operator's session search. */
 export interface WorkspaceHistoryHit {
   session_id: string
   title: string

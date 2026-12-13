@@ -6,7 +6,7 @@ import { openSessionAttention } from './session-attention.ts'
 import { openSessionOrganization } from './session-organization.ts'
 import { openWorkspaceOrganization, workspaceOrder } from './workspace-organization.ts'
 import { openTurnQueue } from './turn-queue.ts'
-import { openProjectHistory } from './project-history.ts'
+import { openProjectHistory, openSessionSearch } from './project-history.ts'
 import { openToolOutputs } from './tool-outputs.ts'
 import { interruptedWork } from './work-checkpoint.ts'
 import { createManagedWorkspace, discardManagedWorkspace } from './managed-workspace.ts'
@@ -312,6 +312,7 @@ export const sqliteSessions = {
       reading,
       organize: openSessionOrganization(db),
       projectHistory: openProjectHistory(db, getWorkspace, readRun),
+      sessionSearch: openSessionSearch(db, readRun),
       outputs,
       reviewBaselines: {
         get(run) {
