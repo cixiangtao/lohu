@@ -3,23 +3,24 @@ name: Lohu
 description: 可逐步查看智能体工具调用的本地工作台
 colors:
   background: '#fff'
-  foreground: '#171717'
+  foreground: '#20212a'
   card: '#fff'
   popover: '#fff'
   primary: '#874efe'
   primary-foreground: '#fff'
   secondary: '#f5f0ff'
   secondary-foreground: '#6230ce'
-  muted: '#f5f5f5'
-  muted-foreground: '#5c5c5c'
+  muted: '#f6f5fa'
+  muted-foreground: '#686979'
   accent: '#f0e9ff'
   accent-foreground: '#5026aa'
-  border: '#e5e5e5'
+  border: '#e8e7ee'
   input: '#8f8f8f'
   input-fill: 'oklch(1 0 0)'
   ring: '#874efe'
-  sidebar: '#fafafa'
+  sidebar: '#fff'
   sidebar-accent: '#f0e9ff'
+  sidebar-accent-foreground: '#5026aa'
   destructive: '#b42336'
   destructive-foreground: '#fff'
   success: '#127046'
@@ -27,16 +28,16 @@ colors:
   warning: '#91530a'
 typography:
   heading:
-    fontSize: '30px'
+    fontSize: '26px'
     fontWeight: 650
     lineHeight: 1.24
     letterSpacing: '-0.028em'
   heading-mobile:
-    fontSize: '28px'
+    fontSize: '22px'
   section-heading:
     fontSize: '17px'
   brand:
-    fontSize: '16px'
+    fontSize: '18px'
   expanded-brand:
     fontSize: '20px'
   input-mobile:
@@ -47,7 +48,9 @@ typography:
     lineHeight: 1.55
   answer:
     fontSize: '15px'
-    lineHeight: 1.75
+    lineHeight: '26px'
+  answer-heading:
+    fontSize: '16px'
   subtitle:
     fontSize: '14px'
   button:
@@ -110,19 +113,19 @@ components:
     padding: '{spacing.card}'
   session-current:
     backgroundColor: '{colors.sidebar-accent}'
-    textColor: '{colors.foreground}'
-    rounded: '{rounded.radius-4xl}'
+    textColor: '{colors.sidebar-accent-foreground}'
+    rounded: '9px'
     height: '36px'
   composer:
     backgroundColor: '{colors.input-fill}'
     textColor: '{colors.foreground}'
-    rounded: '{rounded.radius-2xl}'
+    rounded: '21px'
   composer-send:
     backgroundColor: '{colors.primary}'
     textColor: '{colors.primary-foreground}'
-    rounded: '{rounded.radius-4xl}'
-    width: '36px'
-    height: '36px'
+    rounded: '{rounded.circle}'
+    width: '37px'
+    height: '37px'
   tool-result:
     backgroundColor: '{colors.muted}'
     textColor: '{colors.foreground}'
@@ -137,9 +140,9 @@ components:
 
 **Creative North Star: "Lohu 本地工作台"**
 
-工作台使用 shadcn/ui Base UI Maia 组件，默认操作和选中状态统一使用紫色。左侧导航显示项目与会话，运行详情按需在右侧展开。首页把标题、输入框、工作区和快捷任务放在同一条左对齐的阅读列。进入会话后，记录独立滚动，后续输入固定在底部。
+工作台使用 shadcn/ui Base UI Maia 组件，默认操作和选中状态统一使用紫色。左侧导航按需展开会话列表，运行详情从右侧打开。首页把标题、工作区、输入框、快捷任务和最近记录放在同一条左对齐的阅读列。进入会话后，记录独立滚动，后续输入固定在底部。
 
-Lohu 的标志由六块紫色图形构成，出现在顶栏与会话导航抽屉。界面使用线形图标和中性配色。
+Lohu 的标志由六块紫色图形构成，出现在顶栏、首页标题和回答开头。界面使用线形图标和中性配色。
 
 **Key Characteristics:**
 
@@ -149,7 +152,7 @@ Lohu 的标志由六块紫色图形构成，出现在顶栏与会话导航抽屉
 
 ## Colors
 
-浅色主题的对话、详情和浮层使用白色，顶栏与导航使用近白色 `sidebar`。代码块等次级表面用中性浅灰 `muted`。正文与说明分别用 `foreground` 和 `muted-foreground`。
+浅色主题的对话、详情和浮层使用白色，顶栏与导航也使用白底，以细分隔线划分区域。代码块等次级表面用中性浅灰 `muted`。正文与说明分别用 `foreground` 和 `muted-foreground`。
 
 `primary` 为 `#874efe`，用于发送和新建会话等主要操作。描边按钮使用较浅的 `secondary` 和 `secondary-foreground`。悬停、选中和展开状态使用 `accent` 和 `accent-foreground`。链接使用对应主题的 `primary-ink`，键盘焦点使用 `ring`。绿色表示完成，红色表示错误，黄色用于待确认操作。图表色按紫、蓝、绿、红、黄排列。用户选用预设或自定义主题色时，主要按钮与焦点采用该选择。
 
@@ -157,44 +160,50 @@ Lohu 的标志由六块紫色图形构成，出现在顶栏与会话导航抽屉
 
 ## Typography
 
-界面使用 DM Sans Variable，中文使用系统字体回退。正文为 15 px，回答行高为 1.75。标准控件用 14 px，手机输入框用 16 px。工具名、参数、返回值和代码使用等宽字体 Space Mono。
+界面使用 DM Sans Variable，中文使用系统字体回退。默认使用「紧凑」排版，回答正文为 15 px，行高 26 px，回答小标题为 16 px。桌面输入框为 15 px，手机输入框保持 16 px。工具名、参数、返回值和代码使用等宽字体 Space Mono。
 
-起始页标题为 30 px，719 px 及以下为 28 px。顶栏字标为 16 px，设置分区标题为 17 px。
+默认首页标题为 26 px，719 px 及以下为 22 px。设置分区标题为 17 px。「设置 → 主题 → 文字排版」还提供「标准」和「宽松」两档，改变阅读区和输入区的字号或行高，导航与工具栏保持原有尺寸。
 
 ## Layout
 
-- 桌面首页和会话页默认展开左侧导航，顶栏按钮可收起或重新展开。桌面导航宽 232 px，在 720–1079 px 宽度下为 200 px。设置入口在导航底部，导航收起后出现在顶栏。
+- 桌面左侧为 68 px 宽的图标导航，上方依次是新建、会话列表和全局搜索，底部是定时任务和设置。未读标记显示在会话列表入口。会话列表默认以 292 px 宽的浮层展开。视口宽度达到 900 px 后可固定列表，固定后左侧总宽 323 px。右侧运行详情停靠时，固定列表需要至少 1200 px。
 - 1080 px 起，运行详情按需停靠在右侧，宽度为 `min(344px, 31vw)`。低于 1080 px 使用右抽屉。719 px 及以下，会话导航也切换为左抽屉。两侧抽屉宽度为 `min(350px, 89vw)`。
-- 工作台高为 `100dvh`。首页和对话列宽上限分别为 43 rem 和 48 rem，两侧间距随可用宽度变化（`clamp(16px, 5%, 40px)`）。有消息时记录独立滚动，输入区固定在对话区底部并预留安全区。手机首页在快捷任务后展示历史记录。
-- 标准顶栏高 48 px。手机顶栏高 52 px，另计顶部安全区。手机设置入口在会话导航抽屉底部。
+- 工作台高为 `100dvh`。首页和对话列宽上限均为 44.5 rem，两侧间距随可用宽度变化（`clamp(16px, 5%, 40px)`）。有消息时记录独立滚动，输入区固定在对话区底部并预留安全区。首页在快捷任务后展示当前模式下最近更新的三条未归档记录。
+- 桌面顶栏高 60 px，右侧保留 Chat 与 Work 分段切换。手机顶栏高 52 px，另计顶部安全区。手机设置入口在会话导航抽屉底部。
 
 **The On-Demand Details Rule.** 顶栏打开运行详情，回答前的摘要定位到该轮执行轨迹。切到可用工具时，摘要恢复收起状态。
 
 ## Elevation & Depth
 
-浮层使用参考主题的阴影档位，以及 Maia 的遮罩和焦点环。长内容抽屉的关闭栏保持可见，减少动态偏好下停用界面动画。
+居中弹窗和侧边抽屉共用遮罩，浅色主题不透明度为 19%，深色为 54%，背景模糊 2.5 px。标题栏最小高度为 56 px，标题为 15 px，长标题最多两行。滚动时保持标题和关闭按钮可见。内容侧边距为 20 px，手机上为 16 px，手机关闭按钮的点击区域为 44 × 44 px。开启减少动态效果时停用界面动画。
 
 ## Shapes
 
-以 `--radius: 1rem` 为基准。按钮、单行字段和居中对话框采用 `rounded-4xl`。组合输入框和选择菜单采用 `rounded-2xl`，工作台面板采用 `rounded-3xl`。两侧抽屉沿视口直边贴合。
+以 `--radius: 1rem` 为基准。居中弹窗统一使用 20 px 圆角，跟随触发器展开的菜单和浮层使用 16 px，弹窗和菜单内的表单字段使用 12 px，菜单项使用 10 px，简短的悬停提示使用 8 px。两侧抽屉沿视口直边贴合。普通按钮保持胶囊形，组合输入框圆角为 21 px，发送按钮为圆形。
 
 ## Components
 
 ### 基础控件
 
-按钮、字段、卡片、弹层、标签页和滑块使用 Maia 组件。表单底色由 `--input-fill` 控制，浅色主题使用白底。会话搜索和模型搜索使用 `InputGroup`，Chat 与 Work 使用单选 `ToggleGroup`。快捷任务使用描边按钮，按可用宽度排列。
+按钮、字段、卡片、弹层、标签页和滑块使用 Maia 组件。表单底色由 `--input-fill` 控制，浅色主题使用白底。全局搜索和模型搜索使用 `InputGroup`，Chat 与 Work 使用单选 `ToggleGroup`。快捷任务使用描边按钮，按可用宽度排列。
+
+桌面图标导航的提示统一显示在按钮右侧。窄屏和触控设备的菜单可点击区域至少高 44 px。输入 `@` 时，引用菜单在编辑框上下选择空间更充足的一侧，方向键只滚动候选列表。选中回答后，引用工具条按实际尺寸避开会话边缘。
+
+### 全局搜索
+
+桌面端从导航或快捷键打开搜索框，手机从会话导航抽屉进入。默认搜索所有工作区的 Chat 与 Work，支持按工作区筛选。同一页的标题和摘录按会话合并，标题可打开会话，摘录可查看原文或跳转至对应轮次。返回结果时保留关键词、工作区和页码。
 
 ### Composer
 
-任务输入采用 Maia 的 InputGroup，模型、推理强度和上下文入口位于底部。新任务的工作区入口位于同组底栏。模型入口提供模型列表、搜索和自定义 ID。支持推理强度的模型在旁边显示当前档位，展开后列出「默认」和该模型支持的档位，并用勾选标明当前选择。任务文本为空或暂不可发送时，发送键显示 Maia 的禁用态。运行时切换到停止按钮。Enter 发送，Shift+Enter 换行，中文输入法组字时由输入法处理 Enter。
+任务输入采用 Maia 的 InputGroup，模型、推理强度和上下文入口位于底部。新任务的工作区入口位于输入框上方。右上角可展开编辑区，按 Esc 收起并保留草稿。模型入口提供模型列表、搜索和自定义 ID。支持推理强度的模型在旁边显示当前档位，展开后列出「默认」和该模型支持的档位，并用勾选标明当前选择。任务文本为空或暂不可发送时，发送键显示 Maia 的禁用态。运行时切换到停止按钮。Enter 发送，Shift+Enter 换行，中文输入法组字时由输入法处理 Enter。
 
-发送键旁的上下文图标打开输入预览。空间充足时，图标旁显示预计输入占 Lohu 单次输入上限的比例。浮层在进度条上方并列显示预计输入和单次上限，下方显示剩余额度或超出量。输入构成按来源列出，模型的输入与输出共享窗口单列在底部。
+点击发送键旁的环形指示器打开输入预览。空间充足时，图标旁显示预计输入占 Lohu 单次输入上限的比例。浮层在进度条上方并列显示预计输入和单次上限，下方显示剩余额度或超出量。输入构成按来源列出，模型的输入与输出共享窗口单列在底部。
 
 Work 任务页顶部保留原任务说明和历次交付路径，底部使用同一个输入组件追加要求。追加内容与对应的执行摘要按轮次排列，停止操作集中在输入区。
 
 ### Inspector 与 ToolCallDetails
 
-对话内的执行摘要显示工具数量、真实工具名和运行状态，读屏描述同步提供工具名和状态。详情支持切换「执行轨迹」与「可用工具」。展开工具调用时箭头翻转，参数和原始返回值各占一个等宽代码块，最大高度为 300 px，超出后独立滚动。
+对话内的执行摘要显示工具数量、真实工具名和运行状态，读屏描述同步提供工具名和状态。详情保留「执行轨迹」「可用工具」，进入会话后还可查看「文件」。展开工具调用时箭头翻转，参数和原始返回值各占一个等宽代码块，最大高度为 300 px，超出后独立滚动。
 
 ### 基础组件与主题
 
