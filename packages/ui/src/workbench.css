@@ -2110,11 +2110,48 @@
     margin-block: 16px 4px;
   }
 
-  .ha-thinking .ha-mark {
+  .ha-tool-progress {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .ha-tool-progress summary {
+    cursor: pointer;
+    padding-block: 5px;
+  }
+  .ha-tool-progress small {
+    margin-inline-start: 27px;
+    font-size: inherit;
+  }
+  .ha-tool-progress-row {
+    display: grid;
+    grid-template-columns: 20px minmax(0, auto) max-content;
+    justify-content: start;
+    align-items: center;
+    gap: 7px;
+    min-height: 28px;
+  }
+  .ha-tool-progress-row code {
+    overflow-wrap: anywhere;
+  }
+  .ha-tool-progress-row > svg {
+    justify-self: center;
+  }
+  .ha-tool-progress-row[data-status='toolComplete'] > svg {
+    color: var(--success);
+  }
+  .ha-tool-progress-row[data-status='running'] {
+    color: var(--foreground);
+  }
+  .ha-tool-progress-row[data-status='error'] {
+    color: var(--destructive);
+  }
+
+  :is(.ha-thinking, .ha-tool-progress) .ha-mark {
     color: var(--lohu-primary);
   }
 
-  .ha-thinking .ha-mark use {
+  :is(.ha-thinking, .ha-tool-progress) .ha-mark use {
     fill: currentColor;
     opacity: calc(1 - var(--ha-petal) * 0.09);
   }
@@ -2139,7 +2176,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .ha-thinking .ha-mark use {
+    :is(.ha-thinking, .ha-tool-progress) .ha-mark use {
       animation: ha-thinking-petal 1.68s ease-in-out infinite;
       animation-delay: calc((var(--ha-petal) - 6) * 280ms);
     }

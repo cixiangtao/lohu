@@ -84,11 +84,13 @@ async function chooseSetting(page: Page, field: Locator, name: string) {
 }
 
 for (const mode of ['chat', 'work'] as const) {
-  test.concurrent(`${mode} 在模型完成前渲染 Markdown 和推理摘要，刷新后继续接收正文`, async ({
+  test.concurrent(`${mode} 实时显示工具进度、推理摘要和 Markdown，刷新后继续接收正文`, async ({
     page,
     onTestFinished,
   }) => {
     const gate = new EventEmitter()
+    const tools = once(gate, 'tools')
+    const verified = once(gate, 'verified')
     const reason = once(gate, 'reason')
     const moreReasoning = once(gate, 'moreReasoning')
     const answer = once(gate, 'answer')
@@ -99,6 +101,22 @@ for (const mode of ['chat', 'work'] as const) {
       database: ':memory:',
       profile: 'model',
       plugins: {
+        toolProvider: {
+          provide: ['toolProvider'],
+          apply(ctx) {
+            ctx.provide('toolProvider', {
+              forScope: () => [
+                {
+                  catalog: [{ name: 'verify_startup', description: '检查启动命令', parameters: {} }],
+                  async execute() {
+                    await verified
+                    return '检查完毕'
+                  },
+                },
+              ],
+            } satisfies ToolProvider)
+          },
+        },
         modelProvider: {
           provide: ['modelProvider'],
           apply(ctx) {
@@ -106,7 +124,19 @@ for (const mode of ['chat', 'work'] as const) {
               current: () => ({
                 name: 'fixture-stream',
                 service: {
-                  async decide(_messages, _tools, _signal, _instructions, _usage, reportOutput) {
+                  async decide(messages, _tools, _signal, _instructions, _usage, reportOutput) {
+                    if (messages.at(-1)?.role !== 'tool') {
+                      await tools
+                      return {
+                        kind: 'tools',
+                        text: '我先检查启动命令。',
+                        calls: [
+                          { id: 'list', name: 'list_files', args: '{"path":"."}' },
+                          { id: 'verify', name: 'verify_startup', args: '{}' },
+                          { id: 'read', name: 'read_file', args: '{"path":"missing.md"}' },
+                        ],
+                      }
+                    }
                     await reason
                     reportOutput?.({ channel: 'reasoning', text: '先检查项目入口。' })
                     await moreReasoning
@@ -130,6 +160,8 @@ for (const mode of ['chat', 'work'] as const) {
     server.listen(0, '127.0.0.1')
     await once(server, 'listening')
     onTestFinished(async () => {
+      gate.emit('tools')
+      gate.emit('verified')
       gate.emit('reason')
       gate.emit('moreReasoning')
       gate.emit('answer')
@@ -152,6 +184,21 @@ for (const mode of ['chat', 'work'] as const) {
 
     const thinking = page.getByRole('status').filter({ hasText: '正在思考' })
     await expect(thinking).toContainText('fixture-stream')
+    if (mode === 'chat') await page.setViewportSize({ width: 390, height: 800 })
+    gate.emit('tools')
+    const activity = page.locator('.ha-tool-progress')
+    await expect(activity).toContainText('verify_startup运行中')
+    await expect(activity).toContainText('list_files完成')
+    await expect(activity).toContainText('还有 1 个工具排队中')
+    await expect(activity).toBeInViewport()
+    await expect(thinking).toHaveCount(0)
+    await page.reload()
+    await expect(activity).toContainText('verify_startup运行中')
+    await expect(page.getByText('我先检查启动命令。')).toHaveCount(1)
+    gate.emit('verified')
+    await expect(activity).toContainText('verify_startup完成')
+    await expect(activity).toContainText('read_file失败')
+    await expect(thinking).toBeVisible()
     gate.emit('reason')
     const summary = page.getByRole('button', { name: '推理摘要', exact: true })
     await expect(page.getByText('先检查项目入口。')).toBeVisible()
@@ -1324,6 +1371,7 @@ test.concurrent('Work 文件写入等待一次性确认，刷新后可以处理�
     const job = runtime.createWork({ taskId: id, prompt })
     await page.goto(url + '/?mode=work&session=' + id)
     await expect(confirmation).toBeVisible()
+    await expect(page.locator('.ha-tool-progress')).toContainText('create_document待审批')
     await expect(page.getByText('正在思考', { exact: true })).toHaveCount(0)
     return job
   }
@@ -1346,6 +1394,7 @@ test.concurrent('Work 文件写入等待一次性确认，刷新后可以处理�
   await page.getByRole('button', { name: '停止运行' }).click()
   await cancelled.done
   await expect(confirmation).toHaveCount(0)
+  await expect(page.locator('.ha-tool-progress')).toContainText('create_document已停止')
   await expect(readFile(join(directory, 'cancelled.md'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
@@ -1445,6 +1494,10 @@ test.concurrent('长 Work 自动执行 21 步，服务重启后仍可继续同�
   }
   const checkDelivery = async (taskId: string, runId: string, workspace: string) => {
     await expect(page.getByText('21 步已完成。')).toBeVisible()
+    const progress = page.locator('.ha-tool-progress')
+    await expect(progress.locator('.ha-tool-progress-row:visible')).toHaveCount(3)
+    await progress.locator('summary').click()
+    await expect(progress.locator('.ha-tool-progress-row:visible')).toHaveCount(21)
     await expect(resume).toHaveCount(0)
     expect(await readFile(join(workspace, filenames[1]), 'utf8')).toBe('已完成第 21 步')
     const runs = host.runtime.sessions.get(taskId)?.runs ?? []

@@ -16,16 +16,19 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './component
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs.js'
 import { CompactSummary, ContextBudgetDetails } from './context-preview.js'
 import { TokenCount } from './token-count.js'
+import { toolActivity, type ToolStep } from './tool-activity.js'
 
 export function ToolCallDetails({
   call,
   result,
   failed = false,
+  status,
   output,
 }: {
   call: ToolRequest
   result?: string
   failed?: boolean
+  status?: ToolStep['status']
   output?: ToolOutputReference
 }) {
   const { t } = useLocale()
@@ -62,7 +65,7 @@ export function ToolCallDetails({
           {subject && <small className="ha-tool-subject"> · {subject}</small>}
         </code>
         <span className={cn(failed && 'ha-failure')}>
-          {failed ? t('error') : result === undefined ? t('running') : t('toolComplete')}
+          {t(status ?? (failed ? 'error' : result === undefined ? 'running' : 'toolComplete'))}
         </span>
         <ChevronDown size={14} />
       </CollapsibleTrigger>
@@ -70,7 +73,7 @@ export function ToolCallDetails({
         <b>{t('toolArguments')}</b>
         <pre>{args}</pre>
         <b>{t('toolResult')}</b>
-        <pre>{result ?? t('waitingForTool')}</pre>
+        <pre>{result ?? t(status && status !== 'running' ? status : 'waitingForTool')}</pre>
         {output && original && (
           <div className="ha-file-actions">
             <a href={original} target="_blank" rel="noopener noreferrer">
@@ -123,6 +126,7 @@ export function RunTimeline({ run }: { run?: Run }) {
         <p>{t('traceEmpty')}</p>
       </div>
     )
+  const { batches } = toolActivity(run)
   const steps = run.events.filter((event) => event.kind === 'step').length
   const total = run.events.reduce((sum, event) => (event.kind === 'usage' ? sum + event.usage.total : sum), 0)
   const hasUsage = run.events.some((event) => event.kind === 'usage')
@@ -216,19 +220,17 @@ export function RunTimeline({ run }: { run?: Run }) {
               </li>
             )
           if (e.kind === 'request')
-            return e.calls.map((call) => {
-              const result = run.events.find((r) => r.kind === 'result' && r.id === call.id)
-              return (
-                <li key={call.id}>
-                  <ToolCallDetails
-                    call={call}
-                    result={result?.kind === 'result' ? eventText(result, locale) : undefined}
-                    output={result?.kind === 'result' ? result.output : undefined}
-                    failed={result?.kind === 'result' && result.failed}
-                  />
-                </li>
-              )
-            })
+            return batches.get(i)?.map(({ call, status, result }, index) => (
+              <li key={i + '-' + index}>
+                <ToolCallDetails
+                  call={call}
+                  status={status}
+                  result={result && eventText(result, locale)}
+                  output={result?.output}
+                  failed={result?.failed}
+                />
+              </li>
+            ))
           return (
             <li key={i} className="ha-step">
               {e.kind === 'answer' ? (

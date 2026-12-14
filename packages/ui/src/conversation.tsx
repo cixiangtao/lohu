@@ -45,6 +45,7 @@ import { InputGroup, InputGroupAddon, InputGroupTextarea } from './components/in
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
 import { BrandMark, Button } from './primitives.js'
 import { ToolApprovalCard } from './tool-approval.js'
+import { toolActivity, type ToolStep } from './tool-activity.js'
 
 const defaultCopy = copyFor(defaultLocale)
 export const statusText: Record<Run['status'], string> = {
@@ -412,12 +413,15 @@ function pendingApproval(run: Run | undefined) {
     return request.approval
 }
 
-function modelOutput(events: Run['events']) {
-  const activity: { index: number; channel: 'reasoning' | 'commentary'; text: string }[] = []
-  let open: (typeof activity)[number] | undefined
+type ModelText = { index: number; channel: 'reasoning' | 'commentary'; text: string }
+
+function modelOutput(run: Run) {
+  const { batches, pending } = toolActivity(run)
+  const activity: (ModelText | { index: number; channel: 'tools'; steps: ToolStep[] })[] = []
+  let open: ModelText | undefined
   let draft = ''
   let hasCommentary = false
-  for (const [index, event] of events.entries()) {
+  for (const [index, event] of run.events.entries()) {
     if (event.kind === 'step' || event.kind === 'resumed') {
       draft = ''
       open = undefined
@@ -438,11 +442,22 @@ function modelOutput(events: Run['events']) {
       // Chat Completions only distinguishes a tool-call message at the end of the request.
       const text = event.text || draft
       if (!hasCommentary && text.trim()) activity.push({ index, channel: 'commentary', text })
+      const steps = batches.get(index)
+      if (steps?.length) {
+        const previous = activity.at(-1)
+        if (previous?.channel === 'tools') previous.steps.push(...steps)
+        else activity.push({ index, channel: 'tools', steps })
+      }
       draft = ''
       open = undefined
     }
   }
-  return { activity: activity.filter(({ text }) => text.trim()), draft, activeActivity: open?.index }
+  return {
+    activity: activity.filter((part) => part.channel === 'tools' || part.text.trim()),
+    draft,
+    activeActivity: open?.index,
+    pending,
+  }
 }
 
 function CopyMessage({ text, label }: { text: string; label: string }) {
@@ -494,6 +509,37 @@ function UserPrompt({ prompt }: { prompt: string }) {
   )
 }
 
+function ToolProgress({ steps }: { steps: ToolStep[] }) {
+  const { t } = useLocale()
+  const visible = steps.filter((step) => step.status !== 'toolQueued')
+  const queued = steps.length - visible.length
+  const earlier = Math.max(0, visible.length - 3)
+  function row({ call, status }: ToolStep, index: number) {
+    const Icon = status === 'toolComplete' ? CircleCheck : Terminal
+    return (
+      <div key={index} className="ha-tool-progress-row" data-status={status}>
+        {status === 'running' ? <BrandMark size={20} /> : <Icon size={15} aria-hidden="true" />}
+        <code>{call.name}</code>
+        <span>{t(status)}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="ha-tool-progress">
+      {earlier > 0 && (
+        <details>
+          <summary>{t('earlierTools', { count: earlier })}</summary>
+          {visible.slice(0, earlier).map(row)}
+        </details>
+      )}
+      <div aria-live="polite">
+        {visible.slice(earlier).map(row)}
+        {queued > 0 && <small>{t('queuedTools', { count: queued })}</small>}
+      </div>
+    </div>
+  )
+}
+
 function RunProgress({ run }: { run: Run }) {
   const { locale, t } = useLocale()
   const step = run.events.findLast(({ kind }) => kind === 'step' || kind === 'resumed')
@@ -501,11 +547,6 @@ function RunProgress({ run }: { run: Run }) {
   if (run.profile === 'scripted') {
     return <output className="ha-answer block">{detail || t('processing')}</output>
   }
-
-  const phase = run.events.findLast(
-    ({ kind }) => kind === 'step' || kind === 'model-output' || kind === 'request',
-  )
-  if (phase?.kind === 'request') return null
 
   return (
     <output className="ha-thinking">
@@ -642,7 +683,7 @@ export function MessageList({
         const compact = run.events.findLast((e) => e.kind === 'manual-compact')
         const review = run.events.findLast((event) => event.kind === 'workspace-changes')
         const reply = end ? eventText(end, locale) : t('processing')
-        const { activity, draft, activeActivity } = modelOutput(run.events)
+        const { activity, draft, activeActivity, pending } = modelOutput(run)
         const usageWithoutSummary =
           run.status === 'answer' &&
           !activity.some(({ channel }) => channel === 'reasoning') &&
@@ -721,7 +762,10 @@ export function MessageList({
                   <ChevronRight data-icon="inline-end" aria-hidden="true" />
                 </Button>
               </div>
-              {activity.map(({ index, channel, text }) => {
+              {activity.map((part) => {
+                if (part.channel === 'tools')
+                  return <ToolProgress key={'tools-' + part.index} steps={part.steps} />
+                const { index, channel, text } = part
                 const active = streaming && index === activeActivity
                 return channel === 'reasoning' ? (
                   <Collapsible key={index} className="ha-model-reasoning" defaultOpen>
@@ -755,7 +799,7 @@ export function MessageList({
               ) : run.status === 'answer' ? (
                 <Markdown className="ha-answer ha-quotable">{reply}</Markdown>
               ) : streaming ? (
-                !draft.trim() && <RunProgress run={run} />
+                !pending && !draft.trim() && <RunProgress run={run} />
               ) : (
                 <p className={cn('ha-answer', run.status === 'error' && 'ha-failure')}>{reply}</p>
               )}
