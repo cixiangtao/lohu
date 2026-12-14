@@ -2111,10 +2111,6 @@
   }
 
   .ha-thinking .ha-mark {
-    padding: 4px;
-    border: 1px solid color-mix(in oklab, var(--lohu-primary) 18%, var(--background));
-    border-radius: 50%;
-    background: color-mix(in oklab, var(--lohu-primary) 9%, var(--background));
     color: var(--lohu-primary);
   }
 
