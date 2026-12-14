@@ -1,145 +1,184 @@
-import { useEffect, useState } from 'react'
-import {
-  Check,
-  CodeXml,
-  Eye,
-  FileCheck2,
-  FileText,
-  MessagesSquare,
-  Moon,
-  MousePointerClick,
-  PanelsTopLeft,
-  RotateCcw,
-  Route,
-  SlidersHorizontal,
-  Sun,
-} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, CodeXml, Eye, Menu, Moon, RotateCcw, Sun } from 'lucide-react'
 import {
   BrandMark,
   Button,
+  Dialog,
+  DialogBody,
   IconButton,
-  OptionSelect,
+  SearchInput,
+  SegmentedControl,
   ThemeScope,
   themeAccents,
   useLocale,
   type ThemeAccent,
-} from '../src/index.js'
-import Composer from './examples/Composer.js'
-import Inspector from './examples/Inspector.js'
-import WorkTask from './examples/WorkTask.js'
-import Buttons from './examples/Button.js'
-import Form from './examples/Form.js'
-import Dialog from './examples/Dialog.js'
-import Markdown from './examples/Markdown.js'
-
-const groups = [
-  {
-    title: '工作台',
-    items: [
-      {
-        value: 'Composer',
-        label: '对话输入',
-        icon: MessagesSquare,
-        Example: Composer,
-        hint: '切换模型、查看上下文或发送消息。回复和用量均为本地模拟数据。',
-      },
-      {
-        value: 'Inspector',
-        label: '运行详情',
-        icon: Route,
-        Example: Inspector,
-        hint: '切换运行状态，展开工具调用查看参数和原始返回值。',
-      },
-      {
-        value: 'WorkTask',
-        label: '任务交付',
-        icon: FileCheck2,
-        Example: WorkTask,
-        hint: '点击行程单查看两轮修改，切换文件版本和差异视图。',
-      },
-    ],
-  },
-  {
-    title: '基础组件',
-    items: [
-      {
-        value: 'Button',
-        label: '按钮',
-        icon: MousePointerClick,
-        Example: Buttons,
-        hint: '试用不同样式和尺寸的按钮，按 Tab 查看键盘焦点。',
-      },
-      {
-        value: 'Form',
-        label: '表单控件',
-        icon: SlidersHorizontal,
-        Example: Form,
-        hint: '试用文本输入框、下拉选择器和滑块。',
-      },
-      {
-        value: 'Dialog',
-        label: '弹窗与浮层',
-        icon: PanelsTopLeft,
-        Example: Dialog,
-        hint: '打开对话框、抽屉或浮层，按 Esc 关闭。',
-      },
-      {
-        value: 'Markdown',
-        label: 'Markdown',
-        icon: FileText,
-        Example: Markdown,
-        hint: '编辑 Markdown，实时查看排版效果。',
-      },
-    ],
-  },
-]
-
-const items = groups.flatMap((group) => group.items)
-const sources = import.meta.glob<string>('./examples/*.tsx', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-})
+} from '@lohu/ui'
+import { categories, items, type ExampleItem } from './catalog.js'
+import { useMediaQuery } from '../src/hooks/use-media-query.js'
 
 function currentExample() {
-  return items.find((item) => item.value === location.hash.slice(1)) ?? items[0]
+  return items.find((item) => item.name === location.hash.slice(1)) ?? items[0]
 }
 
-function Preview({ item }: { item: (typeof items)[number] }) {
-  const [source, setSource] = useState(false)
+function Preview({ item }: { item: ExampleItem }) {
+  const [tab, setTab] = useState('preview')
   const [revision, setRevision] = useState(0)
-  const { Example, hint, value } = item
+  const { Example, label, name, hint, source } = item
   return (
     <main>
-      <h1>{value}</h1>
+      <h1>
+        {name} <span>{label}</span>
+      </h1>
       <p>{hint}</p>
-      <section className="demo-frame" aria-label={item.label}>
+      <section className="demo-frame" aria-label={label}>
         <div className="demo-toolbar">
-          <Button variant="ghost" size="sm" aria-pressed={!source} onClick={() => setSource(false)}>
-            <Eye />
-            预览
-          </Button>
-          <Button variant="ghost" size="sm" aria-pressed={source} onClick={() => setSource(true)}>
-            <CodeXml />
-            示例源码
-          </Button>
-          {!source && (
+          <SegmentedControl
+            aria-label="示例视图"
+            size="sm"
+            value={tab}
+            onValueChange={setTab}
+            items={[
+              {
+                value: 'preview',
+                label: (
+                  <>
+                    <Eye aria-hidden="true" />
+                    预览
+                  </>
+                ),
+              },
+              {
+                value: 'source',
+                label: (
+                  <>
+                    <CodeXml aria-hidden="true" />
+                    示例源码
+                  </>
+                ),
+              },
+            ]}
+          />
+          {tab === 'preview' && (
             <Button variant="ghost" size="sm" onClick={() => setRevision(revision + 1)}>
-              <RotateCcw />
+              <RotateCcw data-icon="inline-start" />
               重置
             </Button>
           )}
         </div>
-        <div hidden={source}>
+        <div hidden={tab !== 'preview'}>
           <Example key={revision} />
         </div>
-        {source && (
+        {tab === 'source' && (
           <pre>
-            <code>{sources['./examples/' + value + '.tsx']}</code>
+            <code>{source}</code>
           </pre>
         )}
       </section>
     </main>
+  )
+}
+
+function Catalog({ item, close }: { item: ExampleItem; close?: () => void }) {
+  const [query, setQuery] = useState('')
+  const active = useRef<HTMLAnchorElement>(null)
+  const filter = query.trim().toLowerCase()
+  const matches = categories
+    .map(({ title, groups }) => {
+      const sections = groups
+        .map((group) => ({
+          title: group.title,
+          items: group.items.filter(({ name, label }) =>
+            [name, label, group.title, title].some((term) => term.toLowerCase().includes(filter)),
+          ),
+        }))
+        .filter((section) => section.items.length > 0)
+      return { title, sections, results: sections.flatMap((section) => section.items) }
+    })
+    .filter(({ results }) => results.length > 0)
+
+  useEffect(() => {
+    active.current?.scrollIntoView({ block: 'nearest' })
+  }, [item, filter])
+
+  return (
+    <nav className="demo-catalog" aria-label="组件目录">
+      <SearchInput
+        aria-label="搜索组件"
+        placeholder="搜索组件"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Escape' && query) {
+            event.preventDefault()
+            event.stopPropagation()
+            setQuery('')
+          }
+          if (event.key === 'Enter' && matches.length === 1 && matches[0].results.length === 1) {
+            location.hash = matches[0].results[0].name
+            close?.()
+          }
+        }}
+      />
+      <div className="demo-list">
+        {!matches.length && <output>没有找到组件，请换个关键词。</output>}
+        {matches.map(({ title, sections, results }) => (
+          <section key={title}>
+            <h2>
+              {title}
+              <span>{results.length} 个示例</span>
+            </h2>
+            {sections.map((group) => (
+              <section key={group.title}>
+                <h3>
+                  {group.title}
+                  <span>{group.items.length}</span>
+                </h3>
+                {group.items.map((entry) => (
+                  <a
+                    key={entry.name}
+                    href={'#' + entry.name}
+                    ref={entry === item ? active : undefined}
+                    aria-current={entry === item ? 'page' : undefined}
+                    onClick={close}
+                  >
+                    {entry.label}
+                    <span>{entry.name}</span>
+                  </a>
+                ))}
+              </section>
+            ))}
+          </section>
+        ))}
+      </div>
+    </nav>
+  )
+}
+
+function MobileCatalog({ item }: { item: ExampleItem }) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const close = () => setOpen(false)
+    window.addEventListener('hashchange', close)
+    return () => window.removeEventListener('hashchange', close)
+  }, [])
+  return (
+    <Dialog
+      title="组件目录"
+      side="left"
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
+        <Button variant="outline" className="demo-menu">
+          <Menu data-icon="inline-start" />
+          选择组件
+        </Button>
+      }
+    >
+      <DialogBody className="demo-drawer">
+        <Catalog item={item} close={() => setOpen(false)} />
+      </DialogBody>
+    </Dialog>
   )
 }
 
@@ -148,6 +187,7 @@ export function Gallery() {
   const [dark, setDark] = useState(false)
   const [accent, setAccent] = useState<ThemeAccent>('default')
   const [item, setItem] = useState(currentExample)
+  const mobile = useMediaQuery('(max-width: 719px)')
   useEffect(() => {
     const navigate = () => setItem(currentExample())
     window.addEventListener('hashchange', navigate)
@@ -162,48 +202,28 @@ export function Gallery() {
           Lohu UI
         </strong>
         <span>组件演示</span>
-        <fieldset className="demo-palette" aria-label="主题色">
-          {themeAccents.map((color) => (
-            <button
-              key={color}
-              title={t(`themeAccent.${color}`)}
-              aria-label={t(`themeAccent.${color}`)}
-              aria-pressed={accent === color}
-              data-lohu-accent={color}
-              onClick={() => setAccent(color)}
-            >
-              {accent === color && <Check size={13} strokeWidth={3} />}
-            </button>
-          ))}
-        </fieldset>
+        <SegmentedControl
+          className="demo-palette"
+          aria-label="主题色"
+          spacing={0}
+          value={accent}
+          onValueChange={setAccent}
+          items={themeAccents.map((color) => ({
+            value: color,
+            label: (
+              <span title={t(`themeAccent.${color}`)} data-lohu-accent={color}>
+                <span className="ha-sr-only">{t(`themeAccent.${color}`)}</span>
+                {accent === color && <Check aria-hidden="true" strokeWidth={3} />}
+              </span>
+            ),
+          }))}
+        />
         <IconButton variant="ghost" label={dark ? '切换到浅色' : '切换到深色'} onClick={() => setDark(!dark)}>
           {dark ? <Sun /> : <Moon />}
         </IconButton>
       </header>
-      <nav aria-label="组件目录">
-        {groups.map((group) => (
-          <section key={group.title}>
-            <h2>{group.title}</h2>
-            {group.items.map(({ value, label, icon: Icon }) => (
-              <a key={value} href={'#' + value} aria-current={item.value === value ? 'page' : undefined}>
-                <Icon size={17} />
-                {label}
-              </a>
-            ))}
-          </section>
-        ))}
-        <div className="demo-picker">
-          <OptionSelect
-            aria-label="选择组件"
-            items={items}
-            value={item.value}
-            onValueChange={(value) => {
-              location.hash = value
-            }}
-          />
-        </div>
-      </nav>
-      <Preview key={item.value} item={item} />
+      {mobile ? <MobileCatalog item={item} /> : <Catalog item={item} />}
+      <Preview key={item.name} item={item} />
     </ThemeScope>
   )
 }

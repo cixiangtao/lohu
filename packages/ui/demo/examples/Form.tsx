@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Field, FieldLabel, Input, OptionSelect, Slider } from '../../src/index.js'
+import { Field, FieldLabel, Input, OptionSelect, Slider } from '@lohu/ui'
 
 const schedules = [
   { value: 'daily', label: '每天' },

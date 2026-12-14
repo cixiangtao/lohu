@@ -2,6 +2,7 @@ import { defineConfig } from 'vite'
 import tailwind from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [tailwind()],
+  resolve: { tsconfigPaths: true },
   build: {
     license: { fileName: 'THIRD_PARTY_UI.md' },
     lib: { entry: 'src/index.ts', formats: ['es'], fileName: 'index', cssFileName: 'styles' },

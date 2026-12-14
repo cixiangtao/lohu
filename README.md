@@ -367,7 +367,9 @@ try {
 
 ### 复用界面组件
 
-在仓库根目录运行 `corepack pnpm ui:demo`，打开[组件演示](http://127.0.0.1:4394/)。可以试发消息、展开工具调用、查看文件版本，或在不同主题下操作基础控件。切到「示例源码」可查看[对应的 React 示例](packages/ui/demo/examples)。演示使用内存里的示例数据，无需启动后端或配置模型。切换组件或重置示例会清空当前操作。
+在仓库根目录运行 `corepack pnpm ui:demo`，打开[组件演示](http://127.0.0.1:4394/)。首页从 [Button](http://127.0.0.1:4394/#Button) 开始，可以用中文或组件名搜索，切换明暗主题和主题色，并对照「示例源码」操作。表单、Markdown 和工作台场景在基础组件之后单独展示。演示只使用内存里的数据，切换组件或重置示例会清空当前操作，无需启动后端或配置模型。
+
+新增基础组件时，通过 [primitives.tsx](packages/ui/src/primitives.tsx) 从 `@lohu/ui` 公开导出，在 [examples](packages/ui/demo/examples) 添加同名示例，再登记到[演示目录](packages/ui/demo/catalog.ts)。组件测试会核对基础模块、目录和示例文件。对话框和侧抽屉通过 `Dialog` 的 `side` 参数切换，示例分别展示两种用法。
 
 `@lohu/ui` 可通过 `corepack pnpm --filter @lohu/ui build` 独立构建，输出 ESM、类型声明和 CSS。使用方需要 React 19、React DOM 19，并导入 `@lohu/ui/styles.css`。基础组件使用 shadcn/ui 的 Base UI 版本，样式使用 Tailwind CSS 与 `cn`。`ThemeScope` 将主题变量传给对话框、抽屉和浮层。[Lohu 设计系统](DESIGN.md)
 

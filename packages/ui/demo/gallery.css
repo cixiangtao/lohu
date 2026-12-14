@@ -3,14 +3,13 @@ body {
 }
 .demo {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
-  min-height: 100dvh;
+  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
   background: var(--background);
 }
 .demo-header,
 .demo-header strong,
-.demo-palette,
 .demo-toolbar,
 .demo-row {
   display: flex;
@@ -36,69 +35,99 @@ body {
   font-size: 14px;
 }
 .demo-palette {
-  margin: 0 0 0 auto;
-  gap: 0;
-  padding: 0 10px 0 0;
-  border: 0;
+  margin-left: auto;
+  padding-right: 10px;
   border-right: 1px solid var(--border);
 }
 .demo-palette button {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
+  min-width: 0;
+  width: clamp(24px, 7.5vw, 30px);
+  padding: 0;
+  height: 40px;
+  background: transparent;
   color: white;
 }
-.demo-palette button::before,
-.demo-palette svg {
-  grid-area: 1 / 1;
-}
-.demo-palette button::before {
-  content: '';
+.demo-palette [data-lohu-accent] {
+  display: grid;
+  place-items: center;
   width: 19px;
   height: 19px;
   border-radius: 50%;
   background: var(--lohu-palette-light);
 }
-.demo-palette button:hover::before {
+.demo-palette button:hover [data-lohu-accent] {
   outline: 3px solid var(--border);
 }
-.demo > nav {
-  padding: 32px 16px;
+.demo-palette button svg {
+  width: 13px;
+  height: 13px;
+}
+.demo-catalog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: 18px;
+}
+.demo > .demo-catalog {
+  padding: 22px 14px 0;
   border-right: 1px solid var(--border);
 }
-.demo > nav h2 {
-  font-size: 12px;
-  font-weight: 550;
-  color: var(--muted-foreground);
-  margin: 0 12px 10px;
+.demo-list,
+.demo > main {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
 }
-.demo > nav section + section {
-  margin-top: 32px;
+.demo-list {
+  padding: 4px 4px 24px;
 }
-.demo > nav a {
+.demo-list h2,
+.demo-list h3,
+.demo-list a {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 13px;
-  margin-block: 3px;
+  justify-content: space-between;
+  gap: 4px;
+  padding-inline: 10px;
+}
+.demo-list h2 span,
+.demo-list h3,
+.demo-list output,
+.demo-list a span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+.demo-list h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+.demo-list h3 {
+  padding-bottom: 6px;
+}
+.demo-list section + section {
+  margin-top: 22px;
+}
+.demo-list a {
+  min-height: 38px;
+  margin-block: 2px;
   font-size: 14px;
   text-decoration: none;
   color: inherit;
   border-radius: var(--radius-sm);
 }
-.demo > nav a:hover {
+.demo-list a:hover {
   background: var(--muted);
 }
-.demo > nav a[aria-current],
+.demo-list a[aria-current],
 .demo-toolbar button[aria-pressed='true'] {
   background: var(--secondary);
   color: var(--lohu-primary-ink);
   font-weight: 600;
 }
-.demo-picker {
-  display: none;
+.demo-list a[aria-current] span {
+  color: inherit;
 }
 .demo > main {
   margin: 0 auto;
@@ -110,6 +139,12 @@ body {
   font-weight: 650;
   letter-spacing: -0.028em;
   line-height: 1.24;
+}
+.demo > main > h1 span {
+  margin-left: 6px;
+  font-size: 17px;
+  color: var(--muted-foreground);
+  font-weight: 500;
 }
 .demo > main > p {
   font-size: 14px;
@@ -126,7 +161,7 @@ body {
   border-bottom: 1px solid var(--border);
   color: var(--muted-foreground);
 }
-.demo-toolbar button:not([aria-pressed]) {
+.demo-toolbar > button {
   margin-left: auto;
 }
 .demo-frame > pre {
@@ -154,13 +189,38 @@ body {
 .demo-row {
   flex-wrap: wrap;
 }
+.demo-buttons {
+  width: min(90%, 44rem);
+  gap: 32px;
+  padding-block: 40px;
+}
+.demo-buttons h2 {
+  font-size: 15px;
+  margin-bottom: 14px;
+}
+.demo-buttons output {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  margin-top: 12px;
+}
 .demo-chat {
   display: flex;
   flex-direction: column;
   height: clamp(532px, 61dvh, 620px);
 }
+@media (max-width: 719px), (pointer: coarse) {
+  .demo-menu,
+  .demo-list a,
+  .demo-catalog > [data-slot='input-group'],
+  .demo-toolbar button {
+    min-height: 44px;
+  }
+}
 @media (max-width: 719px) {
   .demo {
+    height: auto;
+    min-height: 100dvh;
     display: block;
   }
   .demo-header {
@@ -172,26 +232,26 @@ body {
     gap: 4px;
     font-size: 17px;
   }
-  .demo-header > span,
-  .demo > nav section {
+  .demo-header > span {
     display: none;
   }
   .demo-palette {
     padding-right: 4px;
   }
-  .demo-palette button {
-    width: clamp(24px, 7.5vw, 30px);
-    height: 40px;
+  .demo-menu {
+    margin: 12px 12px 0;
   }
-  .demo > nav {
-    border: none;
-    padding: 14px 16px 0;
+  .demo-drawer {
+    overflow: hidden;
+    grid-template-rows: minmax(0, 1fr);
   }
-  .demo-picker {
-    display: block;
+  .demo-buttons {
+    width: 100%;
+    padding-block: 24px;
+    gap: 24px;
   }
   .demo > main {
-    padding: 22px 12px;
+    padding: 16px 12px;
   }
   .demo > main > h1 {
     font-size: 22px;
@@ -203,7 +263,6 @@ body {
     padding: 6px;
   }
   .demo-toolbar button {
-    min-height: 44px;
     font-size: 13px;
   }
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Run } from '@lohu/protocol'
-import { Inspector, OptionSelect } from '../../src/index.js'
+import { Inspector, OptionSelect } from '@lohu/ui'
 
 const tools = [
   { name: 'read_file', description: '读取指定文件的内容。' },

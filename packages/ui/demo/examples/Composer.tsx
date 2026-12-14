@@ -5,10 +5,11 @@ import {
   ContextPreview,
   ConversationPane,
   Dialog,
+  DialogBody,
   MessageList,
   ModelPicker,
   RunTimeline,
-} from '../../src/index.js'
+} from '@lohu/ui'
 import { hike } from './Inspector.js'
 
 const models = [
@@ -76,9 +77,9 @@ export default function ComposerExample() {
           if (!open) setSelected(undefined)
         }}
       >
-        <div className="ha-dialog-body">
+        <DialogBody>
           <RunTimeline run={runs.find((run) => run.id === selected)} />
-        </div>
+        </DialogBody>
       </Dialog>
     </div>
   )

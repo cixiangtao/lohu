@@ -1,5 +1,5 @@
 import type { Run } from '@lohu/protocol'
-import { ConversationPane, WorkTask } from '../../src/index.js'
+import { ConversationPane, WorkTask } from '@lohu/ui'
 
 const path = '行程/周六徒步.md'
 const route = '# 环湖徒步\n\n08:30 北门集合，沿湖步行 8 公里。'

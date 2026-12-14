@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Button, Field, FieldLabel, Markdown, Textarea } from '../../src/index.js'
+import { Button, Field, FieldLabel, Markdown, Textarea } from '@lohu/ui'
 
 const initialText = `## 项目周报
 
