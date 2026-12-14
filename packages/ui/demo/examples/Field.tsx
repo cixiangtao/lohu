@@ -1,27 +1,30 @@
 import { useId, useState } from 'react'
-import { Field, FieldDescription, FieldError, FieldLabel, Input } from '@lohu/ui'
+import { Field, FieldDescription, FieldError, FieldLabel } from '#components/field'
+import { Input } from '#components/input'
 
 export default function FieldExample() {
   const id = useId()
-  const [name, setName] = useState('周')
-  const invalid = Array.from(name.trim()).length < 2
+  const [value, setValue] = useState('')
+  const invalid = !value.trim()
+
   return (
     <div className="demo-stack">
+      <Field>
+        <FieldLabel htmlFor={id}>默认字段</FieldLabel>
+        <Input id={id} aria-describedby={id + '-hint'} placeholder="输入文本" />
+        <FieldDescription id={id + '-hint'}>字段说明</FieldDescription>
+      </Field>
       <Field data-invalid={invalid || undefined}>
-        <FieldLabel htmlFor={id}>任务名称</FieldLabel>
+        <FieldLabel htmlFor={id + '-required'}>必填字段</FieldLabel>
         <Input
-          id={id}
-          value={name}
+          id={id + '-required'}
+          value={value}
           required
           aria-invalid={invalid}
-          aria-describedby={id + '-feedback'}
-          onChange={(event) => setName(event.target.value)}
+          aria-describedby={invalid ? id + '-error' : undefined}
+          onChange={(event) => setValue(event.target.value)}
         />
-        {invalid ? (
-          <FieldError id={id + '-feedback'}>任务名称至少需要两个字符。</FieldError>
-        ) : (
-          <FieldDescription id={id + '-feedback'}>名称长度符合要求。</FieldDescription>
-        )}
+        {invalid && <FieldError id={id + '-error'}>此字段不能为空。</FieldError>}
       </Field>
     </div>
   )

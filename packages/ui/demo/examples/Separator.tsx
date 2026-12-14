@@ -1,21 +1,15 @@
-import { useState } from 'react'
-import { Separator, Toggle } from '@lohu/ui'
+import { Separator } from '#components/separator'
 
 export default function SeparatorExample() {
-  const [vertical, setVertical] = useState(false)
-
   return (
     <div className="demo-stack">
       <div className="demo-row">
-        <Toggle variant="outline" pressed={vertical} onPressedChange={setVertical}>
-          竖向分隔
-        </Toggle>
+        <span>左侧</span>
+        <Separator orientation="vertical" />
+        <span>右侧</span>
       </div>
-      <div className="demo-row">
-        <span>待办 3 项</span>
-        <Separator orientation={vertical ? 'vertical' : 'horizontal'} />
-        <span>已完成 2 项</span>
-      </div>
+      <Separator />
+      <span>下方</span>
     </div>
   )
 }

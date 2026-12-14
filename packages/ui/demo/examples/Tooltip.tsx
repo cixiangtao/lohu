@@ -1,28 +1,36 @@
-import { useState } from 'react'
-import { CircleHelp } from 'lucide-react'
-import { IconButton, Tooltip } from '@lohu/ui'
+import { useContext, useState } from 'react'
+import { Button } from '#components/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '#components/tooltip'
+import { PortalTarget } from '#lib/portal-target'
+
+function Hint({ side, label }: { side: 'top' | 'bottom'; label: string }) {
+  const portalContainer = useContext(PortalTarget)
+  const [open, setOpen] = useState(false)
+
+  return (
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        render={<Button variant="outline" />}
+        closeOnClick={false}
+        onClick={() => setOpen(!open)}
+      >
+        {label}
+      </TooltipTrigger>
+      <TooltipContent portalContainer={portalContainer} side={side}>
+        按 Esc 关闭提示
+      </TooltipContent>
+    </Tooltip>
+  )
+}
 
 export default function TooltipExample() {
-  const [showHelp, setShowHelp] = useState(false)
-  const help = '草稿只保存在当前设备上。'
-
   return (
     <div className="demo-stack">
       <div className="demo-row">
-        <span>自动保存</span>
-        <Tooltip label={help}>
-          <IconButton
-            label="草稿保存说明"
-            aria-description={help}
-            variant="outline"
-            aria-pressed={showHelp}
-            onClick={() => setShowHelp(!showHelp)}
-          >
-            <CircleHelp aria-hidden="true" />
-          </IconButton>
-        </Tooltip>
+        <Hint side="top" label="上方提示" />
+        <Hint side="bottom" label="下方提示" />
       </div>
-      {showHelp && <output>{help}</output>}
+      <span className="demo-caption">悬停、聚焦或轻触按钮查看提示</span>
     </div>
   )
 }

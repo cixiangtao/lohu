@@ -1,19 +1,21 @@
 import { useState } from 'react'
-import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger } from '@lohu/ui'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { Button } from '#components/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '#components/collapsible'
 
 export default function CollapsibleExample() {
-  const [open, setOpen] = useState(false)
-
+  const [open, setOpen] = useState(true)
   return (
-    <div className="demo-stack">
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <CollapsibleTrigger render={<Button variant="outline" />}>
-          {open ? '收起集合信息' : '展开集合信息'}
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <p>周六 8:30 在公园北门集合，记得带水和午餐。</p>
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <div className="demo-stack">
+        <div className="demo-row">
+          <CollapsibleTrigger render={<Button variant="outline" />}>
+            {open ? <ChevronDown /> : <ChevronRight />}
+            {open ? '收起内容' : '展开内容'}
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent>折叠面板的正文</CollapsibleContent>
+      </div>
+    </Collapsible>
   )
 }

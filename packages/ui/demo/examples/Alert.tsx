@@ -1,17 +1,30 @@
 import { useState } from 'react'
-import { Alert, Button } from '@lohu/ui'
+import { CircleAlert, CircleHelp } from 'lucide-react'
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '#components/alert'
+import { Button } from '#components/button'
 
 export default function AlertExample() {
-  const [failed, setFailed] = useState(true)
+  const [expanded, setExpanded] = useState(false)
 
   return (
     <div className="demo-stack">
-      {failed ? <Alert>同步失败，草稿已保存在本机。</Alert> : <output>草稿同步成功。</output>}
-      <div className="demo-row">
-        <Button variant="outline" onClick={() => setFailed(!failed)}>
-          {failed ? '重试' : '模拟同步失败'}
-        </Button>
-      </div>
+      <Alert>
+        <CircleHelp aria-hidden="true" />
+        <AlertTitle>常规提示</AlertTitle>
+        <AlertDescription>
+          在标题下方补充说明。{expanded && '较长的文字会在图标右侧换行，与标题对齐。'}
+        </AlertDescription>
+        <AlertAction>
+          <Button variant="ghost" size="xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? '收起' : '展开'}
+          </Button>
+        </AlertAction>
+      </Alert>
+      <Alert variant="destructive">
+        <CircleAlert aria-hidden="true" />
+        <AlertTitle>错误提示</AlertTitle>
+        <AlertDescription>说明问题和解决方法。</AlertDescription>
+      </Alert>
     </div>
   )
 }

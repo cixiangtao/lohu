@@ -1,25 +1,18 @@
-import { useState } from 'react'
-import { Slider } from '@lohu/ui'
+import { Slider } from '#components/slider'
 
 export default function SliderExample() {
-  const [hours, setHours] = useState<readonly number[]>([9, 18])
-
   return (
     <div className="demo-stack">
-      <output>
-        提醒时段 · {hours[0]} 点至 {hours[1]} 点
-      </output>
+      <span className="demo-caption">单值</span>
+      <Slider defaultValue={40} getAriaLabel={() => '单值滑块'} />
+      <span className="demo-caption">范围</span>
       <Slider
-        min={0}
-        max={23}
+        defaultValue={[20, 75]}
         minStepsBetweenValues={1}
-        value={hours}
-        getAriaLabel={(index) => (index === 0 ? '开始时间' : '结束时间')}
-        getAriaValueText={(_, value) => `${value} 点`}
-        onValueChange={(value) => {
-          if (typeof value !== 'number') setHours(value)
-        }}
+        getAriaLabel={(index) => (index === 0 ? '范围下限' : '范围上限')}
       />
+      <span className="demo-caption">禁用</span>
+      <Slider defaultValue={60} getAriaLabel={() => '禁用滑块'} disabled />
     </div>
   )
 }

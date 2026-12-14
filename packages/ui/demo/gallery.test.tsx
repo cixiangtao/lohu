@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { foundations, items } from './catalog.js'
+import { items } from './catalog.js'
 import { Gallery } from './gallery.js'
 
 beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
-  // The real conversation scrolls to the most recent turn on mount.
   HTMLElement.prototype.scrollIntoView = vi.fn()
 })
 
@@ -21,109 +20,100 @@ function click(name: string) {
   fireEvent.click(screen.getByRole('button', { name }))
 }
 
-it('sends a local reply, preserves it across source and theme changes, and resets the example', () => {
-  const request = vi.fn()
-  vi.stubGlobal('fetch', request)
+it('pairs each component file with exactly one example that directly imports it', () => {
+  const files = Object.keys(import.meta.glob('../src/components/*.tsx'))
+  const examples = Object.keys(import.meta.glob('./examples/*.tsx'))
+  expect(items.map((item) => '../src/components/' + item.file).sort()).toEqual(files.sort())
+  expect(items.map((item) => './examples/' + item.name + '.tsx').sort()).toEqual(examples.sort())
+  for (const item of items) {
+    expect(item.source, item.file).toBeTruthy()
+    expect(item.example, item.name).toContain("from '#components/" + item.file.slice(0, -4) + "'")
+  }
+})
+
+it('renders the complete catalog on one page with matching links and no extra demos', () => {
   history.replaceState(null, '', '#Composer')
+  render(<Gallery />)
+  const links = within(screen.getByRole('navigation')).getAllByRole('link')
+  const samples = screen.getAllByRole('article')
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(items.map((item) => '#' + item.name))
+  expect(samples.map((sample) => sample.id)).toEqual(items.map((item) => item.name))
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain(items.length + ' 个组件')
+  const buttons = within(screen.getByRole('article', { name: 'Button 按钮' }))
+  expect(
+    buttons.getAllByRole('button', { name: 'destructive' }).map((node) => node.hasAttribute('disabled')),
+  ).toEqual([false, true])
+  expect(screen.queryByRole('textbox', { name: '任务内容' })).toBeNull()
+})
+
+it('keeps edits across theme and source changes and resets just one component', () => {
   const { container } = render(<Gallery />)
-  const input = screen.getByRole('textbox', { name: '任务内容' })
-  fireEvent.change(input, { target: { value: '午餐自带' } })
-  fireEvent.keyDown(input, { key: 'Enter' })
-  expect(screen.getByText(/这是模拟回复/)).toBeTruthy()
-  expect(screen.getByText('午餐自带')).toBeTruthy()
+  const input = () => screen.getByRole<HTMLInputElement>('textbox', { name: '默认输入框' })
+  fireEvent.change(input(), { target: { value: '示例' } })
+  click('收藏')
+  click('Input 源码')
+  expect(screen.getByText('components/input.tsx')).toBeTruthy()
+  expect(screen.getByText(/function Input\(/)).toBeTruthy()
   click('示例源码')
-  expect(screen.getByText(/function ComposerExample/)).toBeTruthy()
+  expect(screen.getByText(/function InputExample/)).toBeTruthy()
   click('切换到深色')
   click('青绿')
-  click('预览')
   expect(container.querySelector('[data-lohu-theme="dark"][data-lohu-accent="teal"]')).toBeTruthy()
-  expect(screen.getByText('午餐自带')).toBeTruthy()
-  click('重置')
-  expect(screen.queryByText('午餐自带')).toBeNull()
-  expect(request).not.toHaveBeenCalled()
+  expect(input().value).toBe('示例')
+  click('重置 Input')
+  expect(input().value).toBe('')
+  expect(screen.getByRole('button', { name: '收藏', pressed: true })).toBeTruthy()
 })
 
-it('covers every base module and keeps public examples aligned with the catalog', () => {
-  const controls = Object.keys(import.meta.glob('../src/components/*.tsx'))
-  const names = foundations.flatMap((section) => section.items.map((item) => item.name))
-  for (const path of controls) {
-    const file = path.split('/').pop()!.replace('.tsx', '')
-    const name = file
-      .split('-')
-      .map((word) => word[0].toUpperCase() + word.slice(1))
-      .join('')
-    expect(names, path).toContain(name)
-  }
-  const files = Object.keys(import.meta.glob('./examples/*.tsx'))
-  expect(items.map((item) => './examples/' + item.name + '.tsx').sort()).toEqual(files.sort())
-  for (const item of items) expect(item.source).toContain("from '@lohu/ui'")
-})
-
-it('renders every example from its catalog link and shows the matching source', async () => {
+it('finds links by label, file and component name and skips Enter during composition', async () => {
   render(<Gallery />)
-  const links = within(screen.getByRole('navigation', { name: '组件目录' })).getAllByRole('link')
-  expect(links).toHaveLength(items.length)
-  for (const link of links) {
-    const name = link.getAttribute('href')!.slice(1)
-    fireEvent.click(link)
-    await screen.findByRole('heading', { name: new RegExp('^' + name + ' '), level: 1 })
-    click('示例源码')
-    expect(screen.getByText(new RegExp('function ' + name + 'Example'))).toBeTruthy()
-    click('预览')
+  const nav = within(screen.getByRole('navigation'))
+  const search = nav.getByRole('searchbox')
+  fireEvent.change(search, { target: { value: 'Inspector' } })
+  expect(nav.getByText(/没有找到组件/)).toBeTruthy()
+  for (const value of ['复选框', 'checkbox-field.tsx', 'checkBoxField']) {
+    fireEvent.change(search, { target: { value } })
+    expect(nav.getByRole('link').getAttribute('href')).toBe('#CheckboxField')
   }
-})
-
-it('starts with a primitive, filters Chinese and English names and handles keyboard navigation', async () => {
-  history.replaceState(null, '', '#unknown')
-  render(<Gallery />)
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Button')
-  const search = screen.getByRole('searchbox', { name: '搜索组件' })
-  fireEvent.change(search, { target: { value: '基础组件' } })
-  const count = foundations.flatMap(({ items }) => items).length
-  expect(screen.getAllByRole('link')).toHaveLength(count)
-  expect(screen.getByRole('heading', { level: 2, name: /基础组件/ }).textContent).toBe(
-    '基础组件' + count + ' 个示例',
-  )
-  fireEvent.change(search, { target: { value: '不存在' } })
-  expect(screen.getByText(/没有找到组件/)).toBeTruthy()
-  fireEvent.change(search, { target: { value: '复选框' } })
-  expect(screen.getByRole('link').getAttribute('href')).toBe('#CheckboxField')
-  fireEvent.change(search, { target: { value: 'insPEctor' } })
   fireEvent.keyDown(search, { key: 'Enter', isComposing: true })
-  expect(location.hash).toBe('#unknown')
+  expect(location.hash).toBe('')
   fireEvent.keyDown(search, { key: 'Enter' })
-  await screen.findByRole('heading', { name: /Inspector/, level: 1 })
-  click('read_file 完成')
-  expect(screen.getByText(/周六 08:30 在北门集合/)).toBeTruthy()
+  expect(await nav.findByRole('link', { current: 'location' })).toBeTruthy()
+  expect(location.hash).toBe('#CheckboxField')
+  // The user may scroll away from the last link without changing the URL.
+  const sample = screen.getByRole('article', { name: 'CheckboxField 复选框' })
+  const scroll = vi.fn()
+  sample.scrollIntoView = scroll
+  fireEvent.keyDown(search, { key: 'Enter' })
+  expect(scroll).toHaveBeenCalledWith({ block: 'start' })
   fireEvent.keyDown(search, { key: 'Escape' })
-  expect(screen.getAllByRole('link')).toHaveLength(items.length)
-  fireEvent.click(screen.getByRole('link', { name: /SegmentedControl/ }))
-  await screen.findByRole('heading', { name: /SegmentedControl/, level: 1 })
-  click('全部')
-  expect(screen.getByText('共有 5 项任务')).toBeTruthy()
+  expect(nav.getAllByRole('link')).toHaveLength(items.length)
 })
 
-it('keeps dialog actions local and reflects the result in the preview', () => {
-  history.replaceState(null, '', '#Dialog')
+it('opens the actual dialog and sheet primitives inside the gallery theme', () => {
   render(<Gallery />)
-  click('置顶会话')
-  click('确认')
-  expect(screen.getByText('项目周报 · 已置顶')).toBeTruthy()
-  click('重置')
-  expect(screen.getByText('项目周报 · 未置顶')).toBeTruthy()
+  click('切换到深色')
+  click('打开对话框')
+  const dialog = screen.getByRole('dialog', { name: '确认对话框' })
+  expect(dialog.getAttribute('data-slot')).toBe('dialog-content')
+  expect(dialog.closest('[data-lohu-theme="dark"]')).toBeTruthy()
+  click('取消')
+  click('顶部')
+  const sheet = screen.getByRole('dialog', { name: '顶部抽屉' })
+  expect(sheet.getAttribute('data-slot')).toBe('sheet-content')
+  expect(sheet.getAttribute('data-side')).toBe('top')
 })
 
-it('opens a filtered mobile catalog and closes it after selecting a control', async () => {
+it('closes the mobile catalog when activating a link without clearing other previews', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
   render(<Gallery />)
+  click('收藏')
   click('选择组件')
   const search = await screen.findByRole('searchbox', { name: '搜索组件' })
   fireEvent.change(search, { target: { value: '复选框' } })
   fireEvent.keyDown(search, { key: 'Enter' })
-  await screen.findByRole('heading', { name: /CheckboxField/, level: 1 })
+  await screen.findByRole('button', { name: '选择组件' })
+  expect(location.hash).toBe('#CheckboxField')
   expect(screen.queryByRole('dialog')).toBeNull()
-  fireEvent.click(screen.getByText('完成时提醒我'))
-  expect(screen.getByText('已关闭提醒。')).toBeTruthy()
-  click('重置')
-  expect(screen.getByRole('checkbox', { name: '完成时提醒我', checked: true })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '收藏', pressed: true })).toBeTruthy()
 })

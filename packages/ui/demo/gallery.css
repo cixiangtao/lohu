@@ -10,7 +10,7 @@ body {
 }
 .demo-header,
 .demo-header strong,
-.demo-toolbar,
+.demo-sample > header,
 .demo-row {
   display: flex;
   align-items: center;
@@ -27,12 +27,20 @@ body {
   font-size: 20px;
   letter-spacing: -0.025em;
 }
-.demo-header > span {
+.demo-header h1:not(.ha-sr-only) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   border-left: 1px solid var(--border);
-  padding-left: 14px;
-  margin-left: 4px;
+  padding-left: 18px;
+  margin-left: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.demo-header h1 span {
   color: var(--muted-foreground);
   font-size: 14px;
+  font-weight: 400;
 }
 .demo-palette {
   margin-left: auto;
@@ -82,7 +90,6 @@ body {
   padding: 4px 4px 24px;
 }
 .demo-list h2,
-.demo-list h3,
 .demo-list a {
   display: flex;
   align-items: center;
@@ -90,20 +97,15 @@ body {
   gap: 4px;
   padding-inline: 10px;
 }
-.demo-list h2 span,
-.demo-list h3,
+.demo-list h2,
 .demo-list output,
-.demo-list a span {
+.demo-list a span,
+.demo-caption {
   color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 500;
 }
 .demo-list h2 {
-  font-size: 15px;
-  font-weight: 600;
-  margin-bottom: 16px;
-}
-.demo-list h3 {
   padding-bottom: 6px;
 }
 .demo-list section + section {
@@ -120,8 +122,7 @@ body {
 .demo-list a:hover {
   background: var(--muted);
 }
-.demo-list a[aria-current],
-.demo-toolbar button[aria-pressed='true'] {
+.demo-list a[aria-current] {
   background: var(--secondary);
   color: var(--lohu-primary-ink);
   font-weight: 600;
@@ -130,139 +131,167 @@ body {
   color: inherit;
 }
 .demo > main {
-  margin: 0 auto;
-  width: min(100%, 62rem);
-  padding: clamp(24px, 5dvh, 56px) clamp(24px, 5vw, 60px);
+  /* Keep absolutely positioned control internals inside this scroll container. */
+  position: relative;
+  padding: 0 clamp(24px, 4vw, 56px) 64px;
 }
-.demo > main > h1 {
-  font-size: 26px;
+.demo-group {
+  width: min(100%, 68rem);
+  margin-inline: auto;
+  padding-top: 36px;
+}
+.demo-group > h2 {
+  font-size: 22px;
   font-weight: 650;
-  letter-spacing: -0.028em;
   line-height: 1.24;
-}
-.demo > main > h1 span {
-  margin-left: 6px;
-  font-size: 17px;
-  color: var(--muted-foreground);
-  font-weight: 500;
-}
-.demo > main > p {
-  font-size: 14px;
-  color: var(--muted-foreground);
-  margin-block: 10px 26px;
-}
-.demo-frame {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.demo-toolbar {
-  padding: 10px 14px;
-  gap: 4px;
+  letter-spacing: -0.025em;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
+}
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(24px, 4vw, 56px);
+}
+.demo-sample {
+  min-width: 0;
+  padding-block: 20px 28px;
+  scroll-margin-top: 12px;
+  font-size: 14px;
+}
+.demo-sample > header {
+  gap: 2px;
+  margin-bottom: 16px;
   color: var(--muted-foreground);
 }
-.demo-toolbar > button {
-  margin-left: auto;
+.demo-sample h3 {
+  flex: 1;
+  color: var(--foreground);
+  font-size: 17px;
+  font-weight: 600;
 }
-.demo-frame > pre {
-  margin: 0;
-  padding: 20px;
-  overflow: auto;
-  max-height: 60dvh;
-  border-radius: 0 0 var(--radius) var(--radius);
-  background: var(--muted);
-  font: 13px/1.65 var(--font-mono);
-  tab-size: 2;
+.demo-sample h3 span {
+  margin-left: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  white-space: nowrap;
 }
-.demo-frame > pre code {
-  font: inherit;
+.demo-sample:target h3 {
+  color: var(--lohu-primary-ink);
+}
+.demo-sample:focus {
+  outline: none;
 }
 .demo-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-  width: min(100%, 32rem);
-  padding: 32px 20px;
-  margin-inline: auto;
-  overflow-wrap: anywhere;
+  gap: 16px;
 }
 .demo-row {
   flex-wrap: wrap;
 }
-.demo-buttons {
-  width: min(90%, 44rem);
-  gap: 32px;
-  padding-block: 40px;
+.demo-row > .demo-caption {
+  min-width: 44px;
 }
-.demo-buttons h2 {
-  font-size: 15px;
-  margin-bottom: 14px;
+.demo-segments {
+  gap: 24px;
 }
-.demo-buttons output {
-  display: block;
+.demo-source {
+  margin-top: 20px;
+}
+.demo-source > .demo-row {
+  justify-content: space-between;
+}
+.demo-source > .demo-row > code {
   color: var(--muted-foreground);
-  font-size: 14px;
-  margin-top: 12px;
+  font: 12px/1.5 var(--font-mono);
+  overflow-wrap: anywhere;
 }
-.demo-chat {
-  display: flex;
-  flex-direction: column;
-  height: clamp(532px, 61dvh, 620px);
+.demo-source pre {
+  margin: 10px 0 0;
+  padding: 16px;
+  overflow: auto;
+  max-height: 48dvh;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  font: 13px/1.65 var(--font-mono);
+  tab-size: 2;
+}
+.demo-source pre code {
+  font: inherit;
+}
+@media (min-width: 1024px) {
+  #Button,
+  #SegmentedControl,
+  #Field,
+  #Alert {
+    grid-column: 1 / -1;
+  }
+  #ColorPicker {
+    grid-row: span 2;
+  }
+  #Field > .demo-stack,
+  #Alert > .demo-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: clamp(24px, 4vw, 56px);
+    align-items: start;
+  }
+}
+@media (max-width: 1023px) {
+  .demo-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .demo-sample + .demo-sample {
+    border-top: 1px solid var(--border);
+  }
 }
 @media (max-width: 719px), (pointer: coarse) {
   .demo-menu,
   .demo-list a,
   .demo-catalog > [data-slot='input-group'],
-  .demo-toolbar button {
+  .demo-sample > header button {
     min-height: 44px;
+    min-width: 44px;
   }
 }
 @media (max-width: 719px) {
   .demo {
-    height: auto;
-    min-height: 100dvh;
-    display: block;
+    grid-template-columns: minmax(0, 1fr);
   }
   .demo-header {
     height: 56px;
-    padding-inline: 12px;
+    padding-inline: 8px;
     gap: 4px;
-  }
-  .demo-header strong {
-    gap: 4px;
-    font-size: 17px;
-  }
-  .demo-header > span {
-    display: none;
   }
   .demo-palette {
     padding-right: 4px;
   }
   .demo-menu {
-    margin: 12px 12px 0;
+    padding-inline: 8px;
   }
   .demo-drawer {
     overflow: hidden;
     grid-template-rows: minmax(0, 1fr);
   }
-  .demo-buttons {
-    width: 100%;
-    padding-block: 24px;
-    gap: 24px;
-  }
   .demo > main {
-    padding: 16px 12px;
+    padding-inline: 16px;
   }
-  .demo > main > h1 {
-    font-size: 22px;
+  .demo-group {
+    padding-top: 24px;
   }
-  .demo > main > p {
-    margin-block: 6px 16px;
+  .demo-sample {
+    padding-block: 12px 22px;
   }
-  .demo-toolbar {
-    padding: 6px;
+  .demo-sample h3 span {
+    display: block;
+    margin-left: 0;
+    font-size: 12px;
   }
-  .demo-toolbar button {
-    font-size: 13px;
+  .demo-sample > header button {
+    padding-inline: 8px;
+  }
+  #Button .demo-caption {
+    width: 100%;
   }
 }

@@ -1,20 +1,11 @@
-import { useState } from 'react'
-import { SearchInput } from '@lohu/ui'
-
-const places = ['杭州西湖', '千岛湖', '莫干山']
+import { SearchInput } from '#components/search-input'
 
 export default function SearchInputExample() {
-  const [query, setQuery] = useState('')
-  const matches = places.filter((place) => place.includes(query.trim()))
   return (
     <div className="demo-stack">
-      <SearchInput
-        aria-label="搜索目的地"
-        placeholder="输入地名"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
-      <output>{matches.join('、') || '没有匹配的目的地'}</output>
+      <SearchInput aria-label="默认搜索框" placeholder="搜索" />
+      <SearchInput aria-label="已填写的搜索框" defaultValue="关键词" />
+      <SearchInput aria-label="禁用搜索框" placeholder="已禁用" disabled />
     </div>
   )
 }

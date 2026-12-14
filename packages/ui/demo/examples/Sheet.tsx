@@ -1,22 +1,44 @@
-import { Button, Dialog, DialogBody } from '@lohu/ui'
+import { useContext } from 'react'
+import { Button } from '#components/button'
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from '#components/sheet'
+import { PortalTarget } from '#lib/portal-target'
+
+const sides = [
+  ['left', '左侧'],
+  ['right', '右侧'],
+  ['top', '顶部'],
+  ['bottom', '底部'],
+] as const
 
 export default function SheetExample() {
+  const portalContainer = useContext(PortalTarget)
+
   return (
     <div className="demo-stack">
       <div className="demo-row">
-        <Dialog side="left" title="会话目录" trigger={<Button variant="outline">左侧目录</Button>}>
-          <DialogBody>
-            <strong>最近打开</strong>
-            <p>项目周报</p>
-            <p>周末徒步计划</p>
-          </DialogBody>
-        </Dialog>
-        <Dialog side="right" title="会话详情" trigger={<Button>会话详情</Button>}>
-          <DialogBody>
-            <strong>项目周报</strong>
-            <p>每周五整理本周进展和下周计划。</p>
-          </DialogBody>
-        </Dialog>
+        {sides.map(([side, label]) => (
+          <Sheet key={side}>
+            <SheetTrigger render={<Button variant="outline" size="sm" />}>{label}</SheetTrigger>
+            <SheetContent side={side} portalContainer={portalContainer}>
+              <SheetHeader>
+                <SheetTitle>{label}抽屉</SheetTitle>
+                <SheetDescription>点击遮罩或按 Esc 收起抽屉。</SheetDescription>
+              </SheetHeader>
+              <SheetFooter>
+                <SheetClose render={<Button />}>关闭</SheetClose>
+              </SheetFooter>
+            </SheetContent>
+          </Sheet>
+        ))}
       </div>
     </div>
   )

@@ -1,27 +1,40 @@
-import { useState } from 'react'
-import { Button, Dialog, DialogBody } from '@lohu/ui'
+import { useContext } from 'react'
+import { Button } from '#components/button'
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '#components/dialog'
+import { PortalTarget } from '#lib/portal-target'
 
 export default function DialogExample() {
-  const [pinned, setPinned] = useState(false)
-  const [open, setOpen] = useState(false)
-  const action = pinned ? '取消置顶' : '置顶会话'
+  const portalContainer = useContext(PortalTarget)
+
   return (
     <div className="demo-stack">
-      <output>项目周报 · {pinned ? '已置顶' : '未置顶'}</output>
       <div className="demo-row">
-        <Dialog title={action} trigger={<Button>{action}</Button>} open={open} onOpenChange={setOpen}>
-          <DialogBody>
-            <p>{pinned ? '将「项目周报」移回原来的位置？' : '将「项目周报」固定在会话列表顶部？'}</p>
-            <Button
-              onClick={() => {
-                setPinned(!pinned)
-                setOpen(false)
-              }}
-            >
-              确认
-            </Button>
-          </DialogBody>
-        </Dialog>
+        {[true, false].map((showCloseButton) => (
+          <Dialog key={String(showCloseButton)}>
+            <DialogTrigger render={<Button variant={showCloseButton ? 'default' : 'outline'} />}>
+              {showCloseButton ? '打开对话框' : '隐藏关闭图标'}
+            </DialogTrigger>
+            <DialogContent portalContainer={portalContainer} showCloseButton={showCloseButton}>
+              <DialogHeader>
+                <DialogTitle>确认对话框</DialogTitle>
+                <DialogDescription>点击下方按钮或按 Esc 关闭对话框。</DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose render={<Button variant="outline" />}>取消</DialogClose>
+                <DialogClose render={<Button />}>确认</DialogClose>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        ))}
       </div>
     </div>
   )

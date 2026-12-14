@@ -1,22 +1,11 @@
-import { useId, useState } from 'react'
-import { Field, FieldLabel, Input } from '@lohu/ui'
+import { Input } from '#components/input'
 
 export default function InputExample() {
-  const id = useId()
-  const [title, setTitle] = useState('周末徒步计划')
-
   return (
     <div className="demo-stack">
-      <Field>
-        <FieldLabel htmlFor={id}>会话标题</FieldLabel>
-        <Input
-          id={id}
-          value={title}
-          placeholder="输入标题"
-          onChange={(event) => setTitle(event.target.value)}
-        />
-      </Field>
-      <output htmlFor={id}>侧栏预览 · {title.trim() || '未命名会话'}</output>
+      <Input aria-label="默认输入框" placeholder="输入文本" />
+      <Input aria-label="错误输入框" defaultValue="格式错误" aria-invalid />
+      <Input aria-label="禁用输入框" defaultValue="已禁用" disabled />
     </div>
   )
 }

@@ -1,18 +1,29 @@
-import { useState } from 'react'
-import { Mail } from 'lucide-react'
-import { Toggle } from '@lohu/ui'
+import { Bookmark, Pin, Star } from 'lucide-react'
+import { Toggle } from '#components/toggle'
 
 export default function ToggleExample() {
-  const [unreadOnly, setUnreadOnly] = useState(false)
-
   return (
     <div className="demo-stack">
       <div className="demo-row">
-        <Toggle variant="outline" pressed={unreadOnly} onPressedChange={setUnreadOnly}>
-          <Mail aria-hidden="true" data-icon="inline-start" />
-          只看未读
+        <Toggle>
+          <Star />
+          收藏
         </Toggle>
-        <output>{unreadOnly ? '2 条未读消息' : '全部 5 条消息'}</output>
+        <Toggle defaultPressed>
+          <Bookmark />
+          书签
+        </Toggle>
+        <Toggle disabled>
+          <Pin />
+          置顶
+        </Toggle>
+      </div>
+      <div className="demo-row">
+        {(['sm', 'default', 'lg'] as const).map((size) => (
+          <Toggle key={size} size={size} variant="outline" defaultPressed={size === 'default'}>
+            {size}
+          </Toggle>
+        ))}
       </div>
     </div>
   )

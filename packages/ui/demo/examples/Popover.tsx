@@ -1,30 +1,38 @@
-import { useState } from 'react'
-import { Button, CheckboxField, Popover } from '@lohu/ui'
+import { useContext } from 'react'
+import { Button } from '#components/button'
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '#components/popover'
+import { PortalTarget } from '#lib/portal-target'
+
+const alignments = [
+  ['start', '左对齐'],
+  ['center', '居中'],
+  ['end', '右对齐'],
+] as const
 
 export default function PopoverExample() {
-  const [open, setOpen] = useState(false)
-  const [archived, setArchived] = useState(false)
+  const portalContainer = useContext(PortalTarget)
+
   return (
     <div className="demo-stack">
       <div className="demo-row">
-        <Popover
-          label="筛选会话"
-          trigger={<Button variant="outline">筛选会话</Button>}
-          open={open}
-          onOpenChange={setOpen}
-        >
-          <div className="demo-stack">
-            <CheckboxField
-              label="包含已归档"
-              checked={archived}
-              onChange={(event) => setArchived(event.target.checked)}
-            />
-            <Button size="sm" onClick={() => setOpen(false)}>
-              完成
-            </Button>
-          </div>
-        </Popover>
-        <output>共 {archived ? 8 : 5} 条会话</output>
+        {alignments.map(([align, label]) => (
+          <Popover key={align}>
+            <PopoverTrigger render={<Button variant="outline" />}>{label}</PopoverTrigger>
+            <PopoverContent align={align} portalContainer={portalContainer}>
+              <PopoverHeader>
+                <PopoverTitle>{label}浮层</PopoverTitle>
+                <PopoverDescription>靠近屏幕边缘时，浮层会自动调整位置。</PopoverDescription>
+              </PopoverHeader>
+            </PopoverContent>
+          </Popover>
+        ))}
       </div>
     </div>
   )

@@ -1,25 +1,25 @@
 import { useState } from 'react'
-import { SegmentedControl } from '@lohu/ui'
+import { SegmentedControl } from '#components/segmented-control'
 
 const options = [
   { value: '', label: '全部' },
-  { value: 'today', label: '今天' },
-  { value: 'later', label: '明天', disabled: true },
+  { value: 'open', label: '进行中' },
+  { value: 'closed', label: '已结束', disabled: true },
 ]
 
 export default function SegmentedControlExample() {
-  const [period, setPeriod] = useState('today')
+  const [value, setValue] = useState('open')
   return (
-    <div className="demo-stack">
+    <div className="demo-row demo-segments">
+      <SegmentedControl aria-label="常规分段" items={options} value={value} onValueChange={setValue} />
       <SegmentedControl
-        aria-label="时间范围"
+        aria-label="描边分段"
         items={options}
-        value={period}
-        onValueChange={setPeriod}
+        value={value}
+        onValueChange={setValue}
         variant="outline"
         spacing={0}
       />
-      <output>{period === 'today' ? '今天有 2 项任务' : '共有 5 项任务'}</output>
     </div>
   )
 }
