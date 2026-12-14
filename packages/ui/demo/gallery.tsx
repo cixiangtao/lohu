@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, CodeXml, Menu, Moon, RotateCcw, Sun } from 'lucide-react'
+import { Card, CardAction, CardContent, CardHeader } from '#components/card'
 import {
   BrandMark,
   Button,
@@ -46,32 +47,38 @@ function Preview({ item }: { item: ExampleItem }) {
   const { Example, name, label } = item
   return (
     <article id={name} className="demo-sample" aria-labelledby={name + '-name'} tabIndex={-1}>
-      <header>
-        <h3 id={name + '-name'}>
-          {name} <span>{label}</span>
-        </h3>
-        <IconButton
-          variant="ghost"
-          size="icon-sm"
-          label={'重置 ' + name}
-          title="重置"
-          onClick={() => setRevision(revision + 1)}
-        >
-          <RotateCcw />
-        </IconButton>
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={name + ' 源码'}
-          aria-expanded={source}
-          onClick={() => setSource(!source)}
-        >
-          <CodeXml data-icon="inline-start" />
-          源码
-        </Button>
-      </header>
-      <Example key={revision} />
-      {source && <Source item={item} />}
+      <Card size="sm" className="demo-preview">
+        <CardHeader className="demo-sample-head">
+          <h3 id={name + '-name'}>
+            {name} <span>{label}</span>
+          </h3>
+          <CardAction className="demo-actions">
+            <IconButton
+              variant="ghost"
+              size="icon-sm"
+              label={'重置 ' + name}
+              title="重置"
+              onClick={() => setRevision(revision + 1)}
+            >
+              <RotateCcw />
+            </IconButton>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={name + ' 源码'}
+              aria-expanded={source}
+              onClick={() => setSource(!source)}
+            >
+              <CodeXml data-icon="inline-start" />
+              源码
+            </Button>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <Example key={revision} />
+          {source && <Source item={item} />}
+        </CardContent>
+      </Card>
     </article>
   )
 }

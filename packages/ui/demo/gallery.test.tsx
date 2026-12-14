@@ -38,6 +38,11 @@ it('renders the complete catalog on one page with matching links and no extra de
   const samples = screen.getAllByRole('article')
   expect(links.map((link) => link.getAttribute('href'))).toEqual(items.map((item) => '#' + item.name))
   expect(samples.map((sample) => sample.id)).toEqual(items.map((item) => item.name))
+  for (const sample of samples) {
+    const card = sample.querySelector(':scope > [data-slot="card"]')
+    expect(card?.querySelector('[data-slot="card-header"] h3')?.id).toBe(sample.id + '-name')
+    expect(card?.querySelector('[data-slot="card-content"]')?.childElementCount).toBeGreaterThan(0)
+  }
   expect(screen.getByRole('heading', { level: 1 }).textContent).toContain(items.length + ' 个组件')
   const buttons = within(screen.getByRole('article', { name: 'Button 按钮' }))
   expect(
