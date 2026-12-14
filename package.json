@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "corepack pnpm --parallel --filter @lohu/server --filter @lohu/web dev",
+    "ui:demo": "corepack pnpm --filter @lohu/ui demo",
     "build": "corepack pnpm --filter @lohu/ui build && corepack pnpm --filter @lohu/web build",
     "serve": "corepack pnpm --filter @lohu/server start",
     "start": "corepack pnpm run build && corepack pnpm run serve",

@@ -1,0 +1,209 @@
+body {
+  margin: 0;
+}
+.demo {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+  background: var(--background);
+}
+.demo-header,
+.demo-header strong,
+.demo-palette,
+.demo-toolbar,
+.demo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.demo-header {
+  grid-column: 1 / -1;
+  height: 64px;
+  padding-inline: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.demo-header strong {
+  gap: 8px;
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+.demo-header > span {
+  border-left: 1px solid var(--border);
+  padding-left: 14px;
+  margin-left: 4px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+.demo-palette {
+  margin: 0 0 0 auto;
+  gap: 0;
+  padding: 0 10px 0 0;
+  border: 0;
+  border-right: 1px solid var(--border);
+}
+.demo-palette button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: white;
+}
+.demo-palette button::before,
+.demo-palette svg {
+  grid-area: 1 / 1;
+}
+.demo-palette button::before {
+  content: '';
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--lohu-palette-light);
+}
+.demo-palette button:hover::before {
+  outline: 3px solid var(--border);
+}
+.demo > nav {
+  padding: 32px 16px;
+  border-right: 1px solid var(--border);
+}
+.demo > nav h2 {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--muted-foreground);
+  margin: 0 12px 10px;
+}
+.demo > nav section + section {
+  margin-top: 32px;
+}
+.demo > nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 13px;
+  margin-block: 3px;
+  font-size: 14px;
+  text-decoration: none;
+  color: inherit;
+  border-radius: var(--radius-sm);
+}
+.demo > nav a:hover {
+  background: var(--muted);
+}
+.demo > nav a[aria-current],
+.demo-toolbar button[aria-pressed='true'] {
+  background: var(--secondary);
+  color: var(--lohu-primary-ink);
+  font-weight: 600;
+}
+.demo-picker {
+  display: none;
+}
+.demo > main {
+  margin: 0 auto;
+  width: min(100%, 62rem);
+  padding: clamp(24px, 5dvh, 56px) clamp(24px, 5vw, 60px);
+}
+.demo > main > h1 {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.028em;
+  line-height: 1.24;
+}
+.demo > main > p {
+  font-size: 14px;
+  color: var(--muted-foreground);
+  margin-block: 10px 26px;
+}
+.demo-frame {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.demo-toolbar {
+  padding: 10px 14px;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+.demo-toolbar button:not([aria-pressed]) {
+  margin-left: auto;
+}
+.demo-frame > pre {
+  margin: 0;
+  padding: 20px;
+  overflow: auto;
+  max-height: 60dvh;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--muted);
+  font: 13px/1.65 var(--font-mono);
+  tab-size: 2;
+}
+.demo-frame > pre code {
+  font: inherit;
+}
+.demo-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  width: min(100%, 32rem);
+  padding: 32px 20px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.demo-row {
+  flex-wrap: wrap;
+}
+.demo-chat {
+  display: flex;
+  flex-direction: column;
+  height: clamp(532px, 61dvh, 620px);
+}
+@media (max-width: 719px) {
+  .demo {
+    display: block;
+  }
+  .demo-header {
+    height: 56px;
+    padding-inline: 12px;
+    gap: 4px;
+  }
+  .demo-header strong {
+    gap: 4px;
+    font-size: 17px;
+  }
+  .demo-header > span,
+  .demo > nav section {
+    display: none;
+  }
+  .demo-palette {
+    padding-right: 4px;
+  }
+  .demo-palette button {
+    width: clamp(24px, 7.5vw, 30px);
+    height: 40px;
+  }
+  .demo > nav {
+    border: none;
+    padding: 14px 16px 0;
+  }
+  .demo-picker {
+    display: block;
+  }
+  .demo > main {
+    padding: 22px 12px;
+  }
+  .demo > main > h1 {
+    font-size: 22px;
+  }
+  .demo > main > p {
+    margin-block: 6px 16px;
+  }
+  .demo-toolbar {
+    padding: 6px;
+  }
+  .demo-toolbar button {
+    min-height: 44px;
+    font-size: 13px;
+  }
+}

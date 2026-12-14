@@ -367,6 +367,8 @@ try {
 
 ### 复用界面组件
 
+在仓库根目录运行 `corepack pnpm ui:demo`，打开[组件演示](http://127.0.0.1:4394/)。可以试发消息、展开工具调用、查看文件版本，或在不同主题下操作基础控件。切到「示例源码」可查看[对应的 React 示例](packages/ui/demo/examples)。演示使用内存里的示例数据，无需启动后端或配置模型。切换组件或重置示例会清空当前操作。
+
 `@lohu/ui` 可通过 `corepack pnpm --filter @lohu/ui build` 独立构建，输出 ESM、类型声明和 CSS。使用方需要 React 19、React DOM 19，并导入 `@lohu/ui/styles.css`。基础组件使用 shadcn/ui 的 Base UI 版本，样式使用 Tailwind CSS 与 `cn`。`ThemeScope` 将主题变量传给对话框、抽屉和浮层。[Lohu 设计系统](DESIGN.md)
 
 在 `packages/ui` 下运行 `corepack pnpm dlx shadcn@4.24.1 add <组件名>` 添加基础组件。CLI 读取 [components.json](packages/ui/components.json)，并将源码写入 [src/components](packages/ui/src/components)。会话输入区、模型接入和运行详情在组件包内复用这些基础组件。
