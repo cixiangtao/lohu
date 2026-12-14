@@ -134,7 +134,10 @@ Work 可以直接回复，也可以操作工作区文件。`create_document` 新
 
 跨文件修改时，`search_text` 支持正则、文件 glob 和游标翻页。`apply_patch` 用一份补丁新增、修改、移动或删除多个文本文件。Work 在写入前核对全部修改片段，遇到冲突会指出具体路径，成功后可查看各文件的变更。`edit_file` 也支持用 `after_line` 在指定行后插入文本，填 0 可插在文件开头。任务权限里的「内置编辑工具修改已有文件前须读取最新版本」可以要求先读后改。
 
-在「设置 → 通用 → 新 Work 任务的默认权限」选择「每次询问」「仅桌面免确认」或「完全访问」。每个任务在创建时保存自己的选择。直接新建 Work 时，可以在发送前点输入框旁的盾牌修改「任务权限」。任务运行中也可以调整，已符合新授权的待确认操作会继续执行。其他会话保留各自的设置。
+在输入框旁点盾牌，或打开「运行详情」点当前权限，就能在发送前或运行中调整审批方式。设置只对当前对话或任务生效，重启后保留。保存后，符合新授权的待确认操作会继续执行。如果多个服务实例共用同一数据库，请在发起操作的实例上修改，其他实例无法直接处理这条待审批请求。
+
+- **Chat** 默认「每次询问」。选择「自动批准」后，本对话可直接调用已启用的 MCP 工具、变更定时任务和使用代理解析网址。MCP 工具可能修改外部数据，定时任务触发时会按 Work 的默认权限执行。请只在信任这些工具时开启。此选择不会为 Chat 添加内置文件写入、命令或桌面工具。新对话、分支和侧聊默认仍会询问。
+- **Work** 可单独调整工具审批、文件与命令权限和授权目录。在「设置 → 通用 → 新 Work 任务的默认权限」选择「每次询问」「仅桌面免确认」或「完全访问」。新任务会保存创建时的选择，从 Chat 转交也使用 Work 的默认权限。
 
 在「任务权限」的「额外可写目录」中，每行填写一个现有目录的绝对路径。此任务的内置文件工具可以按绝对路径读取、新建和编辑这些目录下的文件。工作区内继续使用相对路径。「文件与命令权限」决定内置写文件工具及命令的落盘范围，可选只读、工作区及授权目录可写（默认）或本机全部目录。macOS 通过 Seatbelt、Linux 通过 /usr/bin/bwrap 建立受限命令的文件沙箱。在 Windows 或沙箱不可用的系统，受限命令会报告原因。选择本机全部目录时，命令按系统账号权限执行。重启后可以查看任务保存的审批方式、目录和执行轨迹中的权限变更。
 
@@ -146,7 +149,7 @@ Work 可以直接回复，也可以操作工作区文件。`create_document` 新
 
 ### 定时任务
 
-选择模型和工作区后，在侧栏「定时任务」中填写执行要求、时间和重复周期，或在对话中提出「每周五下午五点，根据本工作区的笔记生成周报」。通过 Chat 创建定时任务会先显示确认卡。定时任务保留创建时的模型、工作区和时区，每次触发都新建一个 Work 任务，沿用 Work 工具权限。
+选择模型和工作区后，在侧栏「定时任务」中填写执行要求、时间和重复周期，或在对话中提出「每周五下午五点，根据本工作区的笔记生成周报」。通过 Chat 创建定时任务默认会先显示确认卡。定时任务保留创建时的模型、工作区和时区，每次触发都新建一个 Work 任务，沿用 Work 工具权限。
 
 服务运行期间按时触发。停机期间错过多次执行时，重启后补发一次，再按原时区计算下次时间。「定时任务」可以暂停、恢复、删除，并从最近 20 次的执行历史跳转到相应任务。
 
@@ -379,6 +382,7 @@ try {
 | `GET /api/extensions/plugins` · `POST /api/extensions/plugins` | 查看、导入、启停或移除标准插件登记                          |
 | `POST /api/extensions/plugins/pick`                            | 在 macOS 选择标准插件目录                                   |
 | `GET /api/sessions` · `POST /api/sessions`                     | 列出有任务的会话 · 创建会话                                 |
+| `GET` · `POST /api/sessions/:id/chat-access`                   | 读取对话权限或用 `access` 和旧值 `expected` 更新审批方式    |
 | `GET /api/sessions/:id`                                        | 获取带 `cursor` 的会话快照                                  |
 | `GET /api/sessions/:id/events?after=<cursor>`                  | 回放并订阅事件，重连时优先使用 `Last-Event-ID`              |
 | `POST /api/sessions/:id/runs`                                  | 提交任务，返回 HTTP 202 和运行 ID                           |
@@ -392,6 +396,8 @@ POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `mo
 通过 API 添加自定义服务商时，向 `POST /api/model-settings` 发送 `provider: "custom"`、`baseURL` 和 `protocol`（`chat-completions`、`responses` 或 `messages`）。可选配置有 `name`、`requestPath`、`modelIds`、`stream` 和 `auth`（`bearer`、`header` 或 `none`）。使用密钥时提供 `apiKey`，使用自定义密钥请求头时可用 `keyHeader` 指定头名。响应的 `modelProviders` 包含后续读取目录、更新密钥或提交任务所需的稳定 ID。旧版 `openai-compatible` 配置继续使用 Chat Completions。
 
 `POST /api/sessions` 和 `POST /api/work` 可接收 `workspaceId`。省略时使用 `GET /api/config` 中的默认工作区策略 `managedWorkspaces`。默认自动分配开启时，`GET /api/sessions/:id` 会在 `workspace` 中返回实际目录。从会话交接时，任务继承源会话的 `workspaceId`。
+
+当 `GET /api/config` 返回 `sessionChatAccess: true`，创建 Chat 时可传入 `chatAccess`，支持 `ask`（默认）或 `auto`。已有 Chat 使用 `chat-access` 端点修改，旧值不匹配时返回 409。
 
 </details>
 

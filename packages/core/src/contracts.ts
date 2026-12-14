@@ -18,6 +18,7 @@ import type {
   Mode,
   WorkSource,
   ChatBranch,
+  ChatAccess,
   ReadAction,
   WorkPermissions,
   Workspace,
@@ -287,6 +288,10 @@ export interface SessionStore {
   reviewBaselines?: { get(run: string): string | undefined; save(run: string, snapshot: string): void }
   workspaces?: WorkspaceStore
   /** Optional for stores that predate task-scoped grants. */
+  chatAccess?: {
+    get(session: string): ChatAccess | undefined
+    set(session: string, access: ChatAccess, expected: ChatAccess): boolean
+  }
   workPermissions?: {
     get(session: string): WorkPermissions | undefined
     set(session: string, permissions: WorkPermissions, expected?: WorkPermissions): boolean
@@ -295,7 +300,7 @@ export interface SessionStore {
   organize?(session: string, change: SessionAction): boolean
   changes(session: string, after: number): Change[]
   subscribe(session: string, callback: () => void): () => void
-  create(workspaceId?: string): string
+  create(workspaceId?: string, chatAccess?: ChatAccess): string
   /** Forks the visible prefix in one transaction. The destination ID also deduplicates retries. */
   forkChat?(source: ChatBranch, destination: string): void
   reading?: { revision(): number; mark(session: string, action: ReadAction, cursor: number): boolean }

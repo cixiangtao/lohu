@@ -127,6 +127,17 @@ const copy = {
     'Each new task starts with this setting. Change an existing task’s permissions beside its composer.',
   ],
   taskPermissions: ['任务权限', 'Task permissions'],
+  chatPermissions: ['对话权限', 'Chat permissions'],
+  chatPermissionsCurrent: ['对话权限，当前为{access}', 'Chat permissions, currently {access}'],
+  chatAutoApprove: ['自动批准', 'Approve automatically'],
+  chatAskHelp: [
+    '当前对话在调用 MCP 工具、变更定时任务或使用代理解析网址前会询问你。',
+    'This chat asks before calling MCP tools, changing scheduled tasks or using proxy DNS.',
+  ],
+  chatAutoHelp: [
+    '保存后，本对话会自动批准 MCP 调用、定时任务变更和代理地址解析，包括待审批的操作。定时任务会按 Work 的默认权限执行。其他对话和 Work 的设置保持不变。',
+    'Saving approves pending and future MCP calls, schedule changes and proxy DNS requests in this chat. Scheduled tasks run with Work defaults. Other chats and Work settings stay unchanged.',
+  ],
   taskPermissionsCurrent: ['任务权限，当前为{access}', 'Task permissions, currently {access}'],
   taskToolAccess: ['工具审批', 'Tool approvals'],
   filesystemScope: ['文件与命令权限', 'Filesystem and command access'],

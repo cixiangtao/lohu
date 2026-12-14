@@ -257,6 +257,7 @@ export type InspectorView = 'trace' | 'tools' | 'files'
 
 export function Inspector({
   run,
+  permissionsControl,
   tools,
   toolsStatus,
   files,
@@ -264,6 +265,7 @@ export function Inspector({
   onViewChange,
 }: {
   run?: Run
+  permissionsControl?: ReactNode
   tools: readonly ToolSummary[]
   files?: ReactNode
   toolsStatus?: string
@@ -285,6 +287,7 @@ export function Inspector({
         <TabsTrigger value="tools">{t('availableTools')}</TabsTrigger>
         {files && <TabsTrigger value="files">{t('workspaceFiles')}</TabsTrigger>}
       </TabsList>
+      {permissionsControl}
       <TabsContent value="trace">
         <RunTimeline key={run?.id} run={run} />
       </TabsContent>

@@ -899,6 +899,15 @@
     justify-content: flex-end;
     gap: 8px;
   }
+  .ha-inspector .ha-permission-summary {
+    justify-content: flex-start;
+    height: auto;
+    min-height: 36px;
+    padding: 6px 9px;
+    white-space: normal;
+    text-align: left;
+    font-size: 13px;
+  }
   .ha-work-review {
     @apply grid gap-2 border-l-2 border-border pl-3;
   }

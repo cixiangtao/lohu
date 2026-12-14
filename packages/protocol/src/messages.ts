@@ -77,6 +77,12 @@ const messages = {
   TOOL_APPROVED: ['已允许本次工具操作', 'Approved this tool call'],
   COMPUTER_USE_APPROVED: ['已按桌面工具权限允许本次操作', 'Desktop operation approved by desktop access'],
   WORK_ACCESS_APPROVED: ['已按 Work 完全访问设置允许工具操作', 'Tool call approved by Work full access'],
+  CHAT_ACCESS_APPROVED: ['已按当前对话的设置自动批准工具操作', 'Tool call approved by this chat’s settings'],
+  CHAT_ACCESS_INVALID: ['对话工具审批设置无效。', 'Invalid chat approval setting.'],
+  CHAT_ACCESS_STALE: [
+    '对话权限已更改，请重新打开设置后再试。',
+    'Chat access changed. Reopen the settings and try again.',
+  ],
   WORK_ACCESS_INVALID: ['Work 工具权限设置无效。', 'Invalid Work tool access setting.'],
   WORK_PLAN_REQUIRED: [
     '请先提交计划并等待批准，再执行此工具。',

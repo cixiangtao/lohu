@@ -23,6 +23,7 @@ import {
 } from '../contracts.ts'
 import {
   attachmentPromptTitle,
+  isChatAccess,
   messageText,
   runStatusForEvent,
   type WorkAccess,
@@ -144,6 +145,10 @@ export const sqliteSessions = {
         db.exec('ALTER TABLE sessions ADD COLUMN workspace_id TEXT REFERENCES workspaces(id)')
       if (!sessionColumns.includes('work_permissions'))
         db.exec('ALTER TABLE sessions ADD COLUMN work_permissions TEXT')
+      if (!sessionColumns.includes('chat_access'))
+        db.exec(
+          "ALTER TABLE sessions ADD COLUMN chat_access TEXT NOT NULL DEFAULT 'ask' CHECK(chat_access IN ('ask','auto'))",
+        )
       if (!sessionColumns.includes('display_title'))
         db.exec('ALTER TABLE sessions ADD COLUMN display_title TEXT')
       if (!sessionColumns.includes('pinned'))
@@ -279,6 +284,10 @@ export const sqliteSessions = {
       'SELECT id, status FROM runs WHERE session=? AND superseded_by IS NULL ORDER BY rowid DESC LIMIT 1',
     )
     const writeTransition = db.prepare('INSERT INTO events(run, data) VALUES (?, ?)')
+    const readChatAccess = db.prepare("SELECT chat_access FROM sessions WHERE id=? AND mode='chat'")
+    const updateChatAccess = db.prepare(
+      "UPDATE sessions SET chat_access=? WHERE id=? AND mode='chat' AND chat_access=?",
+    )
     const readPermissions = db.prepare("SELECT work_permissions FROM sessions WHERE id=? AND mode='work'")
     const updatePermissions = db.prepare("UPDATE sessions SET work_permissions=? WHERE id=? AND mode='work'")
     const claimPaused = db.prepare('UPDATE runs SET status=?, owner=? WHERE id=?')
@@ -338,6 +347,28 @@ export const sqliteSessions = {
         }
         updates.emit(session)
         return true
+      },
+      chatAccess: defaultWorkAccess && {
+        get(session) {
+          const access = readChatAccess.get(session)?.chat_access
+          return isChatAccess(access) ? access : undefined
+        },
+        set(session, access, expected) {
+          db.exec('BEGIN IMMEDIATE')
+          try {
+            if (!updateChatAccess.run(access, session, expected).changes) {
+              db.exec('ROLLBACK')
+              return false
+            }
+            if (access !== expected) feed.chatAccess(session, access)
+            db.exec('COMMIT')
+          } catch (error) {
+            db.exec('ROLLBACK')
+            throw error
+          }
+          updates.emit(session)
+          return true
+        },
       },
       workPermissions: defaultWorkAccess && {
         get(session) {
@@ -432,7 +463,7 @@ export const sqliteSessions = {
             attention: reading.summary(row, String(row.latest_run), row.status as Run['status']),
           }))
       },
-      create(workspaceId = defaultWorkspace.id) {
+      create(workspaceId = defaultWorkspace.id, chatAccess = 'ask') {
         const id = crypto.randomUUID()
         let allocated: string | undefined
         db.exec('BEGIN IMMEDIATE')
@@ -441,7 +472,12 @@ export const sqliteSessions = {
             allocated = createManagedWorkspace(managedRoot, id)
             workspaceId = register(allocated, defaultWorkspace.id).id
           }
-          db.prepare('INSERT INTO sessions(id, workspace_id) VALUES (?, ?)').run(id, workspaceId)
+          db.prepare('INSERT INTO sessions(id, workspace_id, chat_access) VALUES (?, ?, ?)').run(
+            id,
+            workspaceId,
+            chatAccess,
+          )
+          if (chatAccess === 'auto') feed.chatAccess(id, chatAccess)
           db.exec('COMMIT')
         } catch (error) {
           db.exec('ROLLBACK')
@@ -455,7 +491,7 @@ export const sqliteSessions = {
         try {
           const session = db
             .prepare(`
-            SELECT s.mode, s.workspace_id, s.work_permissions, s.archived, w.origin_session, w.origin_run, coalesce(s.display_title,edited.prompt,point.prompt) AS title,
+            SELECT s.mode, s.workspace_id, s.work_permissions, s.chat_access, s.archived, w.origin_session, w.origin_run, coalesce(s.display_title,edited.prompt,point.prompt) AS title,
               b.kind AS branch_kind, b.origin_session AS branch_session, b.origin_run AS branch_run
             FROM sessions s LEFT JOIN work_tasks w ON w.session=s.id
             LEFT JOIN chat_branches b ON b.session=s.id LEFT JOIN runs point ON point.id=b.origin_run
@@ -477,6 +513,11 @@ export const sqliteSessions = {
             mode: session.mode === 'work' ? 'work' : 'chat',
             branch: branchFrom(session),
             work: workSource(session),
+            ...(defaultWorkAccess &&
+              session.mode === 'chat' &&
+              isChatAccess(session.chat_access) && {
+                chatAccess: session.chat_access,
+              }),
             ...(typeof session.work_permissions === 'string' && {
               workPermissions: JSON.parse(session.work_permissions) as WorkPermissions,
             }),

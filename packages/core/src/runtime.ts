@@ -3,6 +3,7 @@ import { basename, isAbsolute, parse, resolve } from 'node:path'
 import { Context, type Component } from 'cordis'
 import { currentGoal, messageText, type GoalAction, LocalizedError, runStatusForEvent } from '@lohu/protocol'
 import type {
+  ChatAccess,
   ChatEditRequest,
   CompactResult,
   ContextPreviewRequest,
@@ -881,8 +882,10 @@ export async function createRuntime(config: RuntimeConfig) {
         extraRoots: grant?.sandbox === 'full' ? [parse(root).root] : (grant?.writableDirectories ?? []),
       }
     },
-    createSession(workspaceId?: string) {
-      return sessions.create(workspaceFor(workspaceId)?.id)
+    createSession(workspaceId?: string, chatAccess?: ChatAccess) {
+      if (chatAccess && (!approvals || !sessions.chatAccess))
+        throw new WorkspaceError({ code: 'CHAT_ACCESS_INVALID' })
+      return sessions.create(workspaceFor(workspaceId)?.id, chatAccess)
     },
     async availableTools(scope: SessionScope) {
       const { session, workspace } = resolveScope(scope)
@@ -1053,6 +1056,12 @@ export async function createRuntime(config: RuntimeConfig) {
     },
     get workAccess() {
       return approvals?.workAccess
+    },
+    get supportsSessionChatAccess() {
+      return Boolean(approvals && sessions.chatAccess)
+    },
+    setSessionChatAccess(session: string, access: ChatAccess, expected: ChatAccess) {
+      return approvals?.setSessionChatAccess(session, access, expected) ?? false
     },
     get supportsSessionWorkPermissions() {
       return Boolean(approvals && sessions.workPermissions)
