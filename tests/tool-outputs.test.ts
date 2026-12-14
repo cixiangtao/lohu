@@ -92,6 +92,7 @@ test('长命令日志和原图在压缩重启后可按引用回读，运行记�
               forScope: (scope) => [
                 ...commands.forScope(scope),
                 {
+                  readOnly: true,
                   catalog: [{ name: 'snapshot', description: 'Test image', parameters: {} }],
                   async execute(_call, _signal, _change, images) {
                     captures++

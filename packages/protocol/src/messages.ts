@@ -61,6 +61,10 @@ const messages = {
     'MCP 连接配置无效。请检查名称、地址或启动参数。',
     'Invalid MCP connection. Check its name, endpoint, or launch settings.',
   ],
+  MCP_CONNECTION_CHANGED: [
+    '连接已变更。请刷新列表，核对服务和只读工具后再保存。',
+    'The connection changed. Refresh the list and check the server and read-only tools before saving.',
+  ],
   MCP_CONNECTION_EXISTS: ['已有同名 MCP 连接。', 'An MCP connection already uses that name.'],
   MCP_CONNECTION_INACTIVE: [
     '这个 MCP 连接已关闭或更新。请开启连接后重试。',
@@ -76,13 +80,17 @@ const messages = {
   TOOL_APPROVAL_REQUESTED: ['等待确认工具操作', 'Waiting for tool approval'],
   TOOL_APPROVED: ['已允许本次工具操作', 'Approved this tool call'],
   COMPUTER_USE_APPROVED: ['已按桌面工具权限允许本次操作', 'Desktop operation approved by desktop access'],
-  WORK_ACCESS_APPROVED: ['已按 Work 完全访问设置允许工具操作', 'Tool call approved by Work full access'],
-  CHAT_ACCESS_APPROVED: ['已按当前对话的设置自动批准工具操作', 'Tool call approved by this chat’s settings'],
-  CHAT_ACCESS_INVALID: ['对话工具审批设置无效。', 'Invalid chat approval setting.'],
-  CHAT_ACCESS_STALE: [
-    '对话权限已更改，请重新打开设置后再试。',
-    'Chat access changed. Reopen the settings and try again.',
+  CHAT_APPROVAL_REQUIRED: [
+    '此操作需要逐次确认。当前服务未启用审批，无法执行。',
+    'This call requires confirmation, but approvals are not enabled on this host.',
   ],
+  CHAT_READ_ONLY: [
+    'Chat 只能读取信息。需要执行操作时，请转到 Work。',
+    'Chat is read-only. Continue in Work to perform this action.',
+  ],
+  // Kept for historical approval decisions recorded before Chat became read-only.
+  CHAT_ACCESS_APPROVED: ['已按当前对话的设置自动批准工具操作', 'Tool call approved by this chat’s settings'],
+  WORK_ACCESS_APPROVED: ['已按 Work 完全访问设置允许工具操作', 'Tool call approved by Work full access'],
   WORK_ACCESS_INVALID: ['Work 工具权限设置无效。', 'Invalid Work tool access setting.'],
   WORK_PLAN_REQUIRED: [
     '请先提交计划并等待批准，再执行此工具。',

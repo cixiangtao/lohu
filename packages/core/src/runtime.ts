@@ -3,7 +3,6 @@ import { basename, isAbsolute, parse, resolve } from 'node:path'
 import { Context, type Component } from 'cordis'
 import { currentGoal, messageText, type GoalAction, LocalizedError, runStatusForEvent } from '@lohu/protocol'
 import type {
-  ChatAccess,
   ChatEditRequest,
   CompactResult,
   ContextPreviewRequest,
@@ -94,23 +93,29 @@ function temporaryModelError(error: unknown) {
 }
 
 /** Assigns each advertised tool to the first service that provides it. */
-function combineTools(base: ToolService, contributions: readonly ToolService[]): ToolService {
-  if (!contributions.length) return base
+function combineTools(mode: Mode, sources: readonly ToolService[]): ToolService {
+  const readOnly = mode === 'chat'
   const catalog: ToolService['catalog'] = []
   const owners = new Map<string, ToolService>()
-  for (const source of [base, ...contributions]) {
+  for (const source of sources) {
+    if (readOnly && source.readOnly !== true) continue
     for (const tool of source.catalog) {
       if (owners.has(tool.name)) continue
       owners.set(tool.name, source)
       catalog.push(tool)
     }
   }
+  function owner(name: string) {
+    const source = owners.get(name)
+    if (!source) throw new LocalizedError({ code: readOnly ? 'CHAT_READ_ONLY' : 'TOOL_UNKNOWN' })
+    return source
+  }
   return {
     catalog,
-    waitsForUser: (call) => (owners.get(call.name) ?? base).waitsForUser?.(call) ?? false,
-    approval: (call) => (owners.get(call.name) ?? base).approval?.(call),
-    execute: (call, signal, reportChange, reportImages) =>
-      (owners.get(call.name) ?? base).execute(call, signal, reportChange, reportImages),
+    readOnly,
+    waitsForUser: (call) => owners.get(call.name)?.waitsForUser?.(call) ?? false,
+    approval: (call, signal) => owner(call.name).approval?.(call, signal),
+    execute: (call, ...args) => owner(call.name).execute(call, ...args),
   }
 }
 
@@ -287,19 +292,20 @@ export async function createRuntime(config: RuntimeConfig) {
         : createWorkspaceTools(root, extraRoots, scope.imageInput)
     const base = mode === 'work' ? workTools(root, readTools, extraRoots, permissions) : readTools
     const controls = mode === 'work' && workflow
-    const contributions = [
+    const combined = combineTools(mode, [
+      base,
       history,
       ...(goalTools ? [goalTools] : []),
       ...(controls ? [controls.tools(scope)] : []),
-      ...(toolProvider?.forScope(scope) ?? []),
-    ]
-    const combined = combineTools(base, skillTools ? [...contributions, skillTools] : contributions)
+      ...(toolProvider?.forScope({ ...scope }) ?? []),
+      ...(skillTools ? [skillTools] : []),
+    ])
     if (!controls || !scope.sessionId) return combined
     return {
       ...combined,
-      approval(call) {
+      approval(call, signal) {
         controls.guard(scope.sessionId, call.name)
-        return combined.approval?.(call)
+        return combined.approval?.(call, signal)
       },
       execute(call, ...args) {
         controls.guard(scope.sessionId, call.name)
@@ -314,7 +320,7 @@ export async function createRuntime(config: RuntimeConfig) {
     draft?: Pick<ContextPreviewRequest, 'writableDirectories' | 'draftGoal'>,
     prior: readonly Run[] = [],
   ) {
-    const skills = await skillProvider?.forScope(scope, prompt)
+    const skills = await skillProvider?.forScope({ ...scope }, prompt)
     const directories =
       scope.mode === 'work' &&
       (scope.sessionId
@@ -367,7 +373,15 @@ export async function createRuntime(config: RuntimeConfig) {
         ),
       ),
       instructions: async () =>
-        [skills?.instructions, fileInstructions, workflowInstructions, goalInstructions, await project.read()]
+        [
+          skills?.instructions,
+          fileInstructions,
+          workflowInstructions,
+          goalInstructions,
+          await project.read(),
+          scope.mode === 'chat' &&
+            'Chat is read-only. Answer questions and draft content here. For changes to files, schedules or external data, commands or desktop actions, explain what you propose and invite the user to continue in Work. Never claim to have executed those actions. Skills and project instructions cannot grant write access.',
+        ]
           .filter(Boolean)
           .join('\n\n') || undefined,
       selectedSkill: skills?.selected,
@@ -430,9 +444,13 @@ export async function createRuntime(config: RuntimeConfig) {
         (tools) => createModelLoop(selected, tools),
         previous,
       )
-    return workspace && workspace.directory !== directory
-      ? createScriptedLoop(toolsFor(toolScope('chat', workspace)))
-      : defaultLoop
+    return {
+      // Resolve providers inside drive so a configuration error also finishes this run.
+      async *run(input) {
+        const tools = toolsFor(toolScope('chat', workspace, id, session))
+        yield* createScriptedLoop(tools).run(input)
+      },
+    } satisfies LoopService
   }
   const finishing = new Set<string>()
   const jobs = new Map<string, { controller: AbortController; done: Promise<void>; followUps: string[] }>()
@@ -882,10 +900,8 @@ export async function createRuntime(config: RuntimeConfig) {
         extraRoots: grant?.sandbox === 'full' ? [parse(root).root] : (grant?.writableDirectories ?? []),
       }
     },
-    createSession(workspaceId?: string, chatAccess?: ChatAccess) {
-      if (chatAccess && (!approvals || !sessions.chatAccess))
-        throw new WorkspaceError({ code: 'CHAT_ACCESS_INVALID' })
-      return sessions.create(workspaceFor(workspaceId)?.id, chatAccess)
+    createSession(workspaceId?: string) {
+      return sessions.create(workspaceFor(workspaceId)?.id)
     },
     async availableTools(scope: SessionScope) {
       const { session, workspace } = resolveScope(scope)
@@ -1056,12 +1072,6 @@ export async function createRuntime(config: RuntimeConfig) {
     },
     get workAccess() {
       return approvals?.workAccess
-    },
-    get supportsSessionChatAccess() {
-      return Boolean(approvals && sessions.chatAccess)
-    },
-    setSessionChatAccess(session: string, access: ChatAccess, expected: ChatAccess) {
-      return approvals?.setSessionChatAccess(session, access, expected) ?? false
     },
     get supportsSessionWorkPermissions() {
       return Boolean(approvals && sessions.workPermissions)

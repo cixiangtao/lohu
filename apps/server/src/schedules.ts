@@ -184,8 +184,19 @@ export function openSchedules(file: string, runtime: Runtime) {
     }
   }
   function forScope(scope: ToolScope): ToolService {
+    const read: ToolService = {
+      readOnly: true,
+      catalog: [tool('schedule_list', 'TOOL_SCHEDULE_LIST', {})],
+      async execute(call) {
+        if (call.name !== 'schedule_list') throw new LocalizedError({ code: 'TOOL_UNKNOWN' })
+        if (!scope.workspaceId || !objectOf(JSON.parse(call.args))) throw invalid()
+        return JSON.stringify(list(scope.workspaceId))
+      },
+    }
+    if (scope.mode !== 'work') return read
     const schema = { type: 'string' }
     return {
+      readOnly: false,
       catalog: [
         tool(
           'schedule_create',
@@ -198,7 +209,7 @@ export function openSchedules(file: string, runtime: Runtime) {
           },
           ['prompt'],
         ),
-        tool('schedule_list', 'TOOL_SCHEDULE_LIST', {}),
+        ...read.catalog,
         tool('schedule_change', 'TOOL_SCHEDULE_CHANGE', {
           id: schema,
           action: { type: 'string', enum: ['pause', 'resume', 'delete'] },
@@ -209,9 +220,9 @@ export function openSchedules(file: string, runtime: Runtime) {
           return { kind: 'schedule', operation: call.name, details: call.args }
       },
       async execute(call) {
+        if (call.name === 'schedule_list') return read.execute(call)
         const input = objectOf(JSON.parse(call.args))
         if (!input || !scope.workspaceId) throw invalid()
-        if (call.name === 'schedule_list') return JSON.stringify(list(scope.workspaceId))
         if (call.name === 'schedule_create')
           return JSON.stringify(create(input, scope.model, scope.workspaceId))
         if (call.name === 'schedule_change' && typeof input.id === 'string')

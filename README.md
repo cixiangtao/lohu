@@ -134,10 +134,13 @@ Work 可以直接回复，也可以操作工作区文件。`create_document` 新
 
 跨文件修改时，`search_text` 支持正则、文件 glob 和游标翻页。`apply_patch` 用一份补丁新增、修改、移动或删除多个文本文件。Work 在写入前核对全部修改片段，遇到冲突会指出具体路径，成功后可查看各文件的变更。`edit_file` 也支持用 `after_line` 在指定行后插入文本，填 0 可插在文件开头。任务权限里的「内置编辑工具修改已有文件前须读取最新版本」可以要求先读后改。
 
-在输入框旁点盾牌，或打开「运行详情」点当前权限，就能在发送前或运行中调整审批方式。设置只对当前对话或任务生效，重启后保留。保存后，符合新授权的待确认操作会继续执行。如果多个服务实例共用同一数据库，请在发起操作的实例上修改，其他实例无法直接处理这条待审批请求。
+**Chat 是只读问答助手。** 可以查阅工作区文件、附件、历史对话和定时任务，使用搜索、网页读取和 Skill，直接在对话中写草稿或代码。需要改文件、运行命令、操作桌面、修改外部数据或安排任务时，点击回答下方的「去 Work 执行」。Lohu 会沿用工作区和选中的讨论记录。Chat 不会自动启动 Work。
 
-- **Chat** 默认「每次询问」。选择「自动批准」后，本对话可直接调用已启用的 MCP 工具、变更定时任务和使用代理解析网址。MCP 工具可能修改外部数据，定时任务触发时会按 Work 的默认权限执行。请只在信任这些工具时开启。此选择不会为 Chat 添加内置文件写入、命令或桌面工具。新对话、分支和侧聊默认仍会询问。
-- **Work** 可单独调整工具审批、文件与命令权限和授权目录。在「设置 → 通用 → 新 Work 任务的默认权限」选择「每次询问」「仅桌面免确认」或「完全访问」。新任务会保存创建时的选择，从 Chat 转交也使用 Work 的默认权限。
+只读限制针对助手的工具操作。工作台仍会保存对话和附件，搜索和外部工具也可能向服务商发送信息。Chat 没有常规权限开关，旧对话的自动批准设置不再生效。调用受信任的只读 MCP 工具和需要授权的代理解析时，会逐次询问。
+
+**Work** 在输入框旁点盾牌，或打开「运行详情」点当前任务权限，就能在发送前或运行中调整审批方式、文件与命令权限和授权目录。配置只对当前任务生效，重启后保留。保存后，符合新授权的待确认操作会继续执行。多个服务实例共用数据库时，请在发起操作的实例上处理待审批请求。
+
+在「设置 → 通用 → 新 Work 任务的默认权限」选择「每次询问」「仅桌面免确认」或「完全访问」。新任务会保存创建时的选择，从 Chat 转交也使用 Work 的默认权限。
 
 在「任务权限」的「额外可写目录」中，每行填写一个现有目录的绝对路径。此任务的内置文件工具可以按绝对路径读取、新建和编辑这些目录下的文件。工作区内继续使用相对路径。「文件与命令权限」决定内置写文件工具及命令的落盘范围，可选只读、工作区及授权目录可写（默认）或本机全部目录。macOS 通过 Seatbelt、Linux 通过 /usr/bin/bwrap 建立受限命令的文件沙箱。在 Windows 或沙箱不可用的系统，受限命令会报告原因。选择本机全部目录时，命令按系统账号权限执行。重启后可以查看任务保存的审批方式、目录和执行轨迹中的权限变更。
 
@@ -149,7 +152,7 @@ Work 可以直接回复，也可以操作工作区文件。`create_document` 新
 
 ### 定时任务
 
-选择模型和工作区后，在侧栏「定时任务」中填写执行要求、时间和重复周期，或在对话中提出「每周五下午五点，根据本工作区的笔记生成周报」。通过 Chat 创建定时任务默认会先显示确认卡。定时任务保留创建时的模型、工作区和时区，每次触发都新建一个 Work 任务，沿用 Work 工具权限。
+选择模型和工作区后，在侧栏「定时任务」中填写执行要求、时间和重复周期，或在 Work 中提出「每周五下午五点，根据本工作区的笔记生成周报」。Chat 只能查看当前工作区的定时任务。定时任务保留创建时的模型、工作区和时区，每次触发都新建一个 Work 任务，沿用 Work 工具权限。
 
 服务运行期间按时触发。停机期间错过多次执行时，重启后补发一次，再按原时区计算下次时间。「定时任务」可以暂停、恢复、删除，并从最近 20 次的执行历史跳转到相应任务。
 
@@ -189,7 +192,8 @@ Chat 和 Work 都可以列目录（`list_files`）、按 `*`、`?`、`**` 模式
     "project": {
       "url": "https://example.com/mcp",
       "description": "查询项目任务和进度",
-      "modes": ["chat", "work"]
+      "modes": ["chat", "work"],
+      "chatReadOnlyTools": ["project_status"]
     },
     "local": {
       "command": "node",
@@ -200,7 +204,11 @@ Chat 和 Work 都可以列目录（`list_files`）、按 `*`、`?`、`**` 模式
 }
 ```
 
-Streamable HTTP 用 `url` 和可选 `headers`。本地 stdio 用 `command`、`args`、可选 `env` 和 `cwd`。相对工作目录以配置文件所在目录为基准。省略 `modes` 时两种模式均可用，`enabled: false` 可暂时关闭一个服务。
+Streamable HTTP 用 `url` 和可选 `headers`。本地 stdio 用 `command`、`args`、可选 `env` 和 `cwd`。相对工作目录以配置文件所在目录为基准。省略 `modes` 时仅 Work 可用，`enabled: false` 可暂时关闭一个服务。
+
+要允许 Chat 查询，请先测试连接，核对标有「声明只读」的工具。手动连接点「编辑」，插件连接点「可用模式」，选择 Chat，逐行填写信任的工具名。本机名单 `chatReadOnlyTools` 与服务声明必须同时满足。Chat 只会发现和调用名称唯一、明确标记 `readOnlyHint: true` 且未标为破坏性的工具。搜索、请求确认和确认后实际调用时，Chat 都会重新读取工具目录。旧配置即使包含 Chat，也需先指定名单。插件包不能自行授权。
+
+[MCP 工具声明](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)来自服务自身，无法验证远端实际行为。只接入可信的服务，尽量为 Chat 使用只读账号或凭据。
 
 MCP 规范定义传输和消息协议，本机连接的配置路径和字段由各客户端管理。Lohu 当前使用官方 TypeScript SDK v1，支持 `2025-11-25` 及 SDK 可协商的更早协议版本。插件包内的连接使用 Agent Plugins 1.0 的便携配置格式。[MCP 传输规范](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [官方 SDK 版本说明](https://ts.sdk.modelcontextprotocol.io/)
 
@@ -326,6 +334,7 @@ Chat 和 Work 每次请求都会读取适用的 `AGENTS.md`。工作台依次加
 
 - `sessions`、`tools`、`loop` 分别替换会话存储、工具集和运行循环。默认实现使用 SQLite、只读工作区工具和固定测试循环。
 - `toolProvider` 可通过 Cordis 增量提供工具。组件提供 `toolProvider` 服务，`forScope({ mode, directory, workspaceId })` 返回当前任务能使用的 `ToolService` 列表。工具按返回顺序合并，基础工具和较早的来源优先处理同名调用。内置模型循环、上下文预览和「可用工具」共用工作区与模式解析。标准包的 MCP 连接由同一个 MCP 工具提供器装配。
+- 内置 Chat 循环仅接入由宿主显式标记 `readOnly: true` 的 `ToolService`，并按本轮目录分派。将读写工具拆成不同服务，写入服务仅提供给 Work。宿主需要启用 `toolApprovals` 以处理敏感读取的逐次确认，否则 Chat 拒绝此类调用。该标记是宿主对实现的承诺，无法约束任意进程内插件或自定义循环。
 - `skillProvider` 随工作区解析可用 Skill，提供名称和简介、显式选择的指令以及 `read_skill` 工具。内置模型循环和上下文预览使用同一套加载规则。
 - `modelProvider` 按模型 ID 和生成设置提供本轮的 `ModelService`。在 `@lohu/providers` 实现 `ModelAdapter` 的 `createModel` 和 `listModels`，声明服务商 ID、名称及模型预设，再加入 `modelAdapters`。工作台会按注册信息显示连接和模型。使用 `model` 也可以为模型模式注入单个模型服务。[服务商注册入口](packages/providers/src/index.ts) · [OpenAI 适配器](packages/providers/src/openai/index.ts) · [Anthropic 适配器](packages/providers/src/anthropic/index.ts)
 
@@ -382,7 +391,6 @@ try {
 | `GET /api/extensions/plugins` · `POST /api/extensions/plugins` | 查看、导入、启停或移除标准插件登记                          |
 | `POST /api/extensions/plugins/pick`                            | 在 macOS 选择标准插件目录                                   |
 | `GET /api/sessions` · `POST /api/sessions`                     | 列出有任务的会话 · 创建会话                                 |
-| `GET` · `POST /api/sessions/:id/chat-access`                   | 读取对话权限或用 `access` 和旧值 `expected` 更新审批方式    |
 | `GET /api/sessions/:id`                                        | 获取带 `cursor` 的会话快照                                  |
 | `GET /api/sessions/:id/events?after=<cursor>`                  | 回放并订阅事件，重连时优先使用 `Last-Event-ID`              |
 | `POST /api/sessions/:id/runs`                                  | 提交任务，返回 HTTP 202 和运行 ID                           |
@@ -396,8 +404,6 @@ POST 使用 `application/json`。提交任务时传入 `prompt` 和可选的 `mo
 通过 API 添加自定义服务商时，向 `POST /api/model-settings` 发送 `provider: "custom"`、`baseURL` 和 `protocol`（`chat-completions`、`responses` 或 `messages`）。可选配置有 `name`、`requestPath`、`modelIds`、`stream` 和 `auth`（`bearer`、`header` 或 `none`）。使用密钥时提供 `apiKey`，使用自定义密钥请求头时可用 `keyHeader` 指定头名。响应的 `modelProviders` 包含后续读取目录、更新密钥或提交任务所需的稳定 ID。旧版 `openai-compatible` 配置继续使用 Chat Completions。
 
 `POST /api/sessions` 和 `POST /api/work` 可接收 `workspaceId`。省略时使用 `GET /api/config` 中的默认工作区策略 `managedWorkspaces`。默认自动分配开启时，`GET /api/sessions/:id` 会在 `workspace` 中返回实际目录。从会话交接时，任务继承源会话的 `workspaceId`。
-
-当 `GET /api/config` 返回 `sessionChatAccess: true`，创建 Chat 时可传入 `chatAccess`，支持 `ask`（默认）或 `auto`。已有 Chat 使用 `chat-access` 端点修改，旧值不匹配时返回 409。
 
 </details>
 

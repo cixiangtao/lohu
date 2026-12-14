@@ -6,6 +6,7 @@ export interface McpServer {
   name: string
   description: string
   modes: readonly Mode[]
+  chatReadOnlyTools?: readonly string[]
   enabled?: boolean
   source?: string
   validateLaunch?: () => Promise<void>
@@ -57,17 +58,29 @@ function transport(entry: Record<string, unknown>, directory: string): McpServer
   }
 }
 
+/** Exact tool names come from local operator settings, never a portable plugin manifest. */
+export function chatToolNames(value: unknown): string[] {
+  if (value === undefined) return []
+  if (
+    !Array.isArray(value) ||
+    !value.every((name): name is string => typeof name === 'string' && !!name.trim())
+  )
+    return []
+  return [...new Set(value)]
+}
+
 /** Parses one connection from local configuration, including disabled entries for settings. */
 export function parseMcpServer(name: string, value: unknown, directory: string): McpServer {
   const entry = objectOf(value)
   if (!mcpName.test(name) || !entry) throw new Error('MCP 服务名称或配置格式无效。')
-  const modes: unknown = entry.modes ?? ['chat', 'work']
+  const modes: unknown = entry.modes ?? ['work']
   if (!Array.isArray(modes) || !modes.length || !modes.every((mode) => mode === 'chat' || mode === 'work'))
     throw new Error(`MCP 服务 ${name} 的 modes 只接受 chat 和 work。`)
   return {
     name,
     description: typeof entry.description === 'string' ? entry.description.trim().slice(0, 240) : '',
     modes: [...new Set(modes as Mode[])],
+    chatReadOnlyTools: chatToolNames(entry.chatReadOnlyTools),
     enabled: entry.enabled !== false,
     transport: transport(entry, directory),
   }

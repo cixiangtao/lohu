@@ -36,7 +36,6 @@ export async function loadAttachmentPreview(id: string, signal: AbortSignal) {
 export function applyChange(session: Session, change: Change): Session {
   if (change.sequence <= session.cursor) return session
   const { event, runId } = change
-  if (event.kind === 'chat-access') return { ...session, cursor: change.sequence, chatAccess: event.access }
   if (event.kind === 'queue-changed') {
     const queue = session.queue ?? []
     const item = event.item

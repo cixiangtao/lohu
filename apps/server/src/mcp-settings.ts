@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
 import { dirname } from 'node:path'
 import {
+  chatToolNames,
   createMcpController,
   mcpName,
   objectOf,
@@ -9,6 +11,11 @@ import {
 } from '@lohu/plugin-mcp'
 import { LocalizedError, type McpConnection, type Mode } from '@lohu/protocol'
 import { extensionStore } from './extension-store.ts'
+
+// A plugin can be reinstalled under the same name with a different transport.
+function pluginEndpoint(server: McpServer) {
+  return createHash('sha256').update(JSON.stringify(server.transport)).digest('hex')
+}
 
 /** Keeps manual MCP settings in the existing file and shares live connections with the runtime. */
 export async function openMcpSettings(
@@ -34,23 +41,34 @@ export async function openMcpSettings(
       ...manual,
       ...external().map((server) => {
         const selected = objectOf(overrides?.[server.name])
+        // Only operator-managed overrides can authorize a plugin for Chat.
+        const trusted = selected?.endpoint === pluginEndpoint(server) ? selected.chatReadOnlyTools : undefined
         return {
           ...server,
           enabled: selected?.enabled !== false,
           modes: modesFrom(selected?.modes) ?? server.modes,
+          chatReadOnlyTools: chatToolNames(trusted),
         }
       }),
     ]
   }
+  // Bind the editor to the connection and scope it displayed, without publishing a credential fingerprint.
+  const salt = crypto.randomUUID()
+  function revision(server: McpServer) {
+    return createHash('sha256').update(salt).update(JSON.stringify(server)).digest('hex')
+  }
   const controller = createMcpController(servers)
 
   function list(): McpConnection[] {
-    return servers().map(({ name, description, enabled, modes, transport, source }) => {
+    return servers().map((server) => {
+      const { name, description, enabled, modes, transport, source, chatReadOnlyTools } = server
       const common = {
         name,
         description,
         enabled: enabled !== false,
-        modes: [...modes],
+        modes: modes.filter((mode) => mode === 'work' || chatReadOnlyTools?.length),
+        chatReadOnlyTools: chatReadOnlyTools ? [...chatReadOnlyTools] : [],
+        revision: revision(server),
         connected: controller.connected(name),
         source,
       }
@@ -81,7 +99,16 @@ export async function openMcpSettings(
         throw new LocalizedError({ code: 'INVALID_MCP_CONNECTION' })
       const { name, operation } = input
       await store.update((document) => {
-        if (external().some((server) => server.name === name)) {
+        const current = servers().find((server) => server.name === name)
+        const editing = operation === 'scope' || (operation === 'save' && input.edit === true)
+        if (
+          editing &&
+          (input.revision !== undefined || modesFrom(input.modes)?.includes('chat')) &&
+          (!current || input.revision !== revision(current))
+        )
+          throw new LocalizedError({ code: 'MCP_CONNECTION_CHANGED' })
+        const plugin = current?.source ? current : undefined
+        if (plugin) {
           const overrides = objectOf(document.pluginOverrides)
           const previous = objectOf(overrides?.[name])
           const modes = modesFrom(input.modes)
@@ -89,7 +116,7 @@ export async function openMcpSettings(
             operation === 'toggle' && typeof input.enabled === 'boolean'
               ? { enabled: input.enabled }
               : operation === 'scope' && modes
-                ? { modes }
+                ? { modes, chatReadOnlyTools: validatedNames(input, modes), endpoint: pluginEndpoint(plugin) }
                 : undefined
           if (!preference) throw new LocalizedError({ code: 'INVALID_MCP_CONNECTION' })
           return { ...document, pluginOverrides: { ...overrides, [name]: { ...previous, ...preference } } }
@@ -152,11 +179,19 @@ function validate(name: string, value: unknown, directory: string) {
   }
 }
 
+function validatedNames(input: Record<string, unknown>, modes: Mode[]) {
+  if (!modes.includes('chat')) return []
+  const names = chatToolNames(input.chatReadOnlyTools)
+  if (!names.length) throw new LocalizedError({ code: 'INVALID_MCP_CONNECTION' })
+  return names
+}
+
 function connectionFields(input: Record<string, unknown>, previous?: Record<string, unknown>) {
-  const { description, enabled, modes, type } = input
-  if (typeof description !== 'string' || typeof enabled !== 'boolean' || !Array.isArray(modes))
+  const { description, enabled, type } = input
+  const modes = modesFrom(input.modes)
+  if (typeof description !== 'string' || typeof enabled !== 'boolean' || !modes)
     throw new LocalizedError({ code: 'INVALID_MCP_CONNECTION' })
-  const common = { description, enabled, modes, type }
+  const common = { description, enabled, modes, type, chatReadOnlyTools: validatedNames(input, modes) }
   if (type === 'stdio')
     return {
       ...common,

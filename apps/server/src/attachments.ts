@@ -60,6 +60,7 @@ export function attachmentStore(root: string) {
     return { file, path, bytes, mime, text, previewMime: mime ?? (svg ? 'image/svg+xml' : undefined) }
   }
   const reader: ToolService = {
+    readOnly: true,
     catalog: [tool('read_attachment', 'TOOL_READ_ATTACHMENT', { id: { type: 'string' } })],
     async execute(call, _signal, _change, images) {
       const id = objectOf(JSON.parse(call.args))?.id

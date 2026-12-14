@@ -321,6 +321,7 @@ export function createHistoryTools(
   loadProject?: () => ProjectHistory | undefined,
 ): ToolService {
   return {
+    readOnly: true,
     catalog: catalog(Boolean(loadProject)),
     async execute(call, signal, _change, reportImages) {
       signal?.throwIfAborted()

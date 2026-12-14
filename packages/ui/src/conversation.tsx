@@ -845,7 +845,7 @@ export function ConversationStart({
     <div className="ha-welcome">
       <h1>
         <BrandMark size={34} />
-        {mode === 'work' ? t('newWork') : t('startTask')}
+        {mode === 'work' ? t('newWork') : t('startChat')}
       </h1>
       {workspacePicker ??
         (mode === 'work' ? (

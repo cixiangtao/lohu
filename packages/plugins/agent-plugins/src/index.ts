@@ -226,7 +226,7 @@ async function mcpServers(
       const entry = objectOf(input)
       if (!entry || !key || Array.from(key).some((character) => character < ' '))
         throw new Error('Invalid MCP server')
-      const base = { name: `${name}/${key}`, source: name, description: '', modes: ['chat', 'work'] as const }
+      const base = { name: `${name}/${key}`, source: name, description: '', modes: ['work'] as const }
       if (entry.type === 'stdio') {
         servers.push(await stdioServer(entry, root, data, base))
       } else if (entry.type === 'streamable-http' || entry.type === 'sse') {

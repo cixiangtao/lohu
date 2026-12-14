@@ -7,7 +7,7 @@ import {
   type McpConnectionInput,
   type Mode,
 } from '@lohu/protocol'
-import { Field, FieldLabel } from './components/field.js'
+import { Field, FieldDescription, FieldLabel } from './components/field.js'
 import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
 import { OptionSelect } from './option-select.js'
@@ -18,9 +18,9 @@ export interface McpSettingsPanelProps {
   load: (signal: AbortSignal) => Promise<McpConnection[]>
   change: (
     value:
-      | (McpConnectionInput & { operation: 'save'; edit: boolean })
+      | (McpConnectionInput & { operation: 'save'; edit: boolean; revision?: string })
       | { operation: 'toggle'; name: string; enabled: boolean }
-      | { operation: 'scope'; name: string; modes: Mode[] }
+      | { operation: 'scope'; name: string; revision: string; modes: Mode[]; chatReadOnlyTools?: string[] }
       | { operation: 'remove'; name: string },
     signal: AbortSignal,
   ) => Promise<McpConnection[]>
@@ -37,10 +37,31 @@ export function McpSettingsPanel({ load, change, test }: McpSettingsPanelProps) 
 
   function save(value: McpConnectionInput) {
     void state.run(
-      (signal) => change({ ...value, operation: 'save', edit: Boolean(editor?.connection) }, signal),
+      (signal) =>
+        editor?.connection?.source
+          ? change(
+              {
+                operation: 'scope',
+                revision: editor.connection.revision,
+                name: value.name,
+                modes: value.modes,
+                chatReadOnlyTools: value.chatReadOnlyTools,
+              },
+              signal,
+            )
+          : change(
+              {
+                ...value,
+                operation: 'save',
+                edit: Boolean(editor?.connection),
+                revision: editor?.connection?.revision,
+              },
+              signal,
+            ),
       (next) => {
         state.replace(next)
         setEditor(undefined)
+        setCatalog(undefined)
       },
     )
   }
@@ -60,7 +81,15 @@ export function McpSettingsPanel({ load, change, test }: McpSettingsPanelProps) 
       {state.error !== undefined && (
         <Alert>
           {errorText(state.error)}{' '}
-          <Button variant="ghost" size="sm" onClick={() => state.reload()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setEditor(undefined)
+              setCatalog(undefined)
+              state.reload()
+            }}
+          >
             {t('connectionReload')}
           </Button>
         </Alert>
@@ -90,7 +119,9 @@ export function McpSettingsPanel({ load, change, test }: McpSettingsPanelProps) 
                   data-configured={item.connected || catalog?.name === item.name}
                 >
                   {item.type === 'stdio' ? 'stdio' : 'Streamable HTTP'} ·{' '}
-                  {item.modes.map((mode) => (mode === 'chat' ? 'Chat' : 'Work')).join(' / ')} ·{' '}
+                  {item.modes.map((mode) => (mode === 'chat' ? 'Chat' : 'Work')).join(' / ') ||
+                    t('mcpNoMode')}{' '}
+                  ·{' '}
                   {t(
                     !item.enabled
                       ? 'extensionDisabled'
@@ -119,25 +150,23 @@ export function McpSettingsPanel({ load, change, test }: McpSettingsPanelProps) 
                   {t('mcpTest')}
                 </Button>
               )}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={state.busy}
+                onClick={() => setEditor({ connection: item })}
+              >
+                {t(item.source ? 'mcpModes' : 'editExtension')}
+              </Button>
               {!item.source && (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={state.busy}
-                    onClick={() => setEditor({ connection: item })}
-                  >
-                    {t('editExtension')}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={state.busy}
-                    onClick={() => setConfirmRemoval(item.name)}
-                  >
-                    {t('removeExtension')}
-                  </Button>
-                </>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={state.busy}
+                  onClick={() => setConfirmRemoval(item.name)}
+                >
+                  {t('removeExtension')}
+                </Button>
               )}
               <Button
                 variant="ghost"
@@ -157,32 +186,6 @@ export function McpSettingsPanel({ load, change, test }: McpSettingsPanelProps) 
                 {t(item.enabled ? 'disableExtension' : 'enableExtension')}
               </Button>
             </div>
-            {item.source && (
-              <fieldset className="ha-extension-modes ha-mcp-scope">
-                <legend>{t('mcpModes')}</legend>
-                {(['chat', 'work'] as const).map((mode) => {
-                  const active = item.modes.includes(mode)
-                  const modes = active ? item.modes.filter((entry) => entry !== mode) : [...item.modes, mode]
-                  return (
-                    <Button
-                      key={mode}
-                      size="sm"
-                      variant={active ? 'secondary' : 'ghost'}
-                      aria-pressed={active}
-                      disabled={state.busy || !modes.length}
-                      onClick={() =>
-                        void state.run(
-                          (signal) => change({ operation: 'scope', name: item.name, modes }, signal),
-                          state.replace,
-                        )
-                      }
-                    >
-                      {mode === 'chat' ? 'Chat' : 'Work'}
-                    </Button>
-                  )
-                })}
-              </fieldset>
-            )}
             {catalog?.name === item.name && (
               <div className="ha-extension-catalog">
                 <strong>{t('mcpDiscovered', { count: catalog.tools.length })}</strong>
@@ -190,6 +193,7 @@ export function McpSettingsPanel({ load, change, test }: McpSettingsPanelProps) 
                   {catalog.tools.map((tool) => (
                     <li key={tool.name}>
                       <code>{tool.name}</code>
+                      {tool.readOnly && <span className="ha-settings-hint"> · {t('mcpReadOnly')}</span>}
                       {tool.description && <p>{tool.description}</p>}
                     </li>
                   ))}
@@ -242,7 +246,14 @@ function McpConnectionForm({
   const { t, errorText } = useLocale()
   const transportId = useId()
   const [type, setType] = useState<McpConnectionInput['type']>(initial?.type ?? 'streamable-http')
-  const [modes, setModes] = useState<Mode[]>(initial?.modes ?? ['chat', 'work'])
+  const [modes, setModes] = useState<Mode[]>(initial?.modes ?? ['work'])
+  const [trusted, setTrusted] = useState(initial?.chatReadOnlyTools?.join('\n') ?? '')
+  const chatReadOnlyTools = modes.includes('chat')
+    ? trusted
+        .split('\n')
+        .map((name) => name.trim())
+        .filter(Boolean)
+    : []
   const [error, setError] = useState<unknown>()
   return (
     <form
@@ -255,11 +266,13 @@ function McpConnectionForm({
           const field = fields.get(name)
           return typeof field === 'string' ? field : ''
         }
+        if (initial?.source) return onSave({ ...initial, modes, chatReadOnlyTools })
         const common = {
           name: initial?.name ?? value('name').trim(),
           description: value('description').trim(),
           enabled: initial?.enabled ?? true,
           modes,
+          chatReadOnlyTools,
         }
         try {
           const secrets = value('credentials').trim()
@@ -281,88 +294,92 @@ function McpConnectionForm({
     >
       <h4>{initial ? t('mcpEditTitle', { name: initial.name }) : t('mcpAddConnection')}</h4>
       {error !== undefined && <Alert>{errorText(error)}</Alert>}
-      {!initial && (
-        <Field>
-          <FieldLabel>
-            {t('extensionName')}
-            <Input name="name" required pattern="[A-Za-z0-9_\x2D]+" maxLength={64} />
-          </FieldLabel>
-        </Field>
-      )}
-      <Field>
-        <FieldLabel>
-          {t('extensionDescription')}
-          <Input name="description" defaultValue={initial?.description} maxLength={240} />
-        </FieldLabel>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={transportId}>{t('mcpTransport')}</FieldLabel>
-        <OptionSelect<McpConnectionInput['type']>
-          id={transportId}
-          items={[
-            { value: 'streamable-http', label: 'Streamable HTTP' },
-            { value: 'stdio', label: 'stdio' },
-          ]}
-          value={type}
-          onValueChange={setType}
-        />
-      </Field>
-      {type === 'stdio' ? (
+      {!initial?.source && (
         <>
+          {!initial && (
+            <Field>
+              <FieldLabel>
+                {t('extensionName')}
+                <Input name="name" required pattern="[A-Za-z0-9_\x2D]+" maxLength={64} />
+              </FieldLabel>
+            </Field>
+          )}
           <Field>
             <FieldLabel>
-              {t('mcpCommand')}
-              <Input
-                name="command"
-                defaultValue={initial?.type === 'stdio' ? initial.command : ''}
-                required
-              />
+              {t('extensionDescription')}
+              <Input name="description" defaultValue={initial?.description} maxLength={240} />
             </FieldLabel>
           </Field>
           <Field>
+            <FieldLabel htmlFor={transportId}>{t('mcpTransport')}</FieldLabel>
+            <OptionSelect<McpConnectionInput['type']>
+              id={transportId}
+              items={[
+                { value: 'streamable-http', label: 'Streamable HTTP' },
+                { value: 'stdio', label: 'stdio' },
+              ]}
+              value={type}
+              onValueChange={setType}
+            />
+          </Field>
+          {type === 'stdio' ? (
+            <>
+              <Field>
+                <FieldLabel>
+                  {t('mcpCommand')}
+                  <Input
+                    name="command"
+                    defaultValue={initial?.type === 'stdio' ? initial.command : ''}
+                    required
+                  />
+                </FieldLabel>
+              </Field>
+              <Field>
+                <FieldLabel>
+                  {t('mcpArgs')}
+                  <Textarea
+                    name="args"
+                    defaultValue={initial?.type === 'stdio' ? initial.args.join('\n') : ''}
+                    rows={2}
+                  />
+                </FieldLabel>
+              </Field>
+              <Field>
+                <FieldLabel>
+                  {t('mcpCwd')}
+                  <Input name="cwd" defaultValue={initial?.type === 'stdio' ? initial.cwd : ''} />
+                </FieldLabel>
+              </Field>
+            </>
+          ) : (
+            <Field>
+              <FieldLabel>
+                {t('mcpUrl')}
+                <Input
+                  name="url"
+                  type="url"
+                  defaultValue={initial?.type === 'streamable-http' ? initial.url : ''}
+                  placeholder="https://example.com/mcp"
+                  required
+                />
+              </FieldLabel>
+            </Field>
+          )}
+          <Field>
             <FieldLabel>
-              {t('mcpArgs')}
+              {t(type === 'stdio' ? 'mcpEnv' : 'mcpHeaders')}
               <Textarea
-                name="args"
-                defaultValue={initial?.type === 'stdio' ? initial.args.join('\n') : ''}
+                key={type}
+                name="credentials"
                 rows={2}
+                placeholder={initial?.hasCredentials ? t('mcpCredentialsStored') : '{}'}
+                autoComplete="off"
+                spellCheck={false}
               />
-            </FieldLabel>
-          </Field>
-          <Field>
-            <FieldLabel>
-              {t('mcpCwd')}
-              <Input name="cwd" defaultValue={initial?.type === 'stdio' ? initial.cwd : ''} />
             </FieldLabel>
           </Field>
         </>
-      ) : (
-        <Field>
-          <FieldLabel>
-            {t('mcpUrl')}
-            <Input
-              name="url"
-              type="url"
-              defaultValue={initial?.type === 'streamable-http' ? initial.url : ''}
-              placeholder="https://example.com/mcp"
-              required
-            />
-          </FieldLabel>
-        </Field>
       )}
-      <Field>
-        <FieldLabel>
-          {t(type === 'stdio' ? 'mcpEnv' : 'mcpHeaders')}
-          <Textarea
-            key={type}
-            name="credentials"
-            rows={2}
-            placeholder={initial?.hasCredentials ? t('mcpCredentialsStored') : '{}'}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </FieldLabel>
-      </Field>
       <fieldset className="ha-extension-modes">
         <legend>{t('mcpModes')}</legend>
         {(['chat', 'work'] as const).map((mode) => (
@@ -382,8 +399,24 @@ function McpConnectionForm({
           </Button>
         ))}
       </fieldset>
+      {modes.includes('chat') && (
+        <Field>
+          <FieldLabel htmlFor={transportId + '-names'}>{t('mcpChatTools')}</FieldLabel>
+          <Textarea
+            id={transportId + '-names'}
+            aria-describedby={transportId + '-help'}
+            value={trusted}
+            onChange={(event) => setTrusted(event.target.value)}
+            rows={3}
+          />
+          <FieldDescription id={transportId + '-help'}>{t('mcpChatToolsHelp')}</FieldDescription>
+        </Field>
+      )}
       <div className="ha-extension-actions">
-        <Button type="submit" disabled={busy || !modes.length}>
+        <Button
+          type="submit"
+          disabled={busy || !modes.length || (modes.includes('chat') && !chatReadOnlyTools.length)}
+        >
           {t('saveExtension')}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>

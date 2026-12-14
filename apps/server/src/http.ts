@@ -6,7 +6,6 @@ import { pipeline } from 'node:stream/promises'
 import type { Runtime } from '@lohu/core'
 import {
   eventText,
-  isChatAccess,
   isModelId,
   isWorkAccess,
   isWorkPermissions,
@@ -270,7 +269,6 @@ export function webServer(
     computerAccess: runtime.computerAccess,
     workAccess: runtime.workAccess,
     sessionWorkPermissions: runtime.supportsSessionWorkPermissions || undefined,
-    sessionChatAccess: runtime.supportsSessionChatAccess || undefined,
     workspace: runtime.workspace,
     defaultWorkspaceId: runtime.workspaces?.defaultId,
     managedWorkspaces: runtime.managedWorkspaces,
@@ -790,14 +788,11 @@ export function webServer(
       }
       if (method === 'POST' && path === '/api/sessions') {
         const value = await readJson(req, true).catch(() => undefined)
-        if (!value || typeof value !== 'object' || Array.isArray(value))
+        if (!value || typeof value !== 'object' || Array.isArray(value) || 'chatAccess' in value)
           throw new WorkspaceError({ code: 'INVALID_SESSION' })
         const workspace = workspaceFrom(value)
         checkDraftWorkspace(workspace)
-        const access = 'chatAccess' in value ? value.chatAccess : undefined
-        if (access !== undefined && (!runtime.supportsSessionChatAccess || !isChatAccess(access)))
-          return fail(400, 'CHAT_ACCESS_INVALID')
-        return send(res, 201, { id: runtime.createSession(workspace, access) })
+        return send(res, 201, { id: runtime.createSession(workspace) })
       }
       if (method === 'POST' && path === '/api/work') {
         const request = await directWorkFrom(req)
@@ -877,29 +872,6 @@ export function webServer(
         return runtime.answerWorkItem(workItem[1], workItem[2], { action, text })
           ? send(res, 200, { ok: true })
           : fail(409, 'WORK_DECISION_STALE')
-      }
-      const chatAccess = /^\/api\/sessions\/([a-f0-9-]{36})\/chat-access$/.exec(path)
-      if (chatAccess && runtime.supportsSessionChatAccess) {
-        const id = chatAccess[1]
-        const access = runtime.sessions.chatAccess?.get(id)
-        if (!access) return fail(404, 'SESSION_NOT_FOUND')
-        if (method === 'GET') return send(res, 200, { access })
-        if (method === 'POST') {
-          const input = await readJson(req).catch(() => undefined)
-          if (
-            !input ||
-            typeof input !== 'object' ||
-            !('access' in input) ||
-            !isChatAccess(input.access) ||
-            !('expected' in input) ||
-            !isChatAccess(input.expected) ||
-            Object.keys(input).length !== 2
-          )
-            return fail(400, 'CHAT_ACCESS_INVALID')
-          return runtime.setSessionChatAccess(id, input.access, input.expected)
-            ? send(res, 200, { access: input.access })
-            : fail(409, 'CHAT_ACCESS_STALE')
-        }
       }
       if (taskPermissions && runtime.supportsSessionWorkPermissions) {
         const id = taskPermissions[1]

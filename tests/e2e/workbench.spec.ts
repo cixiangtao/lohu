@@ -107,6 +107,7 @@ for (const mode of ['chat', 'work'] as const) {
             ctx.provide('toolProvider', {
               forScope: () => [
                 {
+                  readOnly: true,
                   catalog: [{ name: 'verify_startup', description: '检查启动命令', parameters: {} }],
                   async execute() {
                     await verified
@@ -496,6 +497,7 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
               return mode === 'work' && directory === projectRoot
                 ? [
                     {
+                      readOnly: true,
                       catalog: [
                         { name: 'project_marker', description: '项目甲的示例扩展工具', parameters: {} },
                       ],
@@ -827,14 +829,14 @@ test.concurrent('运行、回看、切换会话及刷新', async ({ page }) => {
   const favicon = await page.request.get('/favicon.svg')
   expect(favicon.ok()).toBe(true)
   expect(favicon.headers()['content-type']).toContain('image/svg+xml')
-  await expect(page.getByRole('heading', { name: '开始一个任务' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '开始新对话' })).toBeVisible()
   const workspacePicker = page.getByRole('button', { name: /^选择工作区，当前/ })
   await expect(workspacePicker).toContainText('默认工作区')
   const navigation = page.getByRole('complementary', { name: '会话导航' })
   const history = navigation.getByRole('navigation', { name: '会话记录' })
   await expect(history).toBeHidden()
   await expect(navigation).toHaveCSS('width', '68px')
-  await expect(page.getByRole('heading', { name: '开始一个任务' })).toHaveCSS('font-size', '26px')
+  await expect(page.getByRole('heading', { name: '开始新对话' })).toHaveCSS('font-size', '26px')
   await openHistory(page, true)
   await expect(history).toBeVisible()
   await expect(navigation.locator('.ha-nav')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
@@ -1227,7 +1229,16 @@ test.concurrent('设置中的 MCP 连接实时限制运行模式，并测试和�
             capabilities: { tools: {} },
             serverInfo: { name: 'fixture', version: '1' },
           }
-        : { tools: [{ name: 'project_status', description: 'Read status', inputSchema: { type: 'object' } }] }
+        : {
+            tools: [
+              {
+                name: 'project_status',
+                description: 'Read status',
+                annotations: { readOnlyHint: true },
+                inputSchema: { type: 'object' },
+              },
+            ],
+          }
     res
       .writeHead(200, { 'Content-Type': 'application/json' })
       .end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result }))
@@ -1253,8 +1264,10 @@ test.concurrent('设置中的 MCP 连接实时限制运行模式，并测试和�
   await settings
     .getByRole('textbox', { name: '请求头（JSON）' })
     .fill('{"Authorization":"Bearer local-fixture"}')
-  await settings.getByRole('button', { name: 'Chat', exact: true }).click()
-  await settings.getByRole('button', { name: '保存', exact: true }).click()
+  const chatMode = settings.getByRole('button', { name: 'Chat', exact: true })
+  await expect(chatMode).toHaveAttribute('aria-pressed', 'false')
+  const save = settings.getByRole('button', { name: '保存', exact: true })
+  await save.click()
   const row = settings.getByRole('listitem').filter({ hasText: 'managed-fixture' })
   await expect(row).toContainText('Work · 已启用')
   const publicConfig = await page.request.get('/api/extensions/mcp')
@@ -1265,6 +1278,21 @@ test.concurrent('设置中的 MCP 连接实时限制运行模式，并测试和�
   expect(workTools.some(({ name }) => name === 'mcp_search_tools')).toBe(true)
   await row.getByRole('button', { name: '测试连接' }).click()
   await expect(row.getByText('project_status', { exact: true })).toBeVisible()
+  await expect(row).toContainText('声明只读')
+  await row.getByRole('button', { name: '编辑', exact: true }).click()
+  await chatMode.click()
+  await expect(save).toBeDisabled()
+  const names = settings.getByRole('textbox', { name: /信任的只读工具/ })
+  await names.fill('project_status')
+  await save.click()
+  await expect(row).toContainText('Work / Chat')
+  expect(await (await page.request.get('/api/tools?mode=chat')).text()).toContain('mcp_search_tools')
+  await row.getByRole('button', { name: '编辑', exact: true }).click()
+  await expect(names).toHaveValue('project_status')
+  await chatMode.click()
+  await save.click()
+  await expect(row).toContainText('Work · 已启用')
+  expect(await (await page.request.get('/api/tools?mode=chat')).text()).not.toContain('mcp_search_tools')
   await row.getByRole('button', { name: '停用' }).click()
   await expect(row).toContainText('已停用')
   const disabledTools = (await (
@@ -1543,84 +1571,19 @@ test.concurrent('长 Work 自动执行 21 步，服务重启后仍可继续同�
   )
 })
 
-test('预创建的空对话在首轮前同步审批设置，换工作区清除新对话的授权', async ({ page, onTestFinished }) => {
-  const directory = await mkdtemp(join(tmpdir(), 'lohu-chat-access-'))
-  onTestFinished(() => rm(directory, { recursive: true, force: true }))
-  const workspace = await page.request.post('/api/workspaces', { data: { directory } })
-  expect(workspace.ok()).toBe(true)
-  const { id } = await (await page.request.post('/api/sessions', { data: {} })).json()
-  const other = await page.context().newPage()
-  const url = '/?session=' + id
-  await Promise.all([page.goto(url), other.goto(url)])
-  const shield = (tab: Page) => tab.getByRole('button', { name: /^对话权限，当前为/ })
-  const change = async (tab: Page, value: string) => {
-    await shield(tab).click()
-    const dialog = tab.getByRole('dialog', { name: '对话权限', exact: true })
-    await chooseSetting(tab, dialog.getByRole('combobox', { name: '工具审批' }), value)
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    await expect(dialog).toHaveCount(0)
-  }
-  await expect(shield(other)).toHaveAccessibleName(/每次询问/)
-  await change(page, '自动批准')
-  await expect(shield(other)).toHaveAccessibleName(/自动批准/)
-  await change(other, '每次询问')
-  await expect(shield(page)).toHaveAccessibleName(/每次询问/)
-  await page.getByRole('textbox', { name: '任务内容' }).fill('预创建对话的启动步骤')
-  await page.getByRole('button', { name: '发送任务' }).click()
-  await expect(other.locator('.ha-answer')).toContainText('node index.mjs')
-  await expect(shield(other)).toHaveAccessibleName(/每次询问/)
-
-  await Promise.all([page.goto('/'), other.goto('/')])
-  await change(page, '自动批准')
-  await expect(shield(page)).toHaveAccessibleName(/自动批准/)
-  await other.getByRole('button', { name: /^选择工作区，当前/ }).click()
-  await other
-    .getByRole('dialog', { name: '选择工作区' })
-    .getByRole('button', { name: /^lohu-chat-access-/ })
-    .click()
-  await expect(page.getByRole('button', { name: /^选择工作区，当前/ })).toContainText('lohu-chat-access-')
-  await expect(shield(page)).toHaveAccessibleName(/每次询问/)
-})
-
-test('新 Chat 的自动批准仅用于本对话，可从运行详情撤销，旧表单不会覆盖新设置', async ({ page }) => {
+test('Chat 仅提供问答和交接，在输入框和运行详情里都没有授权开关', async ({ page }) => {
   await page.goto('/')
-  const shield = page.locator('.ha-composer').getByRole('button', { name: /^对话权限，当前为/ })
-  const dialog = page.getByRole('dialog', { name: '对话权限', exact: true })
-  const approval = dialog.getByRole('combobox', { name: '工具审批' })
-  const save = dialog.getByRole('button', { name: '保存', exact: true })
-  await shield.click()
-  await expect(approval).toContainText('每次询问')
-  await expect(dialog.getByRole('combobox')).toHaveCount(1)
-  await chooseSetting(page, approval, '自动批准')
-  await dialog.getByRole('button', { name: '取消', exact: true }).click()
-  await shield.click()
-  await expect(approval).toContainText('每次询问')
-  await chooseSetting(page, approval, '自动批准')
-  await save.click()
+  await expect(page.getByPlaceholder(/在这里查资料、写草稿/)).toBeVisible()
+  const permissions = page.getByRole('button', { name: /^(对话|任务)权限/ })
+  await expect(page.getByRole('textbox', { name: '任务内容' })).toBeVisible()
+  await expect(permissions).toHaveCount(0)
   await page.getByRole('button', { name: '查看启动方式', exact: true }).click()
   await expect(page.locator('.ha-answer')).toContainText('node index.mjs')
+  await expect(page.getByRole('button', { name: '去 Work 执行' })).toBeVisible()
   await page.reload()
-  await expect(shield).toHaveAccessibleName('对话权限，当前为自动批准')
   await page.getByRole('button', { name: '打开运行详情' }).click()
-  const details = page.locator('.ha-inspector')
-  await details.getByRole('button', { name: '对话权限，当前为自动批准' }).click()
-  await chooseSetting(page, approval, '每次询问')
-  await save.click()
-  await expect(shield).toHaveAccessibleName('对话权限，当前为每次询问')
-  await expect(page.locator('.ha-answer')).toContainText('node index.mjs')
-  await shield.click()
-  const id = new URL(page.url()).searchParams.get('session')
-  const changed = await page.request.post('/api/sessions/' + id + '/chat-access', {
-    data: { access: 'auto', expected: 'ask' },
-  })
-  expect(changed.ok()).toBe(true)
-  await save.click()
-  await expect(dialog.getByRole('alert')).toContainText('对话权限已更改')
-  await dialog.getByRole('button', { name: '取消', exact: true }).click()
-  await expect(shield).toHaveAccessibleName('对话权限，当前为自动批准')
-  await page.getByRole('button', { name: '新建会话', exact: true }).click()
-  await expect(page.getByRole('button', { name: '对话权限，当前为自动批准' })).toHaveCount(0)
-  await expect(shield).toHaveAccessibleName('对话权限，当前为每次询问')
+  await expect(page.locator('.ha-inspector')).toBeVisible()
+  await expect(permissions).toHaveCount(0)
 })
 
 test.concurrent('Work 独立审批与额外目录随任务恢复，新任务沿用创建时的默认权限', async ({
@@ -1641,9 +1604,14 @@ test.concurrent('Work 独立审批与额外目录随任务恢复，新任务沿�
   const modelSettings = await openModelSettings(join(directory, 'models.json'))
   await modelSettings.save({ apiKey: 'fixture-key' })
   const toolProvider: ToolProvider = {
-    forScope: () => [
+    forScope: ({ mode }) => [
       {
-        catalog: [computer, external].map((name) => ({ name, description: name, parameters: {} })),
+        readOnly: mode === 'chat',
+        catalog: (mode === 'chat' ? [external] : [computer, external]).map((name) => ({
+          name,
+          description: name,
+          parameters: {},
+        })),
         approval: ({ name }) =>
           name === computer
             ? { kind: 'computer', tool: name }
@@ -1835,14 +1803,10 @@ test.concurrent('Work 独立审批与额外目录随任务恢复，新任务沿�
   await expect.poll(() => chatRequests().length).toBe(2)
   await page.goto(restarted.url + '/?session=' + chatId)
   await expect(confirmation).toBeVisible()
-  await page.getByRole('button', { name: '对话权限，当前为每次询问' }).click()
-  const chatDialog = page.getByRole('dialog', { name: '对话权限', exact: true })
-  await chooseSetting(page, chatDialog.getByRole('combobox', { name: '工具审批' }), '自动批准')
-  await expect(chatDialog.getByText(/包括待审批的操作/)).toBeVisible()
-  await chatDialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByRole('button', { name: /对话权限|始终允许/ })).toHaveCount(0)
+  await confirmation.getByRole('button', { name: '允许一次', exact: true }).click()
   await expect(confirmation).toHaveCount(0)
   await chat.done
-  await expect(page.getByRole('button', { name: '对话权限，当前为自动批准' })).toBeVisible()
   expect(calls).toEqual([computer, computer, computer, computer, external, external, external])
   await restarted.close()
 
@@ -1971,7 +1935,16 @@ test.concurrent('从插件设置导入并启用标准包，组件随启停生效
   await expect(pluginGuide.getByRole('button', { name: '启用' })).toHaveCount(0)
   await settings.getByRole('tab', { name: 'MCP 连接' }).click()
   const connection = settings.getByRole('listitem').filter({ hasText: 'release-notes/service' })
-  await connection.getByRole('button', { name: 'Chat', exact: true }).click()
+  await expect(connection).toContainText('Work · 已启用')
+  await connection.getByRole('button', { name: '可用模式' }).click()
+  await settings.getByRole('button', { name: 'Chat', exact: true }).click()
+  await settings.getByRole('textbox', { name: /信任的只读工具/ }).fill('status')
+  await settings.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(connection).toContainText('Work / Chat')
+  expect(await (await page.request.get(url + '/api/tools?mode=chat')).text()).toContain('mcp_call_tool')
+  await connection.getByRole('button', { name: '可用模式' }).click()
+  await settings.getByRole('button', { name: 'Chat', exact: true }).click()
+  await settings.getByRole('button', { name: '保存', exact: true }).click()
   await expect(connection).toContainText('Work · 已启用')
   expect(await (await page.request.get(url + '/api/tools?mode=chat')).text()).not.toContain('mcp_call_tool')
   await settings.getByRole('tab', { name: '插件' }).click()
@@ -2829,7 +2802,7 @@ baseTest(
     await page.goto('/')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page).toHaveTitle('Lohu · Agent workbench')
-    await expect(page.getByRole('heading', { name: 'Start a task' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Start a chat' })).toBeVisible()
     const composer = page.getByRole('textbox', { name: 'Task prompt' })
     await composer.fill('Read missing file')
     await page.getByRole('button', { name: 'Send task' }).click()

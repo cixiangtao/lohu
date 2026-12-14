@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type {
   AgentPluginSummary,
   Change,
-  ChatAccess,
   CompactResult,
   ChatEditRequest,
   ComputerAccess,
@@ -82,7 +81,6 @@ import {
   WorkAction,
   WorkTask,
   WorkPermissionsControl,
-  ChatPermissionsControl,
   WorkspacePicker,
   WorkspaceFiles,
 } from '@lohu/ui'
@@ -261,7 +259,6 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const { ordered, view } = useSessionOrder(mode, modeItems)
   const [workspacePreference, setDraftWorkspace] = useStoredDraft('lohu.draftWorkspace.' + mode)
   const [draftPermissions, setDraftPermissions] = useState<WorkPermissions>()
-  const [approvedDraft, setApprovedDraft] = useState<{ workspaceId?: string }>()
   const [goalEnabled, setGoalEnabled] = useState(false)
   const [recoverGoal, setRecoverGoal] = useState(false)
   const taskPermissions: WorkPermissions | undefined = id
@@ -272,9 +269,6 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       })
   const selectedWorkspaceId = workspacePreference || undefined
   const draftWorkspaceId = selectedWorkspaceId ?? info?.defaultWorkspaceId
-  // The shared workspace preference can also change in another tab. Discard the grant even if we switch back.
-  if (approvedDraft && approvedDraft.workspaceId !== draftWorkspaceId) setApprovedDraft(undefined)
-  const draftChatAccess = approvedDraft ? 'auto' : 'ask'
   const currentItem = items.find((item) => item.id === id)
   const recordWorkspaceId = session?.workspaceId ?? currentItem?.workspaceId
   const boundWorkspace = info?.workspaces?.find(({ id }) => id === recordWorkspaceId) ?? session?.workspace
@@ -354,7 +348,6 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const editAttempt = useRef<{ key: string; editId: string } | undefined>(undefined)
   function navigate(to: Route, push = true) {
     active.current = to
-    setApprovedDraft(undefined)
     if (!to.id) recent.current[to.mode] = null
     setRoute(to)
     setSession(undefined)
@@ -741,13 +734,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         return
       }
       const target =
-        origin.id ??
-        (
-          await api<{ id: string }>('sessions', {
-            workspaceId: selectedWorkspaceId,
-            chatAccess: draftChatAccess === 'auto' ? draftChatAccess : undefined,
-          })
-        ).id
+        origin.id ?? (await api<{ id: string }>('sessions', { workspaceId: selectedWorkspaceId })).id
       if (active.current !== origin) return
       const job = await api<{ id: string }>('sessions/' + target + '/runs', request)
       if (!origin.id) selection.rememberNewSession(target)
@@ -890,41 +877,12 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const home = !id
   function permissionsControl(detailed: boolean) {
     if (!sessionReady) return
-    const props = { detailed, disabled: Boolean(sending) }
-    if (mode === 'chat' && info?.sessionChatAccess) {
-      const access = id ? session?.chatAccess : draftChatAccess
-      if (!access) return
-      return (
-        <ChatPermissionsControl
-          key={id ? 'chat-access/' + id : 'draft-access/' + (draftWorkspaceId ?? '')}
-          {...props}
-          value={access}
-          onSave={async (next, expected) => {
-            if (!id) return setApprovedDraft(next === 'auto' ? { workspaceId: draftWorkspaceId } : undefined)
-            const path = 'sessions/' + id + '/chat-access'
-            // A disconnected event stream may lag the HTTP response. Never rewind a newer snapshot.
-            const sync = ({ access }: { access: ChatAccess }) =>
-              setSession((current) =>
-                current?.id === id && current.cursor === session?.cursor
-                  ? { ...current, chatAccess: access }
-                  : current,
-              )
-            try {
-              sync(await api(path, { access: next, expected }))
-            } catch (error) {
-              if (error instanceof LocalizedError && error.notice?.code === 'CHAT_ACCESS_STALE')
-                sync(await api(path))
-              throw error
-            }
-          }}
-        />
-      )
-    }
     if (mode === 'work' && info?.sessionWorkPermissions && taskPermissions) {
       return (
         <WorkPermissionsControl
           key={'work-permissions/' + (id ?? 'draft')}
-          {...props}
+          detailed={detailed}
+          disabled={Boolean(sending)}
           value={taskPermissions}
           onSave={async (permissions, expected) => {
             if (id) await api('sessions/' + id + '/work-permissions', { permissions, expected })
@@ -1193,7 +1151,15 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                 lastCaret.current = { key: composerKey, text, position }
               }}
               value={composerValue}
-              placeholder={inWorkTask ? t('workFollowUp') : mode === 'work' ? t('workPrompt') : undefined}
+              placeholder={
+                inWorkTask
+                  ? t('workFollowUp')
+                  : mode === 'work'
+                    ? t('workPrompt')
+                    : empty
+                      ? t('chatScope')
+                      : undefined
+              }
               onChange={(text) => {
                 setCompactNotice(undefined)
                 if (edit) setEdit({ ...edit, text })

@@ -7,6 +7,7 @@ export type McpConnectionInput = {
   description: string
   enabled: boolean
   modes: Mode[]
+  chatReadOnlyTools?: string[]
 } & (
   | { type: 'stdio'; command: string; args: string[]; cwd?: string; env?: Record<string, string> }
   | { type: 'streamable-http'; url: string; headers?: Record<string, string> }
@@ -17,12 +18,14 @@ export type McpConnection =
   | (Omit<Extract<McpConnectionInput, { type: 'streamable-http' }>, 'headers'> & McpConnectionState)
 
 interface McpConnectionState {
+  revision: string
   hasCredentials: boolean
   connected: boolean
   source?: string
 }
 
 export interface McpCatalogTool {
+  readOnly?: boolean
   name: string
   description?: string
 }

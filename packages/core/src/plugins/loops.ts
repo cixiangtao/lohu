@@ -110,9 +110,15 @@ async function* execute(
   superseded?: () => boolean,
 ): AsyncGenerator<AgentEvent, ToolExecution> {
   try {
-    if (authorize) {
-      const target = tools.approval?.(call)
-      if (target && !(await authorize(call, target)))
+    if (authorize || tools.readOnly) {
+      const target = await tools.approval?.(call, signal)
+      // Resolving a remote tool's read-only declaration can outlast the original request.
+      signal.throwIfAborted()
+      if (superseded?.()) throw new LocalizedError({ code: 'TOOL_SUPERSEDED' })
+      if (tools.readOnly && target && target.kind !== 'mcp' && target.kind !== 'proxy')
+        throw new LocalizedError({ code: 'CHAT_READ_ONLY' })
+      if (target && !authorize) throw new LocalizedError({ code: 'CHAT_APPROVAL_REQUIRED' })
+      if (target && authorize && !(await authorize(call, target)))
         throw new LocalizedError({ code: superseded?.() ? 'TOOL_SUPERSEDED' : 'TOOL_DECLINED' })
     }
     const measured = budget && !tools.waitsForUser?.(call)

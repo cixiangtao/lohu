@@ -101,6 +101,7 @@ test('同一轮内能找回刚被截断的工具原文', async ({ onTestFinished
         provide: ['tools'],
         apply: (ctx) =>
           ctx.provide('tools', {
+            readOnly: true,
             catalog: [{ name: 'report', description: 'Report', parameters: {} }],
             execute: async () => original,
           }),

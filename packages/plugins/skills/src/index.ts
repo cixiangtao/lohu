@@ -140,6 +140,7 @@ async function prepare(
     instructions: instructions.join('\n\n'),
     selected: selected?.name,
     tools: {
+      readOnly: true,
       catalog: [
         {
           name: 'read_skill',

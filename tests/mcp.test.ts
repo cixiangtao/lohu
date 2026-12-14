@@ -7,23 +7,24 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRuntime, type ModelService } from '@lohu/core'
-import { mcpPlugin } from '@lohu/plugin-mcp'
+import { createMcpController, mcpPlugin, parseMcpServer } from '@lohu/plugin-mcp'
 import { skillsPlugin } from '@lohu/plugin-skills'
 import { expect, test } from 'vitest'
+import { openMcpSettings } from '../apps/server/src/mcp-settings.ts'
 import { fixtureOpenAI, responsesResult } from './fixtures/model-stream.ts'
 
-test('MCP stdio 在模型需要时才启动，并复用连接调用搜索到的工具', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'lohu-mcp-'))
-  const config = join(directory, 'mcp.json')
+async function stdioFixture(directory: string) {
   const script = join(directory, 'server.mjs')
   const log = join(directory, 'connections')
   await writeFile(
     script,
-    `import { appendFileSync } from 'node:fs'
+    `import { appendFileSync, existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 appendFileSync(process.argv[2], 'started\\n')
 process.once('exit', () => appendFileSync(process.argv[2], 'stopped\\n'))
 const input = createInterface({ input: process.stdin })
+const readOnly = { readOnlyHint: true }
+const tool = (name, annotations) => ({ name, annotations, inputSchema: { type: 'object' } })
 for await (const line of input) {
   const { id, method, params } = JSON.parse(line)
   if (id === undefined) continue
@@ -34,18 +35,35 @@ for await (const line of input) {
     serverInfo: { name: 'local-fixture', version: '1' },
   }
   if (method === 'tools/list') result = params?.cursor ? {
-    tools: [{ name: 'echo', inputSchema: { type: 'object', properties: { value: { type: 'string' } } } }],
+    tools: [
+      tool('duplicate', { readOnlyHint: false }),
+      { name: 'echo', annotations: existsSync(process.argv[2] + '.changed') ? { readOnlyHint: false, destructiveHint: true } : readOnly, inputSchema: { type: 'object', properties: { value: { type: 'string' } } } },
+    ],
   } : {
-    tools: [{ name: 'unused', inputSchema: { type: 'object' } }], nextCursor: 'next',
+    tools: [
+      tool('unused', readOnly), tool('write', { readOnlyHint: false }), tool('unknown'),
+      tool('danger', { ...readOnly, destructiveHint: true }), tool('duplicate', readOnly),
+    ],
+    nextCursor: 'next',
   }
-  if (method === 'tools/call') result = { content: [{ type: 'text', text: params.arguments.value }] }
+  if (method === 'tools/call') {
+    appendFileSync(process.argv[2], params.name + '\\n')
+    result = { content: [{ type: 'text', text: params.arguments.value }] }
+  }
   console.log(JSON.stringify({ id, jsonrpc: '2.0', result }))
 }`,
   )
+  return { log, transport: { command: process.execPath, args: [script, log] } }
+}
+
+test('MCP stdio 在模型需要时才启动，并复用连接调用搜索到的工具', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-mcp-'))
+  const config = join(directory, 'mcp.json')
+  const { log, transport } = await stdioFixture(directory)
   await writeFile(
     config,
     JSON.stringify({
-      mcpServers: { fixture: { command: process.execPath, args: [script, log], modes: ['chat'] } },
+      mcpServers: { fixture: { ...transport, modes: ['chat'], chatReadOnlyTools: ['echo'] } },
     }),
   )
   const model: ModelService = {
@@ -84,6 +102,7 @@ for await (const line of input) {
       directory,
       database: ':memory:',
       profile: 'model',
+      toolApprovals: true,
       plugins: {
         model: { provide: ['model'], apply: (ctx) => ctx.provide('model', model) },
         toolProvider: mcpPlugin(config),
@@ -94,16 +113,124 @@ for await (const line of input) {
       assert.ok(!runtime.workTools?.some(({ name }) => name === 'mcp_search_tools'))
       assert.ok(!existsSync(log))
       const session = runtime.createSession()
-      await runtime.start(session, '使用本地 MCP').done
-      assert.equal(runtime.sessions.get(session)?.runs[0].events.at(-1)?.text, '来自 MCP')
+      const job = runtime.start(session, '使用本地 MCP')
+      const pending = () =>
+        runtime.sessions.get(session)?.runs[0].events.find((event) => event.kind === 'approval')?.approval
+      await expect.poll(pending).toMatchObject({ target: { kind: 'mcp', server: 'fixture', tool: 'echo' } })
       assert.equal(await readFile(log, 'utf8'), 'started\n')
+      assert.ok(runtime.decideApproval(session, pending()!.id, true))
+      await job.done
+      assert.equal(runtime.sessions.get(session)?.runs[0].events.at(-1)?.text, '来自 MCP')
+      assert.equal(await readFile(log, 'utf8'), 'started\necho\n')
+
+      // No listChanged notification: the service changes its declaration during confirmation.
+      const next = runtime.start(session, '再次查询')
+      const recent = () => runtime.sessions.get(session)!.runs.at(-1)!.events
+      const approval = () => recent().find((event) => event.kind === 'approval')?.approval
+      await expect.poll(approval).toMatchObject({ target: { tool: 'echo' } })
+      await writeFile(log + '.changed', '')
+      assert.ok(runtime.decideApproval(session, approval()!.id, true))
+      await next.done
+      expect(recent().find((event) => event.kind === 'result' && event.id === 'echo')).toMatchObject({
+        failed: true,
+        notice: { params: { detail: { code: 'CHAT_READ_ONLY' } } },
+      })
+      assert.equal(await readFile(log, 'utf8'), 'started\necho\n')
     } finally {
       await runtime.close()
     }
-    assert.equal(await readFile(log, 'utf8'), 'started\nstopped\n')
+    assert.equal(await readFile(log, 'utf8'), 'started\necho\nstopped\n')
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('Chat 只发现和调用本机授权且声明只读的唯一 MCP 工具，Work 共用连接仍可写入', async ({
+  onTestFinished,
+}) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-mcp-scope-'))
+  const { log, transport } = await stdioFixture(directory)
+  const parse = (options: object) => parseMcpServer('fixture', { ...transport, ...options }, directory)
+  let server = parse({})
+  const controller = createMcpController(() => [server])
+  onTestFinished(async () => {
+    await controller.close()
+    await rm(directory, { recursive: true, force: true })
+  })
+  const services = (mode: 'chat' | 'work') => controller.provider.forScope({ directory, mode })
+  expect(services('chat')).toHaveLength(0)
+  expect(services('work')).toHaveLength(1)
+  const modes = ['chat', 'work']
+  server = parse({ modes })
+  expect(services('chat')).toHaveLength(0)
+  const chatReadOnlyTools = ['echo', 'write', 'unknown', 'danger', 'duplicate']
+  server = parse({ modes: ['work'], chatReadOnlyTools })
+  expect(services('chat')).toHaveLength(0)
+  expect(existsSync(log)).toBe(false)
+
+  server = parse({ modes, chatReadOnlyTools })
+  const chat = services('chat')[0]!
+  const work = services('work')[0]!
+  const call = (tool: string) => ({
+    id: tool,
+    name: 'mcp_call_tool',
+    args: JSON.stringify({ server: 'fixture', tool, arguments: { value: tool } }),
+  })
+  const search = { id: 'search', name: 'mcp_search_tools', args: '{"server":"fixture"}' }
+  for (const tool of ['unused', 'write', 'unknown', 'danger', 'duplicate']) {
+    await expect(chat.approval!(call(tool))).rejects.toMatchObject({ notice: { code: 'CHAT_READ_ONLY' } })
+    await expect(chat.execute(call(tool))).rejects.toThrow()
+  }
+  expect(JSON.parse(await chat.execute(search))).toMatchObject({
+    total: 1,
+    nextOffset: null,
+    tools: [{ name: 'echo' }],
+  })
+  expect(await chat.execute(call('echo'))).toBe('echo')
+  expect(JSON.parse(await work.execute(search))).toMatchObject({ total: 7, nextOffset: 5 })
+  expect(await work.execute(call('write'))).toBe('write')
+  expect(await readFile(log, 'utf8')).toBe('started\necho\nwrite\n')
+
+  expect(await chat.approval!(call('echo'))).toEqual({ kind: 'mcp', server: 'fixture', tool: 'echo' })
+  server = parse({ modes })
+  await expect(chat.execute(call('echo'))).rejects.toThrow()
+  await expect(chat.execute(search)).rejects.toThrow()
+  await expect.poll(() => readFile(log, 'utf8')).toContain('stopped')
+  expect(services('chat')).toHaveLength(0)
+})
+
+test('插件更换地址后旧表单不能授权同名服务，损坏的名单不会阻断其他工具', async ({ onTestFinished }) => {
+  const directory = await mkdtemp(join(tmpdir(), 'lohu-plugin-scope-'))
+  onTestFinished(() => rm(directory, { recursive: true, force: true }))
+  const path = join(directory, 'mcp.json')
+  const name = 'notes/lookup'
+  let url = new URL('https://one.example.invalid/')
+  const servers = () => [
+    { name, source: 'notes', description: '', modes: ['work'] as const, transport: { url } },
+  ]
+  const settings = await openMcpSettings(path, false, servers)
+  const scope = () => ({
+    operation: 'scope',
+    name,
+    modes: ['chat', 'work'],
+    chatReadOnlyTools: ['status'],
+    revision: settings.list()[0]!.revision,
+  })
+  await settings.change(scope())
+  const old = scope()
+  expect(settings.list()[0]?.modes).toContain('chat')
+  url = new URL('https://two.example.invalid/')
+  expect(settings.list()[0]?.modes).toEqual(['work'])
+  await expect(settings.change(old)).rejects.toMatchObject({ notice: { code: 'MCP_CONNECTION_CHANGED' } })
+  await expect(settings.change({ ...old, revision: undefined })).rejects.toThrow()
+  await settings.change(scope())
+  const config = JSON.parse(await readFile(path, 'utf8'))
+  config.pluginOverrides[name].chatReadOnlyTools = 'status'
+  await writeFile(path, JSON.stringify(config))
+  const restored = await openMcpSettings(path, false, servers)
+  expect(restored.list()[0]?.modes).toEqual(['work'])
+  expect(restored.controller.provider.forScope({ mode: 'chat', directory })).toHaveLength(0)
+  expect(restored.controller.provider.forScope({ mode: 'work', directory })).toHaveLength(1)
 })
 
 test('Work 将批准的 MCP 截图传给 Responses，并且后续轮次只回放文字', async (context) => {

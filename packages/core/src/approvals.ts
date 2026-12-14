@@ -1,6 +1,5 @@
 import {
   messageText,
-  type ChatAccess,
   type ComputerAccess,
   type MessageReference,
   type Mode,
@@ -30,20 +29,13 @@ interface PendingApproval {
 
 /** Resolves decisions in the process that owns the suspended tool call. */
 export function createToolApprovals(
-  sessions: Pick<SessionStore, 'append' | 'workPermissions' | 'chatAccess'>,
+  sessions: Pick<SessionStore, 'append' | 'workPermissions'>,
   computerAccess?: ComputerAccessStore,
 ) {
   const pending = new Map<string, PendingApproval>()
 
   function grant(mode: Mode, session: string, target: ToolApproval['target']) {
-    if (mode === 'chat') {
-      if (
-        (target.kind === 'mcp' || target.kind === 'schedule' || target.kind === 'proxy') &&
-        sessions.chatAccess?.get(session) === 'auto'
-      )
-        return 'CHAT_ACCESS_APPROVED'
-      return
-    }
+    if (mode !== 'work') return
     const access = sessions.workPermissions
       ? sessions.workPermissions.get(session)?.access
       : (computerAccess?.work?.read() ?? (computerAccess?.read() === 'full' ? 'desktop' : 'ask'))
@@ -73,11 +65,6 @@ export function createToolApprovals(
   }
 
   return {
-    setSessionChatAccess(session: string, access: ChatAccess, expected: ChatAccess) {
-      if (!sessions.chatAccess?.set(session, access, expected)) return false
-      reconsider(session)
-      return true
-    },
     setSessionPermissions,
     get computerAccess() {
       return computerAccess?.read()

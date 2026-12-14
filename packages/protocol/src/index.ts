@@ -59,13 +59,6 @@ export interface ScheduleSummary {
 /** The local policy for built-in desktop tools in Work. */
 export type ComputerAccess = 'ask' | 'full'
 
-/** Approval policy for tools already available in one Chat. */
-export type ChatAccess = 'ask' | 'auto'
-
-export function isChatAccess(value: unknown): value is ChatAccess {
-  return value === 'ask' || value === 'auto'
-}
-
 /** Desktop grants cover only built-in desktop operations. */
 export type WorkAccess = 'ask' | 'desktop' | 'full'
 export type FileSandbox = 'read-only' | 'workspace' | 'full'
@@ -203,7 +196,6 @@ export interface Session {
   linkedRun?: Run
   work?: WorkSource
   workPermissions?: WorkPermissions
-  chatAccess?: ChatAccess
   workspaceId?: string
   workspace?: Workspace
   cursor: number
@@ -303,7 +295,6 @@ export interface RuntimeInfo {
   computerAccess?: ComputerAccess
   workAccess?: WorkAccess
   sessionWorkPermissions?: boolean
-  sessionChatAccess?: boolean
   workspace: string
   defaultWorkspaceId?: string
   managedWorkspaces?: boolean
@@ -635,11 +626,9 @@ export interface WorkspacePreview {
 
 export interface Change {
   sequence: number
-  /** Empty for session-level changes that do not belong to a turn. */
   runId: string
   event:
     | AgentEvent
-    | { kind: 'chat-access'; access: ChatAccess }
     | { kind: 'started'; profile: Profile; model?: string; prompt: string; replacesRunId?: string }
     | { kind: 'queue-changed'; id: string; item?: QueuedPrompt }
 }

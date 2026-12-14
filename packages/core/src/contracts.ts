@@ -18,7 +18,6 @@ import type {
   Mode,
   WorkSource,
   ChatBranch,
-  ChatAccess,
   ReadAction,
   WorkPermissions,
   Workspace,
@@ -73,11 +72,16 @@ export function selectToolImages(images: readonly ToolImage[]) {
 }
 
 export interface ToolService {
+  /** The host explicitly vouches that every tool in this service is read-only. Required in Chat. */
+  readOnly?: boolean
   catalog: ToolDescription[]
   /** A durable interactive call can reattach after restart without replaying an external action. */
   waitsForUser?(call: ToolRequest): boolean
   /** Resolves the user-visible target before a side-effecting call executes. */
-  approval?(call: ToolRequest): ToolApprovalTarget | undefined
+  approval?(
+    call: ToolRequest,
+    signal?: AbortSignal,
+  ): ToolApprovalTarget | undefined | Promise<ToolApprovalTarget | undefined>
   /** Returns result text and can report a file write or transient model images separately. */
   execute(
     call: ToolRequest,
@@ -288,10 +292,6 @@ export interface SessionStore {
   reviewBaselines?: { get(run: string): string | undefined; save(run: string, snapshot: string): void }
   workspaces?: WorkspaceStore
   /** Optional for stores that predate task-scoped grants. */
-  chatAccess?: {
-    get(session: string): ChatAccess | undefined
-    set(session: string, access: ChatAccess, expected: ChatAccess): boolean
-  }
   workPermissions?: {
     get(session: string): WorkPermissions | undefined
     set(session: string, permissions: WorkPermissions, expected?: WorkPermissions): boolean
@@ -300,7 +300,7 @@ export interface SessionStore {
   organize?(session: string, change: SessionAction): boolean
   changes(session: string, after: number): Change[]
   subscribe(session: string, callback: () => void): () => void
-  create(workspaceId?: string, chatAccess?: ChatAccess): string
+  create(workspaceId?: string): string
   /** Forks the visible prefix in one transaction. The destination ID also deduplicates retries. */
   forkChat?(source: ChatBranch, destination: string): void
   reading?: { revision(): number; mark(session: string, action: ReadAction, cursor: number): boolean }

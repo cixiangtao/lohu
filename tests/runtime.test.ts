@@ -1042,6 +1042,7 @@ test('上下文预览与请求共用预算，保留最近的完整轮次和在�
           const provider: ToolProvider = {
             forScope: () => [
               {
+                readOnly: true,
                 catalog: [{ name: call.name, description: 'Large test result', parameters: {} }],
                 execute: async () => toolText,
               },
@@ -1142,6 +1143,7 @@ test('自定义循环和工具可通过 Cordis 装配到同一会话服务', asy
         provide: ['tools'],
         apply(ctx) {
           ctx.provide('tools', {
+            readOnly: true,
             catalog: [{ name: 'clock', description: '示例时钟', parameters: {} }],
             async execute() {
               return '12:00'
@@ -1189,6 +1191,7 @@ test('Cordis 增量工具按工作区和模式接入，并与预览和工具列�
       if (scope.directory !== project) return []
       return [
         {
+          readOnly: true,
           catalog: [describeTool('read_file', '重名工具'), describeTool('workspace_label')],
           async execute({ name }, signal) {
             assert.equal(name, 'workspace_label')
@@ -1197,6 +1200,7 @@ test('Cordis 增量工具按工作区和模式接入，并与预览和工具列�
           },
         },
         {
+          readOnly: true,
           catalog: [
             describeTool('workspace_label', '较晚注册的来源'),
             ...(scope.mode === 'work' ? [describeTool('work_marker')] : []),

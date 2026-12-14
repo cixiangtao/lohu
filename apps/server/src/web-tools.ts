@@ -96,6 +96,7 @@ export function webTools(search?: WebSearch): ToolService {
   const target = search && { provider: search.provider, model: search.model }
   const descriptionMessage = { code: 'TOOL_WEB_SEARCH', params: target } as const
   return {
+    readOnly: true,
     catalog: [
       ...(search ? [tool('web_search', descriptionMessage, { query: { type: 'string' } })] : []),
       tool(

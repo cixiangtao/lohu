@@ -321,6 +321,7 @@ export function createWorkspaceTools(
   imageInput = false,
 ): ToolService {
   return {
+    readOnly: true,
     catalog,
     async execute(call, signal, _reportChange, reportImages) {
       signal?.throwIfAborted()

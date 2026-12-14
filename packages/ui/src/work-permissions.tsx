@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { ShieldCheck } from 'lucide-react'
-import type { ChatAccess, WorkPermissions } from '@lohu/protocol'
+import type { WorkPermissions } from '@lohu/protocol'
 import { Field, FieldDescription, FieldLabel } from './components/field.js'
 import { Alert } from './layout.js'
 import { useLocale, workAccessLabels } from './locale.js'
@@ -84,36 +84,6 @@ function PermissionEditor<T>({
         </div>
       </div>
     </Dialog>
-  )
-}
-
-export function ChatPermissionsControl(props: PermissionProps<ChatAccess>) {
-  const { t } = useLocale()
-  const options = [
-    { value: 'ask', label: t('computerAccessAsk') },
-    { value: 'auto', label: t('chatAutoApprove') },
-  ] as const
-  return (
-    <PermissionEditor
-      {...props}
-      title={t('chatPermissions')}
-      label={t('chatPermissionsCurrent', {
-        access: props.value === 'auto' ? options[1].label : options[0].label,
-      })}
-      elevated={props.value === 'auto'}
-    >
-      {(access, update, busy) => (
-        <PreferenceSelect
-          orientation="vertical"
-          label={t('taskToolAccess')}
-          description={t(access === 'auto' ? 'chatAutoHelp' : 'chatAskHelp')}
-          value={access}
-          options={options}
-          onChange={update}
-          disabled={busy}
-        />
-      )}
-    </PermissionEditor>
   )
 }
 
