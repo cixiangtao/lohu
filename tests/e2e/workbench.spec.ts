@@ -628,7 +628,7 @@ test('切换 Chat 和 Work、直接执行及从对话交接', async ({ page, onT
   await compose.fill(question)
   await page.getByRole('button', { name: '上下文分析' }).click()
   const context = page.getByRole('dialog', { name: '上下文分析' })
-  await expect(context.getByRole('meter', { name: '本次输入预算占用' })).toHaveAttribute('max', '96000')
+  await expect(context.getByRole('meter', { name: '本次输入预算占用' })).toHaveAttribute('max', '380000')
   await expect(context.locator('dl > div').filter({ hasText: '对话历史' }).locator('dd')).toHaveText(
     '2 Token',
   )
@@ -2223,7 +2223,10 @@ test.concurrent('从工作台配置 Anthropic，使用原生模型和同名自�
       const url = new URL(request.url)
       expect(url.origin).toBe('https://api.anthropic.com')
       if (url.pathname === '/v1/models')
-        return Response.json({ data: [{ id: 'claude-sonnet-5-5' }], has_more: false })
+        return Response.json({
+          data: [{ id: 'claude-sonnet-5-5', max_input_tokens: 128_000 }],
+          has_more: false,
+        })
       expect(url.pathname).toBe('/v1/messages')
       const body = await request.json()
       requests.push({ model: body.model, effort: body.output_config?.effort })
@@ -2272,6 +2275,20 @@ test.concurrent('从工作台配置 Anthropic，使用原生模型和同名自�
   await picker.click()
   await expect(menu.getByText('GPT-6.2 Astra')).toHaveCount(0)
   await menu.getByRole('button', { name: 'Claude Sonnet 5.5' }).click()
+  const context = page.getByRole('button', { name: '上下文分析' })
+  const meter = page.getByRole('dialog', { name: '上下文分析' }).getByRole('meter')
+  await context.click()
+  await expect(meter).toHaveAttribute('max', '208000')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '设置', exact: true }).click()
+  await dialog.getByRole('tab', { name: '模型接入' }).click()
+  await dialog.getByRole('button', { name: '管理 Anthropic' }).click()
+  await dialog.getByRole('button', { name: '测试连接' }).click()
+  await expect(dialog.getByText('连接成功，可以读取模型列表。')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await context.click()
+  await expect(meter).toHaveAttribute('max', '128000')
+  await page.keyboard.press('Escape')
   await chooseSetting(page, page.getByRole('combobox', { name: /推理强度，当前/ }), '高')
   await page.getByRole('textbox', { name: '任务内容' }).fill('使用 Claude')
   await page.getByRole('button', { name: '发送任务' }).click()

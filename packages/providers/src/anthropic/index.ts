@@ -15,6 +15,7 @@ import {
   type ModelAdapter,
   type Transport,
 } from '../adapter.ts'
+import { windowSizes } from '../windows.ts'
 
 const efforts = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 // https://platform.claude.com/docs/en/models/overview
@@ -88,11 +89,19 @@ export function messagesModel(
   model: string,
   effort?: ReasoningEffort,
   gateway?: GatewayGenerationOptions,
+  resolvedWindow?: number,
 ): ModelService {
   if (effort === 'none' || effort === 'minimal')
     throw new LocalizedError({ code: 'INVALID_REASONING_EFFORT' })
   const batches: NativeBatches = new WeakMap()
   const preset = !gateway && models.some(({ id }) => id === model)
+  const windowPolicy = preset ? windowSizes(1_000_000, 'preset') : undefined
+  const selected = resolvedWindow ?? windowPolicy?.standard
+  // Messages requires max_tokens on every request, including small custom endpoints.
+  const maxTokens = Math.min(
+    gateway?.maxOutputTokens ?? (preset ? 64_000 : 4096),
+    selected ? Math.floor(selected / 4) : Infinity,
+  )
   return {
     imageInput: gateway
       ? gateway.imageInput === true
@@ -103,12 +112,17 @@ export function messagesModel(
         ...input,
         taskInstructions: combineInstructions(instructions, input.taskInstructions),
       })
-      return { ...estimate, contextWindow: preset ? 1_000_000 : null }
+      return {
+        ...estimate,
+        contextWindow: windowPolicy?.extended ?? null,
+        windowPolicy,
+        outputReserve: maxTokens,
+      }
     },
     async decide(messages, tools, signal, scoped, reportUsage, reportOutput) {
       const request: Anthropic.MessageCreateParamsNonStreaming = {
         model,
-        max_tokens: gateway?.maxOutputTokens ?? (preset ? 64_000 : 4096),
+        max_tokens: maxTokens,
         output_config: effort ? { effort } : undefined,
         system: combineInstructions(instructions, scoped),
         messages: messagesFor(messages, batches),
@@ -204,18 +218,21 @@ export function anthropicProvider(transport?: Transport): ModelAdapter {
     name: 'Anthropic',
     keyUrl: 'https://platform.claude.com/settings/keys',
     models,
-    async listModels(key) {
+    async listModels(key, reportLimits) {
       try {
         const ids: string[] = []
-        for await (const model of clientFor(key, 10_000, 0).models.list()) ids.push(model.id)
+        for await (const model of clientFor(key, 10_000, 0).models.list()) {
+          ids.push(model.id)
+          if (model.max_input_tokens) reportLimits?.(model.id, { maxInputTokens: model.max_input_tokens })
+        }
         return ids
       } catch (error) {
         const status = error instanceof Anthropic.APIError ? error.status : undefined
         throw catalogError('Anthropic', status)
       }
     },
-    createModel: (key, model, options) =>
-      messagesModel(clientFor(key, 300_000, 2), model, options?.reasoningEffort),
+    createModel: (key, model, options, resolvedWindow) =>
+      messagesModel(clientFor(key, 300_000, 2), model, options?.reasoningEffort, undefined, resolvedWindow),
     async searchWeb(key, model, query, signal) {
       // Some Claude models reject forced tool_choice. Require proof of search in the response instead.
       const response = await clientFor(key, 60_000, 0)

@@ -86,13 +86,17 @@ export function useModelSelection(info: RuntimeInfo | undefined, id: string | nu
     [providers],
   )
   const [catalogs, setCatalogs] = useState(new Map<string, string[]>())
+  const [catalogRevision, setCatalogRevision] = useState<string>()
   const loadModels = useCallback(async (provider: string, signal: AbortSignal) => {
     const result = await api<ModelCatalog>(
       'models?provider=' + encodeURIComponent(provider),
       undefined,
       signal,
     )
-    if (!signal.aborted && result.configured) setCatalogs((old) => new Map(old).set(provider, result.models))
+    if (!signal.aborted && result.configured) {
+      setCatalogs((old) => new Map(old).set(provider, result.models))
+      if (result.modelSettingsRevision) setCatalogRevision(result.modelSettingsRevision)
+    }
     return result.models
   }, [])
 
@@ -153,6 +157,7 @@ export function useModelSelection(info: RuntimeInfo | undefined, id: string | nu
     unavailable,
     select,
     loadModels,
+    catalogRevision,
     isDefault:
       fallback.model === choice.model && (choice.source !== 'manual' || fallback.source === 'manual'),
     makeDefault: () => setDefault(JSON.stringify({ model: choice.model, source: choice.source })),

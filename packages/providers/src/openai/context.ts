@@ -1,19 +1,7 @@
 import { countTokens } from 'gpt-tokenizer/encoding/o200k_base'
 import type { ContextAnalysis, Message, ModelContextInput, ToolDescription } from '@lohu/core'
 import { combineInstructions } from '../adapter.ts'
-
-// Published API context windows for the curated model aliases.
-// https://developers.openai.com/api/docs/models
-const longContextModels = new Set([
-  'gpt-6.2-sol',
-  'gpt-6.2-astra',
-  'gpt-6.1-terra',
-  'gpt-6.1-sol',
-  'gpt-6-astra',
-  'gpt-6-sol',
-  'gpt-6-luna',
-  'gpt-5.6-luna',
-])
+import { openAIWindow } from '../windows.ts'
 
 // Reserved marker spellings in drafts and tool output are ordinary text here.
 const tokenOptions = { disallowedSpecial: new Set<string>() }
@@ -28,6 +16,7 @@ export function contextAnalyzer(
   serializeTool: (tool: ToolDescription) => unknown,
   imageTokens = 0,
 ) {
+  const windowPolicy = openAIWindow(model)
   return ({ history, prompt, tools, taskInstructions }: ModelContextInput): ContextAnalysis => {
     const tokens = {
       instructions: textTokens(combineInstructions(instructions, taskInstructions)),
@@ -43,6 +32,11 @@ export function contextAnalyzer(
         tokens.toolHistory += payloadTokens(serializeMessage(textMessage)) + images.length * imageTokens
       } else tokens[category] += payloadTokens(serializeMessage(message))
     }
-    return { contextWindow: longContextModels.has(model) ? 1_050_000 : null, tokens }
+    return {
+      contextWindow: windowPolicy?.extended ?? null,
+      // Leave the full 128K generation allowance at the API ceiling (922K max input).
+      ...(windowPolicy && { windowPolicy, maxInputTokens: 922_000 }),
+      tokens,
+    }
   }
 }

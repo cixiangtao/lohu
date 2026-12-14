@@ -5,6 +5,7 @@ import type { CompactRecord, ContextAnalysis, ContextBudget } from '@lohu/protoc
 import { Button, Popover } from './primitives.js'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/collapsible.js'
 import { TokenCount } from './token-count.js'
+import { ContextWindow, type ContextWindowSettings } from './context-window.js'
 
 /** Snapshot shown by the composer while the host analyzes the next request. */
 export type ContextPreviewState =
@@ -142,6 +143,7 @@ export function CompactSummary({ record }: { record: CompactRecord }) {
 
 /** Shows a local estimate for the next request and its input breakdown. */
 export function ContextPreview({
+  windowSettings,
   state,
   onRetry,
   onCompact,
@@ -149,6 +151,7 @@ export function ContextPreview({
   feedback,
   record,
 }: {
+  windowSettings?: ContextWindowSettings
   state: ContextPreviewState
   onRetry?: () => void
   onCompact?: () => void
@@ -263,23 +266,7 @@ export function ContextPreview({
               </dl>
               {budget && <ContextBudgetDetails budget={budget} />}
             </section>
-            <div className="ha-context-model">
-              {analysis?.contextWindow ? (
-                <>
-                  <dl>
-                    <div>
-                      <dt>{t('contextWindow')}</dt>
-                      <dd>
-                        <TokenCount value={analysis.contextWindow} />
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="ha-context-note">{t('contextWindowHint')}</p>
-                </>
-              ) : (
-                <p className="ha-context-note">{t('contextWindowUnknown')}</p>
-              )}
-            </div>
+            <ContextWindow analysis={state.analysis} settings={windowSettings} />
           </>
         ) : (
           <>

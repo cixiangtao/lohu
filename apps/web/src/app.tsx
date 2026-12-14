@@ -150,10 +150,6 @@ function readEffortPreferences() {
   return preferences
 }
 
-async function testModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal) {
-  await api('model-settings/test', draft, signal)
-}
-
 export function App() {
   const [locale, setLocale] = useState(loadLocale)
   useLayoutEffect(() => setDocumentLocale(locale), [locale])
@@ -188,6 +184,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const navigationOrigin = useRef<HTMLElement | null>(null)
   // Saves return the full runtime configuration. Apply snapshots in submission order across rows.
   const modelSaves = useRef(Promise.resolve())
+  const [savingWindow, setSavingWindow] = useState(false)
   const modelRevision = useRef<string | undefined>(undefined)
   const applyModels = useCallback((snapshot: RuntimeInfo) => {
     modelRevision.current = snapshot.modelSettingsRevision
@@ -213,9 +210,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     },
     [applyModels],
   )
-  function saveModelSettings(draft: ModelSettingsUpdate, signal: AbortSignal, path = 'model-settings') {
+  function saveModelSettings(draft: ModelSettingsUpdate, signal?: AbortSignal, path = 'model-settings') {
     const save = modelSaves.current.then(async () => {
-      signal.throwIfAborted()
+      signal?.throwIfAborted()
       // Once dispatched, the server can commit a new provider even if its settings row unmounts.
       applyModels(await api<RuntimeInfo>(path, draft))
     })
@@ -469,7 +466,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     writableDirectories:
       mode === 'work' ? (id ? session?.workPermissions : draftPermissions)?.writableDirectories : undefined,
     extensionsRevision,
-    modelSettingsRevision: info?.modelSettingsRevision,
+    modelSettingsRevision: JSON.stringify([info?.modelSettingsRevision, selection.catalogRevision]),
     lastCompletedRun: session?.runs.findLast((run) =>
       mode === 'work' ? run.status !== 'running' : run.status === 'answer',
     )?.id,
@@ -478,6 +475,22 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const paused = inWorkTask && last?.status === 'paused' ? last : undefined
   function selectWorkspace(id: string) {
     setDraftWorkspace(id === info?.defaultWorkspaceId ? '' : id)
+  }
+  async function saveWindow(contextPreference: NonNullable<ModelSettingsUpdate['contextPreference']>) {
+    if (inFlight.current) throw new LocalizedError({ code: 'SESSION_BUSY' })
+    inFlight.current = true
+    setSavingWindow(true)
+    setError(undefined)
+    try {
+      // Closing the popover must not cancel a queued save or allow a turn with the previous window.
+      await saveModelSettings({ contextPreference })
+    } catch (error) {
+      setError(error)
+      throw error
+    } finally {
+      inFlight.current = false
+      setSavingWindow(false)
+    }
   }
   async function pickWorkspace(signal: AbortSignal) {
     if (inFlight.current) throw new LocalizedError({ code: 'WORKSPACE_OPERATION_PENDING' })
@@ -867,6 +880,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   const current = session?.runs.find((r) => r.id === selected) ?? session?.runs.at(-1)
   const blocked =
     missingWorkspace ||
+    savingWindow ||
     compacting ||
     attaching ||
     !info ||
@@ -1116,6 +1130,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                 items={session.queue}
                 run={running?.profile === 'model' ? running.id : undefined}
                 change={async (message, revision, action) => {
+                  if (action.action === 'retry' && savingWindow) throw new Error(t('connectionSaving'))
                   if (action.action === 'retry' && unavailable)
                     throw new LocalizedError({ code: 'MODEL_UNAVAILABLE' })
                   const options =
@@ -1235,6 +1250,11 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               contextControl={
                 <ContextPreview
                   state={unavailable ? { status: 'unavailable' } : context.state}
+                  windowSettings={
+                    model && info?.modelSettings
+                      ? { model, pending: savingWindow, save: saveWindow }
+                      : undefined
+                  }
                   onRetry={context.retry}
                   onCompact={edit || unavailable ? undefined : () => void compact()}
                   compacting={compacting}
@@ -1515,7 +1535,11 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
           ...provider,
           load: loadModelSettings,
           loadModels: selection.loadModels,
-          test: testModelSettings,
+          test: async (draft, signal) => {
+            await api('model-settings/test', draft, signal)
+            // A test with a saved account can refresh its catalog limits.
+            context.retry()
+          },
           save: saveModelSettings,
           remove: (signal: AbortSignal) =>
             saveModelSettings({ provider: provider.id }, signal, 'model-settings/remove'),

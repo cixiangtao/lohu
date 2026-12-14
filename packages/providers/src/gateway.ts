@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import {
+  isContextWindow,
   isProviderModelId,
   LocalizedError,
   modelProtocols,
@@ -13,6 +14,9 @@ import { responsesModel } from './openai/responses.ts'
 
 interface CatalogEntry {
   id: string
+  context_length?: unknown
+  context_window?: unknown
+  max_input_tokens?: unknown
   supported_parameters?: string[]
   architecture?: { output_modalities?: string[] }
 }
@@ -54,7 +58,13 @@ function gateway(
     return result
   }
 
-  function service(key: string, model: string, effort?: ReasoningEffort, maxOutputTokens?: number) {
+  function service(
+    key: string,
+    model: string,
+    effort?: ReasoningEffort,
+    maxOutputTokens?: number,
+    resolvedWindow?: number,
+  ) {
     // Pin the destination for every generation attempt, including SDK retries and tool continuations.
     const fetch: typeof globalThis.fetch = (_input, init) =>
       send(endpoint, { ...init, headers: headers(key), redirect: 'error' })
@@ -69,7 +79,7 @@ function gateway(
         maxRetries: retries,
         logLevel: 'off',
       })
-      return messagesModel(client, model, effort, options)
+      return messagesModel(client, model, effort, options, resolvedWindow)
     }
     const client = chatClient(baseURL, 'gateway', 60_000, { fetch }, retries)
     if (protocol === 'responses') return responsesModel(client, model, instructions, effort, options)
@@ -94,7 +104,7 @@ function gateway(
         }),
     models: modelIds.map((id) => ({ id, label: id })),
     remoteCatalog: modelIds.length === 0,
-    async listModels(key) {
+    async listModels(key, reportLimits) {
       if (modelIds.length) return [...modelIds]
       const url = new URL(baseURL + (openRouter ? '/models/user' : '/models'))
       const ids = new Set<string>()
@@ -112,8 +122,16 @@ function gateway(
               (!entry.supported_parameters || entry.supported_parameters.includes('tools')) &&
               (!entry.architecture?.output_modalities ||
                 entry.architecture.output_modalities.includes('text'))
-            )
+            ) {
               ids.add(entry.id)
+              // A provider may cap inputs separately from the combined window.
+              const windows = [entry.context_length, entry.context_window].filter(isContextWindow)
+              reportLimits?.(entry.id, {
+                window: windows.length ? Math.min(...windows) : undefined,
+                maxInputTokens:
+                  typeof entry.max_input_tokens === 'number' ? entry.max_input_tokens : undefined,
+              })
+            }
           }
           if (protocol !== 'messages' || !page.has_more) return [...ids]
           if (!page.last_id || cursors.has(page.last_id)) throw catalogError(name)
@@ -125,7 +143,8 @@ function gateway(
         throw catalogError(name)
       }
     },
-    createModel: (key, model, options) => service(key, model, options?.reasoningEffort),
+    createModel: (key, model, options, resolvedWindow) =>
+      service(key, model, options?.reasoningEffort, undefined, resolvedWindow),
     testModel: modelIds.length
       ? async (key) => {
           try {

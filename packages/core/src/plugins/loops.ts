@@ -280,7 +280,7 @@ export function createModelLoop(
           : contextInstructions
         let prepared = prepare()
         while (executionBudget && !handoff) {
-          const cut = workSummaryPrefix(active, prepared.budget, prepared.clippedActiveResults)
+          const cut = workSummaryPrefix(active, prepared.budget, prepared.clippedActiveResults, model)
           if (!cut) break
           summary = yield* summarizeWork({
             model: { service: model, name, reasoningEffort },

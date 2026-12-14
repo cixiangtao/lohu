@@ -442,6 +442,8 @@ export interface ModelProviderInfo extends ModelProviderDefinition {
 export interface ModelSettingsUpdate extends Partial<CustomModelConnection> {
   provider?: string
   apiKey?: string
+  /** Sent alone. A null window restores the standard size for this qualified model. */
+  contextPreference?: { model: string; window: 'extended' | number | null }
   /** Sent on its own. Null restores the conversation model. */
   webSearch?: WebSearchSettings | null
   /** Native IDs for this provider only. Never treat a saved order as a model catalog. */
@@ -462,6 +464,7 @@ export function orderModels<T>(
 export interface ModelCatalog {
   configured: boolean
   models: string[]
+  modelSettingsRevision?: string
 }
 
 const reasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -518,10 +521,42 @@ export interface ContextPreviewRequest extends SessionScope {
   writableDirectories?: string[]
 }
 
+export const minimumContextWindow = 1024
+export const maximumContextWindow = 10_000_000
+
+/** Validate untrusted catalog sizes and manual overrides before using them in the planner. */
+export function isContextWindow(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= minimumContextWindow &&
+    value <= maximumContextWindow
+  )
+}
+
+export interface ContextWindowPolicy {
+  source: 'preset' | 'catalog' | 'fallback'
+  standard: number | null
+  extended?: number
+  preference?: 'extended' | number
+}
+
+/** A refreshed provider catalog can reduce the window available to a saved preference. */
+export function resolveContextWindow({ standard, extended, preference }: ContextWindowPolicy) {
+  if (typeof preference === 'number' && isContextWindow(preference))
+    return Math.min(preference, extended ?? standard ?? preference)
+  return preference === 'extended' ? (extended ?? standard) : standard
+}
+
 /** Estimated input tokens for the first model request, before any new tool calls. */
 export interface ContextAnalysis {
   /** Full input and output window, if the model's capacity is known. */
   contextWindow: number | null
+  windowPolicy?: ContextWindowPolicy
+  /** Output tokens explicitly requested by the provider adapter. */
+  outputReserve?: number
+  /** Some APIs also publish a separate upper bound for input alone. */
+  maxInputTokens?: number
   budget?: ContextBudget
   tokens: {
     instructions: number
@@ -534,6 +569,8 @@ export interface ContextAnalysis {
 
 /** Local input budget and the history changes made for a single request. */
 export interface ContextBudget {
+  /** Selected total window before reserving space for output. Absent for the compatibility fallback. */
+  resolvedWindow?: number
   inputLimit: number
   estimatedInput: number
   /** Journal sources the model can consult on demand, independent of the turns included in this input. */

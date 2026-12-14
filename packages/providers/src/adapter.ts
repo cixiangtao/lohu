@@ -11,20 +11,29 @@ import {
   type ModelRunOptions,
 } from '@lohu/protocol'
 
+export interface CatalogLimits {
+  window?: number
+  maxInputTokens?: number
+}
+
 /** Server-side implementation of a provider. Only its catalog metadata is sent to the workbench. */
 export interface ModelAdapter extends ModelProviderDefinition {
-  listModels(apiKey: string): Promise<string[]>
+  /** Report total windows and separate input ceilings from the same account-scoped catalog, when available. */
+  listModels(apiKey: string, reportLimits?: (id: string, limits: CatalogLimits) => void): Promise<string[]>
   /** Only adapters with a native search integration advertise this capability. */
   searchWeb?: (apiKey: string, model: string, query: string, signal?: AbortSignal) => Promise<WebSearchResult>
   /** Explicit connection test for endpoints with a user-supplied model list. */
   testModel?(apiKey: string): Promise<void>
-  createModel(apiKey: string, model: string, options?: ModelRunOptions): ModelService
+  createModel(apiKey: string, model: string, options?: ModelRunOptions, resolvedWindow?: number): ModelService
 }
 
 /** A saved credential. Older installations can also supply a default OpenAI model. */
 export interface ModelCredential {
   readonly apiKey: string
   readonly defaultModel?: string
+  /** Native model IDs are scoped to this credential, including compatible endpoints. */
+  readonly contextLimits?: Record<string, CatalogLimits>
+  readonly contextPreferences?: Record<string, 'extended' | number>
 }
 
 export interface Transport {

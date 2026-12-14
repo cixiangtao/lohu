@@ -1,10 +1,15 @@
 import { messageText, type ContextBudget, type ModelUsage } from '@lohu/protocol'
-import { savedWorkProgress, type AgentEvent, type Message, type ModelSelection } from '../contracts.ts'
+import {
+  savedWorkProgress,
+  type AgentEvent,
+  type Message,
+  type ModelSelection,
+  type ModelService,
+} from '../contracts.ts'
 import { contextOverflow, excerpt, prepareContext } from './context.ts'
 import type { WorkBudget } from './work-budget.ts'
 
-const compactAtInputRatio = 0.75
-const maxRecentBatches = 32
+const fallbackBatchLimit = 32
 const clippedResultsThreshold = 4
 const maxEvidenceChars = 12_000
 const maxSummaryChars = 3_200
@@ -13,17 +18,30 @@ const separator = '\n…\n'
 type WorkSummary = Extract<AgentEvent, { kind: 'work-summary' }>
 
 /** Selects a prefix of complete batches. Keep two recent batches unless the request already overflows. */
-export function workSummaryPrefix(active: Message[], budget: ContextBudget, clippedActiveResults: number) {
+export function workSummaryPrefix(
+  active: Message[],
+  budget: ContextBudget,
+  clippedActiveResults: number,
+  model: ModelService,
+) {
   const starts = active.flatMap((message, index) => (message.role === 'request' ? [index] : []))
   if (!starts.length) return 0
   if (contextOverflow(budget)) return starts.at(-1) || active.length
-  if (
-    budget.estimatedInput < budget.inputLimit * compactAtInputRatio &&
-    starts.length < maxRecentBatches &&
+  const cut = starts.at(-2)
+  if (!cut) return 0
+  if (budget.resolvedWindow) {
+    const threshold = Math.min(budget.resolvedWindow * 0.9, budget.inputLimit * 0.95)
+    if (budget.estimatedInput < threshold) return 0
+    // Neither earlier conversation nor the last two batches can be reclaimed by this summary.
+    const prefix = model.analyzeContext?.({ history: active.slice(0, cut), prompt: '', tools: [] })
+    if (prefix && prefix.tokens.toolHistory < Math.min(maxSummaryChars, budget.inputLimit * 0.05)) return 0
+  } else if (
+    budget.estimatedInput < budget.inputLimit * 0.75 &&
+    starts.length < fallbackBatchLimit &&
     clippedActiveResults < clippedResultsThreshold
   )
     return 0
-  return starts.at(-2) ?? 0
+  return cut
 }
 
 function confirmedFiles(artifacts: ReadonlySet<string>) {

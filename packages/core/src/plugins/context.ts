@@ -1,4 +1,5 @@
 import {
+  resolveContextWindow,
   type ContextAnalysis,
   type ContextBudget,
   type MessageReference,
@@ -6,14 +7,30 @@ import {
 } from '@lohu/protocol'
 import type { Message, ModelContextInput, ModelService } from '../contracts.ts'
 
-const maxInputTokens = 96_000
-const maxHistoryTokens = 32_000
+const fallbackInputLimit = 96_000
+const fallbackHistoryLimit = 32_000
 const maxSummaryTokens = 1_500
 const maxSummaryTurns = 6
 // Bound temporary live results independently of the smaller durable journal excerpts.
 export const maxLiveToolChars = 48_000
 const minToolChars = 128
 const estimatedToolImageTokens = 4096
+
+/** Keep generation headroom even on small windows. Apply explicit API limits independently. */
+function requestLimits(analysis: ContextAnalysis) {
+  const window = analysis.windowPolicy ? resolveContextWindow(analysis.windowPolicy) : analysis.contextWindow
+  if (window === null) {
+    const inputLimit = Math.min(fallbackInputLimit, analysis.maxInputTokens ?? fallbackInputLimit)
+    return { inputLimit, historyCap: Math.min(inputLimit, fallbackHistoryLimit) }
+  }
+  const reserve = Math.max(
+    Math.ceil(window / 20),
+    Math.min(8192, Math.ceil(window / 5)),
+    analysis.outputReserve ?? 0,
+  )
+  const inputLimit = Math.max(1, Math.min(window - reserve, analysis.maxInputTokens ?? window))
+  return { resolvedWindow: window, inputLimit, historyCap: inputLimit }
+}
 
 /** Provides a localized reason if fixed request inputs cannot fit after budgeting. */
 export function contextOverflow({ estimatedInput, inputLimit }: ContextBudget): MessageReference | undefined {
@@ -116,7 +133,7 @@ function toolResultOptions(
   messages: readonly Message[],
   analyze: (messages: Message[]) => ContextAnalysis,
   canLookUp: boolean,
-  space: number,
+  space: number | (() => number),
   measureHistory: (messages: Message[]) => number,
 ) {
   const keep = new Set<number>()
@@ -133,7 +150,7 @@ function toolResultOptions(
   const full = measure(ceiling)
   let short = ceiling > minToolChars ? measure(minToolChars) : full
   // In mixed batches, shortening a long page can hide the cost of adding locators to short pages.
-  if (full.tokens > space && short.clipped > 1) {
+  if (short.clipped > 1 && full.tokens > (typeof space === 'number' ? space : space())) {
     for (const [index, excerpt] of short.messages.entries()) {
       const original = full.messages[index]!
       if (excerpt.text !== original.text && measureHistory([original]) <= measureHistory([excerpt]))
@@ -212,21 +229,24 @@ export function prepareContext(
     return tokens.history + tokens.toolHistory
   }
   const initial = analyze([])
-  const inputLimit =
-    initial.contextWindow === null
-      ? maxInputTokens
-      : Math.min(maxInputTokens, Math.max(1, Math.floor(initial.contextWindow * 0.8)))
+  const { resolvedWindow, inputLimit, historyCap } = requestLimits(initial)
   const turns = splitTurns(history)
   const available = Math.max(0, inputLimit - total(initial.tokens))
   const canLookUp = Boolean(historyLookup)
-  const uncontested =
-    turns.length && !preserveActiveResults ? Math.max(0, available - maxHistoryTokens) : available
+  function uncontested() {
+    const latest = turns.at(-1)
+    if (!latest || preserveActiveResults) return available
+    if (!resolvedWindow) return available - historyCap
+    // A full recent turn bounds its minimum. Only probe individual live results if they
+    // might compete with that turn or the half-window share for older conversations.
+    return Math.min(Math.ceil(inputLimit / 2), available - measureHistory(latest))
+  }
   const live = active.length
     ? toolResultOptions(active, analyze, canLookUp, uncontested, measureHistory)
     : undefined
   // Reserve complete questions, answers and tool pairs before spending space on their tool bodies.
   const recent: ReturnType<typeof toolResultOptions>[] = []
-  const historySpace = Math.min(maxHistoryTokens, available - (live?.minimum.tokens ?? 0))
+  const historySpace = Math.min(historyCap, available - (live?.minimum.tokens ?? 0))
   let used = 0
   for (const turn of turns.toReversed()) {
     const options = toolResultOptions(turn, analyzeHistory, canLookUp, historySpace - used, measureHistory)
@@ -241,7 +261,7 @@ export function prepareContext(
     : Math.min(used, Math.max(recent[0]?.minimum.tokens ?? 0, available - Math.ceil(inputLimit / 2)))
   const pending = live?.fit(available - reserve) ?? { messages: [], clipped: 0, analysis: initial }
   const remaining = inputLimit - total(pending.analysis.tokens)
-  const historyLimit = Math.max(0, Math.min(remaining, maxHistoryTokens))
+  const historyLimit = Math.max(0, Math.min(remaining, historyCap))
   while (used > historyLimit) used -= recent.pop()!.minimum.tokens
   const kept = recent.map(({ minimum, fit }) => {
     const fitted = fit(historyLimit - used + minimum.tokens)
@@ -280,6 +300,7 @@ export function prepareContext(
   const analysis = retained.length ? analyze([...retained, ...pending.messages]) : pending.analysis
   const summarizedTurns = compacted?.excerpts.length ?? 0
   const budget: ContextBudget = {
+    ...(resolvedWindow && { resolvedWindow }),
     inputLimit,
     ...(historyLookup && { historyLookup }),
     estimatedInput: total(analysis.tokens),
