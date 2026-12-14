@@ -86,10 +86,23 @@ export interface ToolService {
   ): Promise<string>
 }
 
+export interface WebSearchResult {
+  summary: string
+  sources: { url: string; title: string }[]
+}
+
+/** Search is bound to a single model and credential when the run starts. */
+export interface WebSearch {
+  provider: string
+  model: string
+  search(query: string, signal?: AbortSignal): Promise<WebSearchResult>
+}
+
 /** The mode and resolved working directory for a tool contribution. */
 export interface ToolScope {
   mode: Mode
   imageInput?: boolean
+  webSearch?: WebSearch
   /** Returns the current grant at dispatch, including edits made during an approval. */
   permissions?: () => WorkPermissions | undefined
   watchPermissions?: (listener: () => void) => () => void
@@ -168,6 +181,7 @@ export interface ModelContextInput {
 export interface ModelSelection {
   name?: string
   reasoningEffort?: ReasoningEffort
+  webSearch?: WebSearch
   service: ModelService
 }
 

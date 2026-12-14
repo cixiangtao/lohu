@@ -21,6 +21,7 @@ export function openAIProvider(transport?: Transport): ModelAdapter {
     keyUrl: 'https://platform.openai.com/api-keys',
     models: openAIModels,
     listModels: (key) => listOpenAIModels(key, transport),
+    searchWeb: (key, model, query, signal) => searchWeb(key, model, query, signal, transport),
     createModel(key, model, options) {
       const client = clientFor(key, 60000, transport, generationRetries)
       return responsesFamily.test(model)
@@ -57,10 +58,16 @@ async function listOpenAIModels(apiKey: string, transport?: Transport) {
 }
 
 /** Searches with the workbench credential and returns only sources identified by the search provider. */
-export async function searchWeb(apiKey: string, query: string, signal?: AbortSignal, transport?: Transport) {
+export async function searchWeb(
+  apiKey: string,
+  model: string,
+  query: string,
+  signal?: AbortSignal,
+  transport?: Transport,
+) {
   const response = await clientFor(apiKey, 60_000, transport).responses.create(
     {
-      model: 'gpt-5-mini',
+      model,
       store: false,
       tools: [{ type: 'web_search' }],
       tool_choice: 'required',
@@ -72,20 +79,24 @@ export async function searchWeb(apiKey: string, query: string, signal?: AbortSig
   if (response.status !== 'completed') throw new Error('Web search did not complete')
   const snippets: string[] = []
   const sources = new Map<string, string>()
+  let searched = false
   for (const item of response.output) {
-    if (item.type === 'web_search_call' && item.action.type === 'search')
+    if (item.type === 'web_search_call' && item.action.type === 'search' && item.status === 'completed') {
+      searched = true
       for (const source of item.action.sources ?? []) sources.set(source.url, source.url)
-    if (item.type === 'message')
+    }
+    if (item.type === 'message' && searched)
       for (const part of item.content) {
-        if (part.type === 'output_text') snippets.push(part.text)
-        if (part.type === 'output_text')
-          for (const citation of part.annotations) {
-            if (citation.type === 'url_citation') sources.set(citation.url, citation.title)
-          }
+        if (part.type !== 'output_text') continue
+        snippets.push(part.text)
+        for (const citation of part.annotations) {
+          if (citation.type === 'url_citation') sources.set(citation.url, citation.title)
+        }
       }
   }
+  if (!searched) throw new Error('Web search did not complete')
   return {
-    summary: snippets.join('\n').slice(0, 8000),
+    summary: sources.size ? snippets.join('\n').slice(0, 8000) : '',
     sources: [...sources].slice(0, 30).map(([url, title]) => ({ url, title })),
   }
 }

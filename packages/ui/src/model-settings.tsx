@@ -4,6 +4,7 @@ import { ChevronDown, Cpu, ExternalLink } from 'lucide-react'
 import {
   newCompatibleProvider,
   newCustomProvider,
+  parseModelReference,
   type ModelProviderDefinition,
   type ModelSettingsUpdate,
 } from '@lohu/protocol'
@@ -17,6 +18,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from './components/fi
 import { Alert } from './layout.js'
 import { ModelOrder } from './model-order.js'
 import { Button, Input } from './primitives.js'
+import { WebSearchField, type WebSearchPreference } from './web-search-field.js'
 
 /** A service listed in Settings. The host owns transport and credential storage. */
 export interface ModelConnection extends Partial<
@@ -27,6 +29,7 @@ export interface ModelConnection extends Partial<
   keyUrl?: string
   baseURL?: string
   hasApiKey?: boolean
+  supportsWebSearch?: boolean
   remove?: (signal: AbortSignal) => Promise<void>
   load: (signal: AbortSignal, provider: string) => Promise<{ hasApiKey: boolean }>
   loadModels?: (provider: string, signal: AbortSignal) => Promise<string[]>
@@ -37,21 +40,28 @@ export interface ModelConnection extends Partial<
 export function ModelConnections({
   connections,
   initialConnection,
+  webSearch,
 }: {
   connections: readonly ModelConnection[]
   initialConnection?: string
+  webSearch?: WebSearchPreference
 }) {
   const { t } = useLocale()
+  const searchProvider = parseModelReference(webSearch?.settings?.model)?.provider
   return (
-    <ul className="ha-connections" aria-label={t('providers')}>
-      {connections.map((connection) => (
-        <ConnectionRow
-          key={connection.id}
-          connection={connection}
-          initiallyOpen={connection.id === initialConnection}
-        />
-      ))}
-    </ul>
+    <>
+      <ul className="ha-connections" aria-label={t('providers')}>
+        {connections.map((connection) => (
+          <ConnectionRow
+            key={connection.id}
+            connection={connection}
+            initiallyOpen={connection.id === initialConnection}
+            usedForWebSearch={connection.id === searchProvider}
+          />
+        ))}
+      </ul>
+      {webSearch && <WebSearchField connections={connections} {...webSearch} />}
+    </>
   )
 }
 
@@ -63,9 +73,11 @@ type ConnectionState =
 function ConnectionRow({
   connection,
   initiallyOpen,
+  usedForWebSearch,
 }: {
   connection: ModelConnection
   initiallyOpen: boolean
+  usedForWebSearch: boolean
 }) {
   const { t, errorText } = useLocale()
   const { id: provider, name, keyUrl, baseURL, custom, load, save, test } = connection
@@ -340,6 +352,7 @@ function ConnectionRow({
             {confirmRemoval && configured ? (
               <fieldset className="ha-remove-connection" aria-label={t('removeConnection')}>
                 <p>{t('confirmRemoveConnection', { name })}</p>
+                {usedForWebSearch && <p>{t('webSearchResetOnRemoval')}</p>}
                 <div className="ha-settings-actions">
                   <Button
                     ref={cancelRemoval}

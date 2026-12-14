@@ -28,6 +28,8 @@ export {
   type ToolImage,
   type ToolProvider,
   type ToolScope,
+  type WebSearch,
+  type WebSearchResult,
   type SkillContext,
   type SkillProvider,
   type SessionStore,

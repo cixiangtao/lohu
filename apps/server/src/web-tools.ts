@@ -4,7 +4,7 @@ import { get as https } from 'node:https'
 import { isIP } from 'node:net'
 import ipaddr from 'ipaddr.js'
 import { load } from 'cheerio/slim'
-import type { ToolService } from '@lohu/core'
+import type { ToolService, WebSearch } from '@lohu/core'
 import { LocalizedError } from '@lohu/protocol'
 import { objectOf } from '@lohu/plugin-mcp'
 import { tool } from './tool-definition.ts'
@@ -92,10 +92,12 @@ export async function fetchPage(address: string, signal?: AbortSignal, approvePr
 }
 
 /** Shares search and retrieval between Chat and Work and records their sources as tool results. */
-export function webTools(search?: (query: string, signal?: AbortSignal) => Promise<unknown>): ToolService {
+export function webTools(search?: WebSearch): ToolService {
+  const target = search && { provider: search.provider, model: search.model }
+  const descriptionMessage = { code: 'TOOL_WEB_SEARCH', params: target } as const
   return {
     catalog: [
-      ...(search ? [tool('web_search', 'TOOL_WEB_SEARCH', { query: { type: 'string' } })] : []),
+      ...(search ? [tool('web_search', descriptionMessage, { query: { type: 'string' } })] : []),
       tool(
         'web_fetch',
         'TOOL_WEB_FETCH',
@@ -126,8 +128,16 @@ export function webTools(search?: (query: string, signal?: AbortSignal) => Promi
         typeof args?.query === 'string' &&
         args.query.trim() &&
         args.query.length <= 1000
-      )
-        return JSON.stringify(await search(args.query.trim(), signal))
+      ) {
+        try {
+          const result = await search.search(args.query.trim(), signal)
+          return JSON.stringify({ ...target, summary: result.summary, sources: result.sources })
+        } catch {
+          signal?.throwIfAborted()
+          // Provider error bodies can contain key fragments or other private request details.
+          throw new LocalizedError({ code: 'WEB_SEARCH_FAILED', params: target })
+        }
+      }
       throw new Error('Invalid web tool arguments')
     },
   }

@@ -366,11 +366,13 @@ export function webServer(
       if (method === 'GET' && path === '/api/tools') {
         const query = new URL(req.url || '/', 'http://localhost').searchParams
         const mode = query.get('mode')
+        const model = query.get('model') ?? undefined
         const sessionId = query.get('sessionId') ?? undefined
         const workspaceId = query.get('workspaceId') ?? undefined
         const draftGoal = query.get('draftGoal')
         if (
           (mode !== 'chat' && mode !== 'work') ||
+          (model !== undefined && !isModelId(model)) ||
           (draftGoal !== null && (draftGoal !== '1' || mode !== 'work' || sessionId !== undefined)) ||
           (sessionId !== undefined && !isId(sessionId)) ||
           (workspaceId !== undefined && !isId(workspaceId))
@@ -380,7 +382,13 @@ export function webServer(
           res,
           200,
           localizedTools(
-            await runtime.availableTools({ mode, sessionId, workspaceId, draftGoal: draftGoal === '1' }),
+            await runtime.availableTools({
+              mode,
+              model,
+              sessionId,
+              workspaceId,
+              draftGoal: draftGoal === '1',
+            }),
             locale,
           ),
         )

@@ -17,6 +17,7 @@ export function useContextPreview({
   lastCompletedRun,
   compactedThrough,
   extensionsRevision,
+  modelSettingsRevision,
   writableDirectories,
   draftGoal,
   goalRevision,
@@ -26,6 +27,7 @@ export function useContextPreview({
   lastCompletedRun?: string
   compactedThrough?: string
   extensionsRevision?: number
+  modelSettingsRevision?: string
   goalRevision?: string
 }) {
   const [attempt, setAttempt] = useState(0)
@@ -40,6 +42,7 @@ export function useContextPreview({
     lastCompletedRun,
     compactedThrough,
     extensionsRevision,
+    modelSettingsRevision,
     writableDirectories,
     draftGoal,
     goalRevision,

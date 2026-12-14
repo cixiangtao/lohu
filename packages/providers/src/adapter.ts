@@ -1,4 +1,9 @@
-import { estimateContextByBytes, type ModelService, type ModelContextInput } from '@lohu/core'
+import {
+  estimateContextByBytes,
+  type ModelService,
+  type ModelContextInput,
+  type WebSearchResult,
+} from '@lohu/core'
 import {
   LocalizedError,
   type MessageCode,
@@ -9,6 +14,8 @@ import {
 /** Server-side implementation of a provider. Only its catalog metadata is sent to the workbench. */
 export interface ModelAdapter extends ModelProviderDefinition {
   listModels(apiKey: string): Promise<string[]>
+  /** Only adapters with a native search integration advertise this capability. */
+  searchWeb?: (apiKey: string, model: string, query: string, signal?: AbortSignal) => Promise<WebSearchResult>
   /** Explicit connection test for endpoints with a user-supplied model list. */
   testModel?(apiKey: string): Promise<void>
   createModel(apiKey: string, model: string, options?: ModelRunOptions): ModelService

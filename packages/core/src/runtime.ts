@@ -262,6 +262,7 @@ export async function createRuntime(config: RuntimeConfig) {
       sessionId,
       model: model?.name,
       imageInput: model?.service.imageInput,
+      webSearch: model?.webSearch,
       workspaceId: workspace?.id,
       workspaceParentId: workspace?.parentId,
     }
@@ -886,7 +887,7 @@ export async function createRuntime(config: RuntimeConfig) {
     async availableTools(scope: SessionScope) {
       const { session, workspace } = resolveScope(scope)
       const { tools } = await capabilities(
-        toolScope(scope.mode, workspace, undefined, session?.id),
+        toolScope(scope.mode, workspace, undefined, session?.id, selectModel(scope.model)),
         '',
         emptyHistory,
         scope,
@@ -907,7 +908,8 @@ export async function createRuntime(config: RuntimeConfig) {
       return { status: 'compacted', record }
     },
     async analyzeContext({ model, prompt, beforeRunId, ...scope }: ContextPreviewRequest) {
-      const service = selectModel(model)?.service
+      const selected = selectModel(model)
+      const service = selected?.service
       if (!service?.analyzeContext || (scope.mode === 'chat' && plugins.loop)) return null
       const { session, workspace } = resolveScope(scope)
       const runs = beforeRunId === undefined ? (session?.runs ?? []) : chatTurnsBefore(session, beforeRunId)
@@ -915,7 +917,7 @@ export async function createRuntime(config: RuntimeConfig) {
         tools: { catalog },
         instructions: loadInstructions,
       } = await capabilities(
-        toolScope(scope.mode, workspace, undefined, session?.id, { name: model ?? undefined, service }),
+        toolScope(scope.mode, workspace, undefined, session?.id, selected),
         prompt,
         emptyHistory,
         scope,

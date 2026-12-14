@@ -7,10 +7,12 @@ import {
   newCompatibleProvider,
   newCustomProvider,
   orderModels,
+  parseModelReference,
   type CustomModelConnection,
   type ModelCatalog,
   type ModelProviderInfo,
   type ModelSettings,
+  type WebSearchSettings,
 } from '@lohu/protocol'
 import { readCustomConnection, customConnectionId } from './custom-model-connection.ts'
 
@@ -19,6 +21,22 @@ export class ModelSettingsError extends LocalizedError {}
 interface SavedCredential extends ModelCredential {
   connection?: CustomModelConnection
   modelOrder?: string[]
+}
+
+interface SavedSettings {
+  providers: Map<string, SavedCredential>
+  webSearch?: WebSearchSettings
+}
+
+function readWebSearch(input: unknown): WebSearchSettings {
+  if (
+    !record(input) ||
+    (input.mode !== 'fixed' && input.mode !== 'fallback') ||
+    typeof input.model !== 'string' ||
+    !parseModelReference(input.model)
+  )
+    throw new ModelSettingsError({ code: 'INVALID_WEB_SEARCH_MODEL' })
+  return { mode: input.mode, model: input.model }
 }
 
 function readOrder(value: unknown) {
@@ -75,12 +93,15 @@ function restore(input: unknown) {
       })
     }
   }
-  return credentials
+  return {
+    providers: credentials,
+    webSearch: input.webSearch === undefined ? undefined : readWebSearch(input.webSearch),
+  }
 }
 
 /** Stores credentials per provider. Bare settings from existing installations belong to OpenAI. */
 export async function openModelSettings(path: string, adapters = modelAdapters) {
-  let current = new Map<string, SavedCredential>()
+  let current: SavedSettings = { providers: new Map() }
   try {
     current = restore(JSON.parse(await readFile(path, 'utf8')))
   } catch (error) {
@@ -93,7 +114,7 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
     }
     return result
   }
-  const registered = registryFor(current)
+  const registered = registryFor(current.providers)
 
   function adapterFor(provider: unknown = legacyModelProvider) {
     const adapter = registered.find(({ id }) => id === provider)
@@ -104,7 +125,7 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
   function draftFor(input: unknown) {
     if (!record(input)) throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
     const creating = input.provider === newCustomProvider || input.provider === newCompatibleProvider
-    const saved = typeof input.provider === 'string' ? current.get(input.provider) : undefined
+    const saved = typeof input.provider === 'string' ? current.providers.get(input.provider) : undefined
     if (creating || saved?.connection) {
       const connection = readCustomConnection({ ...saved?.connection, ...input })
       const id = customConnectionId(connection)
@@ -129,23 +150,23 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
     )
       throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
     const adapter = adapterFor(input.provider)
-    const apiKey = readKey(input) || current.get(adapter.id)?.apiKey
+    const apiKey = readKey(input) || current.providers.get(adapter.id)?.apiKey
     if (!apiKey) throw new ModelSettingsError({ code: 'API_KEY_REQUIRED' })
     return { adapter, apiKey }
   }
 
   const active = (provider: string) =>
-    registered.some(({ id }) => id === provider) ? current.get(provider) : undefined
+    registered.some(({ id }) => id === provider) ? current.providers.get(provider) : undefined
   let pending = Promise.resolve()
   let revision = crypto.randomUUID()
-  function write(change: (next: Map<string, SavedCredential>) => void) {
+  function write(change: (next: SavedSettings) => void) {
     const saved = pending.then(async () => {
-      const next = new Map(current)
+      const next = { ...current, providers: new Map(current.providers) }
       change(next)
-      const registry = registryFor(next)
+      const registry = registryFor(next.providers)
       const temp = path + '.' + crypto.randomUUID()
       try {
-        await writeFile(temp, JSON.stringify({ providers: Object.fromEntries(next) }), {
+        await writeFile(temp, JSON.stringify({ ...next, providers: Object.fromEntries(next.providers) }), {
           mode: 0o600,
           flag: 'wx',
         })
@@ -163,28 +184,33 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
     return saved
   }
   return {
-    modelProvider: modelProviderPlugin(registered, active),
+    modelProvider: modelProviderPlugin(registered, active, () => current.webSearch),
     active,
     revision: () => revision,
     public(provider?: unknown): ModelSettings {
       const id = provider === undefined ? legacyModelProvider : adapterFor(provider).id
-      return { provider: id, hasApiKey: Boolean(active(id)?.apiKey) }
+      return {
+        provider: id,
+        hasApiKey: Boolean(active(id)?.apiKey),
+        ...(provider === undefined && current.webSearch && { webSearch: current.webSearch }),
+      }
     },
     providers(): ModelProviderInfo[] {
-      return registered.map(({ id, name, keyUrl, models, remoteCatalog, baseURL, custom }) => ({
+      return registered.map(({ id, name, keyUrl, models, remoteCatalog, baseURL, custom, searchWeb }) => ({
         id,
         name,
         keyUrl,
-        models: orderModels(models, current.get(id)?.modelOrder, (item) => item.id),
+        models: orderModels(models, current.providers.get(id)?.modelOrder, (item) => item.id),
+        ...(searchWeb && { supportsWebSearch: true }),
         remoteCatalog,
         baseURL,
         custom,
-        hasApiKey: Boolean(current.get(id)?.apiKey),
+        hasApiKey: Boolean(current.providers.get(id)?.apiKey),
       }))
     },
     async catalog(provider?: unknown): Promise<ModelCatalog> {
       const adapter = adapterFor(provider)
-      const credential = current.get(adapter.id)
+      const credential = current.providers.get(adapter.id)
       return credential
         ? {
             configured: true,
@@ -198,8 +224,20 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
     },
     save(input: unknown) {
       return write((next) => {
+        if (record(input) && 'webSearch' in input) {
+          if (Object.keys(input).length !== 1)
+            throw new ModelSettingsError({ code: 'INVALID_MODEL_SETTINGS' })
+          const preference = input.webSearch === null ? undefined : readWebSearch(input.webSearch)
+          if (preference) {
+            const ref = parseModelReference(preference.model)!
+            if (!active(ref.provider) || !adapterFor(ref.provider).searchWeb)
+              throw new ModelSettingsError({ code: 'INVALID_WEB_SEARCH_MODEL' })
+          }
+          next.webSearch = preference
+          return
+        }
         const { adapter, apiKey, connection } = draftFor(input)
-        const previous = current.get(adapter.id)
+        const previous = current.providers.get(adapter.id)
         const order = readOrder(record(input) ? input.modelOrder : undefined)
         if (
           order &&
@@ -209,7 +247,7 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
           throw new ModelSettingsError({ code: 'INVALID_MODEL_ORDER' })
         // Hand-entered lists already carry the desired order, including the first model used in a connection test.
         const modelOrder = connection?.modelIds.length ? undefined : (order ?? previous?.modelOrder)
-        next.set(adapter.id, {
+        next.providers.set(adapter.id, {
           ...(previous?.apiKey === apiKey && previous),
           apiKey,
           connection: connection ?? previous?.connection,
@@ -219,8 +257,9 @@ export async function openModelSettings(path: string, adapters = modelAdapters) 
     },
     remove(provider: unknown) {
       return write((next) => {
-        if (typeof provider !== 'string' || !active(provider) || !next.delete(provider))
+        if (typeof provider !== 'string' || !active(provider) || !next.providers.delete(provider))
           throw new ModelSettingsError({ code: 'INVALID_MODEL_PROVIDER' })
+        if (parseModelReference(next.webSearch?.model)?.provider === provider) next.webSearch = undefined
       })
     },
     async test(input: unknown) {

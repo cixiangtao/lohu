@@ -17,6 +17,7 @@ import { Alert } from './layout.js'
 import { useLocale, workAccessLabels } from './locale.js'
 import { ModelConnections, type ModelConnection } from './model-settings.js'
 import { Button, Dialog } from './primitives.js'
+import type { WebSearchPreference } from './web-search-field.js'
 import {
   parseHexColor,
   themeAccents,
@@ -41,6 +42,7 @@ export function workAccessOptions(t: ReturnType<typeof useLocale>['t']) {
 
 interface SettingsSectionsProps {
   connections: readonly ModelConnection[]
+  webSearch?: WebSearchPreference
   initialConnection?: string
   onLocaleChange?: (locale: Locale) => void
   computerAccess?: AccessPreference<ComputerAccess>
@@ -115,6 +117,7 @@ export function SettingsDialog({
 
 function SettingsSections({
   connections,
+  webSearch,
   initialConnection,
   onLocaleChange,
   computerAccess,
@@ -290,7 +293,11 @@ function SettingsSections({
           <p>{t('modelConnectionsHelp')}</p>
         </header>
         {showConnections && (
-          <ModelConnections connections={connections} initialConnection={initialConnection} />
+          <ModelConnections
+            connections={connections}
+            initialConnection={initialConnection}
+            webSearch={webSearch}
+          />
         )}
       </TabsContent>
       {extensionTabs.map(({ id, label }) => (

@@ -609,8 +609,16 @@ const messages = {
     'Pause, resume or delete a schedule in this workspace.',
   ],
   TOOL_WEB_SEARCH: [
-    '搜索最新公开资料，返回摘要和来源。请用 web_fetch 核对原文，并在回答中用 Markdown 链接引用来源。',
-    'Search current public information. Verify sources with web_fetch and cite their URLs as Markdown links.',
+    '使用 {provider} 的 {model} 搜索最新公开资料，返回摘要和来源。请用 web_fetch 核对原文，并在回答中用 Markdown 链接引用来源。',
+    'Search current public information with {provider} ({model}). Verify sources with web_fetch and cite their URLs as Markdown links.',
+  ],
+  WEB_SEARCH_FAILED: [
+    '{provider} 的 {model} 未能完成联网搜索。请检查模型是否支持搜索及账号权限，或在模型接入中指定搜索模型。',
+    'Web search failed for {provider} ({model}). Check model support and account access, or choose a search model in Model connections.',
+  ],
+  INVALID_WEB_SEARCH_MODEL: [
+    '请选择已连接且支持联网搜索的服务商，并填写有效的模型 ID。',
+    'Choose a connected search provider and a valid model ID.',
   ],
   WEB_PROXY_APPROVAL: [
     '本机代理为 {url} 返回了模拟 IP。请用此 URL 和 use_proxy_dns=true 再次调用 web_fetch。',

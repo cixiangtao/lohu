@@ -375,10 +375,18 @@ export interface DirectWorkRequest extends RunRequest {
   permissions?: WorkPermissions
 }
 
+/** Omitting this preference keeps web search on the current conversation's provider and model. */
+export interface WebSearchSettings {
+  mode: 'fixed' | 'fallback'
+  /** A durable model reference, including the provider for non-OpenAI models. */
+  model: string
+}
+
 /** Public settings for the workbench. The stored API key is represented by its presence. */
 export interface ModelSettings {
   provider: string
   hasApiKey: boolean
+  webSearch?: WebSearchSettings
 }
 
 export interface ModelPreset {
@@ -427,12 +435,15 @@ export interface ModelProviderDefinition {
 
 export interface ModelProviderInfo extends ModelProviderDefinition {
   hasApiKey: boolean
+  supportsWebSearch?: boolean
 }
 
 /** Existing provider IDs may reuse their stored key. A new compatible connection supplies its own key. */
 export interface ModelSettingsUpdate extends Partial<CustomModelConnection> {
   provider?: string
   apiKey?: string
+  /** Sent on its own. Null restores the conversation model. */
+  webSearch?: WebSearchSettings | null
   /** Native IDs for this provider only. Never treat a saved order as a model catalog. */
   modelOrder?: string[]
 }
@@ -489,6 +500,8 @@ export interface ChatEditRequest extends RunRequest {
 /** Identifies the mode and workspace of a draft or an existing session. */
 export interface SessionScope {
   mode: Mode
+  /** Select the same model-specific tools as the next run. */
+  model?: string
   sessionId?: string
   workspaceId?: string
   /** The new Work will use its prompt as a persistent goal. */

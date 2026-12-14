@@ -412,6 +412,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     }
   }, [route, id, refreshList])
   const toolQuery = new URLSearchParams({ mode })
+  if (model) toolQuery.set('model', model)
   const draftGoal = mode === 'work' && !id && goalEnabled ? true : undefined
   const goalRevision = mode === 'work' && session ? currentGoal(session.runs)?.revision : undefined
   if (draftGoal) toolQuery.set('draftGoal', '1')
@@ -441,7 +442,15 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         if (!controller.signal.aborted) setToolList({ route: toolRoute, tools: [], error: e })
       })
     return () => controller.abort()
-  }, [detailOpen, detailView, sessionReady, toolRoute, extensionsRevision, goalRevision])
+  }, [
+    detailOpen,
+    detailView,
+    sessionReady,
+    toolRoute,
+    extensionsRevision,
+    goalRevision,
+    info?.modelSettingsRevision,
+  ])
   const running = session?.runs.find((r) => r.status === 'running')
   const work = session?.work
   const inWorkTask = mode === 'work' && id !== null
@@ -460,6 +469,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     writableDirectories:
       mode === 'work' ? (id ? session?.workPermissions : draftPermissions)?.writableDirectories : undefined,
     extensionsRevision,
+    modelSettingsRevision: info?.modelSettingsRevision,
     lastCompletedRun: session?.runs.findLast((run) =>
       mode === 'work' ? run.status !== 'running' : run.status === 'answer',
     )?.id,
@@ -1485,6 +1495,12 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
             />
           ),
         }}
+        webSearch={
+          info?.modelSettings && {
+            settings: info.modelSettings.webSearch,
+            save: (webSearch, signal) => saveModelSettings({ webSearch }, signal),
+          }
+        }
         connections={[
           ...providers,
           ...(info?.modelProviders ? [{ id: newCustomProvider, name: t('customProvider') }] : []),

@@ -162,6 +162,32 @@ export function messagesModel(
   }
 }
 
+/** Keep provider-only encrypted result blocks out of the durable tool transcript. */
+function searchResult(response: Anthropic.Message) {
+  let searched = false
+  const snippets: string[] = []
+  const sources = new Map<string, string>()
+  for (const block of response.content) {
+    if (block.type === 'web_search_tool_result') {
+      // The Messages API also reports search failures inside successful HTTP responses.
+      if (!Array.isArray(block.content)) throw new Error('Web search failed')
+      searched = true
+      for (const { url, title } of block.content) sources.set(url, title || url)
+    } else if (block.type === 'text' && sources.size) {
+      snippets.push(block.text)
+      for (const citation of block.citations ?? []) {
+        if (citation.type === 'web_search_result_location')
+          sources.set(citation.url, citation.title || sources.get(citation.url) || citation.url)
+      }
+    }
+  }
+  if (response.stop_reason !== 'end_turn' || !searched) throw new Error('Web search did not complete')
+  return {
+    summary: snippets.join('').slice(0, 8000),
+    sources: [...sources].slice(0, 30).map(([url, title]) => ({ url, title })),
+  }
+}
+
 /** Connects the native Claude Models and Messages APIs using this provider's saved credential. */
 export function anthropicProvider(transport?: Transport): ModelAdapter {
   const clientFor = (apiKey: string, timeout: number, maxRetries: number) =>
@@ -190,5 +216,25 @@ export function anthropicProvider(transport?: Transport): ModelAdapter {
     },
     createModel: (key, model, options) =>
       messagesModel(clientFor(key, 300_000, 2), model, options?.reasoningEffort),
+    async searchWeb(key, model, query, signal) {
+      // Some Claude models reject forced tool_choice. Require proof of search in the response instead.
+      const response = await clientFor(key, 60_000, 0)
+        .messages.create(
+          {
+            model,
+            max_tokens: 4096,
+            system:
+              'Use web_search for the supplied query. Summarize only the search results and cite sources.',
+            messages: [{ role: 'user', content: query }],
+            tools: [{ name: 'web_search', type: 'web_search_20250305', max_uses: 3 }],
+          },
+          { signal },
+        )
+        .catch(() => {
+          signal?.throwIfAborted()
+          throw new Error('Web search failed')
+        })
+      return searchResult(response)
+    },
   }
 }
