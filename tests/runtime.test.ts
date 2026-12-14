@@ -999,6 +999,7 @@ test('GPT-6.2 通过 Responses 保持本轮强度、工具结果及加密推理�
 
 test('上下文预览与请求共用预算，保留最近的完整轮次和在途工具配对', async (context) => {
   const inputs: Message[][] = []
+  const summaries: Message[][] = []
   const toolText = 'FIRST\n' + '中间结果'.repeat(4_000) + '\nLAST'
   const call = { id: 'result-1', name: 'large_result', args: '{}' }
   const runtime = await createRuntime({
@@ -1025,7 +1026,11 @@ test('上下文预览与请求共用预算，保留最近的完整轮次和在�
                   }
                   return { contextWindow: 10_000, tokens }
                 },
-                async decide(messages) {
+                async decide(messages, tools) {
+                  if (!tools.length) {
+                    summaries.push(messages)
+                    return { kind: 'answer', text: '已核对早期约定' }
+                  }
                   inputs.push(messages)
                   if (inputs.length === 1) return { kind: 'tools', calls: [call], text: '' }
                   return { kind: 'answer', text: '完成' }
@@ -1067,6 +1072,7 @@ test('上下文预览与请求共用预算，保留最近的完整轮次和在�
   assert.equal(preview?.budget?.inputLimit, 8_000)
   assert.ok(preview?.budget?.summary?.length)
   assert.ok(preview.budget.omittedTurns > 0)
+  assert.equal(summaries.length, 0)
 
   await runtime.start(sessionId, prompt, 'fixture').done
   const stored = runtime.sessions.get(sessionId)!.runs
@@ -1077,10 +1083,15 @@ test('上下文预览与请求共用预算，保留最近的完整轮次和在�
   assert.deepEqual(inputs[0].at(-1), { role: 'user', text: prompt })
   assert.ok(inputs[0].some(({ text }) => text === recent))
   assert.ok(!inputs[0].some(({ text }) => text === earliest))
-  assert.ok(inputs[0][0].text.includes(preview.budget.summary[0].user))
+  assert.equal(summaries.length, 1)
+  assert.ok(inputs[0].some(({ text }) => text === '已核对早期约定'))
+  const replay = await runtime.analyzeContext({ mode: 'chat', sessionId, prompt, model: 'fixture' })
+  assert.equal(replay?.budget?.inputLimit, preview.budget.inputLimit)
+  assert.ok(replay?.budget && replay.budget.estimatedInput <= replay.budget.inputLimit)
+  assert.ok(replay.budget.omittedTurns < preview.budget.omittedTurns)
   const adjusted = run.events.filter((event) => event.kind === 'context')
-  assert.deepEqual(adjusted[0]?.budget, preview.budget)
-  assert.equal(adjusted[1]?.budget.clippedToolResults, 1)
+  assert.equal(adjusted.at(-1)?.budget.clippedToolResults, 1)
+  assert.equal(adjusted.at(-1)?.budget.inputLimit, preview.budget.inputLimit)
   assert.deepEqual(inputs[1].at(-2), { role: 'request', calls: [call], text: '' })
   const result = inputs[1].at(-1)
   assert.ok(result?.role === 'tool' && result.id === call.id)
@@ -1093,6 +1104,7 @@ test('上下文预览与请求共用预算，保留最近的完整轮次和在�
   assert.ok(result.text.includes(original.id))
 
   await runtime.start(sessionId, 'x'.repeat(9_000), 'fixture').done
+  assert.equal(summaries.length, 1)
   assert.equal(inputs.length, 2)
   assert.equal(
     runtime.sessions.get(sessionId)?.runs.at(-1)?.events.at(-1)?.notice?.code,

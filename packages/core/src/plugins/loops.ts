@@ -10,7 +10,7 @@ import {
   type ModelUsage,
   type WorkFileChange,
 } from '@lohu/protocol'
-import { runNotice, service, ToolOutcomeUnknown, toolImageLimits } from '../contracts.ts'
+import { runNotice, service, ToolOutcomeUnknown, toolImageLimits, transcript } from '../contracts.ts'
 import type {
   AgentEvent,
   Decision,
@@ -23,6 +23,7 @@ import type {
   ToolService,
 } from '../contracts.ts'
 import { contextOverflow, maxLiveToolChars, prepareContext } from './context.ts'
+import { compactHistory } from './manual-compact.ts'
 import { matchesToolCall, type PendingTool, type workCheckpoint } from './work-checkpoint.ts'
 import type { WorkBudget } from './work-budget.ts'
 import { summarizeWork, workSummaryContext, workSummaryPrefix } from './work-summary.ts'
@@ -177,6 +178,7 @@ export function createModelLoop(
     async *run({
       prompt,
       history,
+      historyRuns,
       historyLookup,
       signal,
       contextInstructions,
@@ -279,6 +281,35 @@ export function createModelLoop(
           ? await refreshInstructions()
           : contextInstructions
         let prepared = prepare()
+        // A preview never enters this loop. Only a new turn may replace old conversation
+        // history. Later tool batches have their own Work checkpoint below.
+        if (
+          offset === 1 &&
+          historyRuns?.length &&
+          !contextOverflow(prepared.budget) &&
+          (prepared.budget.summarizedTurns || prepared.budget.omittedTurns)
+        ) {
+          const record = await compactHistory({
+            runs: historyRuns,
+            model: { service: model, name, reasoningEffort },
+            automatic: prepared,
+            signal,
+            executionBudget,
+          })
+          if (record) {
+            yield { kind: 'manual-compact', record, text: '' }
+            contextInput.history = transcript(historyRuns, record)
+          }
+          const reason = executionBudget?.pauseReason()
+          if (reason) {
+            yield runNotice('paused', reason)
+            return
+          }
+          // Follow-ups can arrive while the separate summary request is in flight.
+          seen = followUps.length
+          contextInput.prompt = [prompt, ...followUps].join('\n\n')
+          prepared = prepare()
+        }
         while (executionBudget && !handoff) {
           const cut = workSummaryPrefix(active, prepared.budget, prepared.clippedActiveResults, model)
           if (!cut) break

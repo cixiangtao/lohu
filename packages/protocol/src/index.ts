@@ -618,6 +618,11 @@ export function isModelId(value: unknown): value is string {
 }
 
 export interface CompactRecord {
+  /** Older records are manual, local excerpts. */
+  trigger?: 'manual' | 'auto'
+  method?: 'model' | 'local'
+  model?: string
+  usage?: ModelUsage
   throughRunId: string
   fromRound: number
   throughRound: number
@@ -628,6 +633,7 @@ export interface CompactRecord {
   summary: string
 }
 export type CompactResult = { status: 'compacted'; record: CompactRecord } | { status: 'empty' | 'busy' }
+/** Both triggers share the original manual-compact journal format. */
 export function latestManualCompact(runs: readonly Run[]) {
   for (let i = runs.length - 1; i >= 0; i--) {
     const event = runs[i].events.findLast((e) => e.kind === 'manual-compact')

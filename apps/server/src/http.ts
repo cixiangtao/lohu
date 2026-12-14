@@ -835,7 +835,18 @@ export function webServer(
         const value = await readJson(req, true).catch(() => undefined)
         if (!value || typeof value !== 'object' || Array.isArray(value)) return fail(400, 'INVALID_RUN')
         const { model } = modelFrom(value as Record<string, unknown>)
-        return send(res, 200, runtime.compact(compact[1], model))
+        const controller = new AbortController()
+        const abort = () => controller.abort()
+        res.on('close', abort)
+        try {
+          const result = await runtime.compact(compact[1], model, controller.signal)
+          if (!res.destroyed) return send(res, 200, result)
+        } catch (error) {
+          if (!controller.signal.aborted) throw error
+        } finally {
+          res.off('close', abort)
+        }
+        return
       }
       const goalRoute = /^\/api\/sessions\/([a-f0-9-]{36})\/goal$/.exec(path)
       if (method === 'POST' && goalRoute) {

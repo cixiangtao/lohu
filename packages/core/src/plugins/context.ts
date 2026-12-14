@@ -311,5 +311,13 @@ export function prepareContext(
     summary: compacted?.excerpts,
   }
   const messages: Message[] = [...retained, { role: 'user', text: prompt }, ...pending.messages]
-  return { analysis: { ...analysis, budget }, messages, budget, clippedActiveResults: pending.clipped }
+  return {
+    analysis: { ...analysis, budget },
+    messages,
+    budget,
+    clippedActiveResults: pending.clipped,
+    historyLimit,
+    // Newest first. The automatic compactor must leave room for its own summary.
+    retainedTurnTokens: kept.map(({ tokens }) => tokens),
+  }
 }

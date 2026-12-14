@@ -125,7 +125,7 @@ test('长 Chat 的同一条早期约定可在预览、交接、重启续跑和 W
   const model: ModelService = {
     analyzeContext: (input) => ({ ...estimateContextByBytes(input), contextWindow: 24_000 }),
     async decide(messages, tools, _signal, instructions) {
-      if (!tools.length && instructions?.startsWith('Summarize completed Lohu Work progress'))
+      if (!tools.length && instructions?.startsWith('Summarize completed Lohu'))
         return { kind: 'answer', text: '已定位历史记录，继续核对原文。' }
       const last = messages.at(-1)!
       const prompt = messages.findLast((message) => message.role === 'user')!.text
@@ -212,7 +212,15 @@ test('长 Chat 的同一条早期约定可在预览、交接、重启续跑和 W
   await handoff.done
   const turn = runtime.sessions.get(chat)!.runs.at(-1)!
   expect(turn.status).toBe('answer')
-  expect(turn.events.find((event) => event.kind === 'context')?.budget).toEqual(preview?.budget)
+  expect(turn.events.find((event) => event.kind === 'manual-compact')?.record).toMatchObject({
+    trigger: 'auto',
+    method: 'model',
+    summary: '已定位历史记录，继续核对原文。',
+  })
+  for (const event of turn.events) {
+    if (event.kind === 'context')
+      expect(event.budget.estimatedInput).toBeLessThanOrEqual(preview!.budget!.inputLimit)
+  }
   addTurn(chat, query + '：交接以后讨论的颜色')
   const taskId = crypto.randomUUID()
   const work = runtime.startWork(chat, { taskId, sourceRunId: handoff.id })

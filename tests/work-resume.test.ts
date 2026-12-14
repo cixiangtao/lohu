@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout } from 'node:timers/promises'
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { createRuntime, SessionBusy, type ModelService, type ToolProvider } from '@lohu/core'
+import { requestSummary } from '../packages/core/src/plugins/summary.ts'
 
 test('进程崩溃后保留已确认结果、跳过结果不明的调用并执行尚未发出的调用', async ({ onTestFinished }) => {
   const directory = await mkdtemp(join(tmpdir(), 'lohu-work-crash-'))
@@ -262,7 +263,7 @@ test('Work 压缩老批次后在重启及续聊时使用摘要，保留近期原
   let interrupt = true
   let followup = false
   let checkedResume = false
-  let summaryRequests = 0
+  const summaryRequests: { instructions?: string; prompt: string }[] = []
   const tool = { name: 'read_observation', description: 'Read a fixture observation', parameters: {} }
   const model: ModelService = {
     analyzeContext({ history, prompt, tools, taskInstructions }) {
@@ -285,14 +286,7 @@ test('Work 压缩老批次后在重启及续聊时使用摘要，保留近期原
     },
     async decide(messages, tools, signal, instructions, reportUsage) {
       if (!tools.length) {
-        summaryRequests++
-        expect(instructions).toContain('Summarize completed Lohu Work progress')
-        const { files, evidence: source } = JSON.parse(messages.at(-1)!.text) as {
-          files: string
-          evidence: string
-        }
-        expect(files).toContain(file)
-        if (summaryRequests === 1) expect(source).toContain('result-1')
+        summaryRequests.push({ instructions, prompt: messages.at(-1)!.text })
         reportUsage?.({ input: 800, output: 100, total: 900 })
         return { kind: 'answer', text: summary }
       }
@@ -375,6 +369,13 @@ test('Work 压缩老批次后在重启及续聊时使用摘要，保留近期原
     expect(recorded).toEqual(Array.from({ length: 14 }, (_, index) => index + 1))
     const delivered = runtime.sessions.get(taskId)!.runs[0]
     expect(delivered.status).toBe('answer')
+    expect(summaryRequests.length).toBeGreaterThan(0)
+    for (const [i, request] of summaryRequests.entries()) {
+      expect(request.instructions).toContain('Summarize completed Lohu Work progress')
+      const { files, evidence: source } = JSON.parse(request.prompt)
+      expect(files).toContain(file)
+      if (i === 0) expect(source).toContain('result-1')
+    }
     expect(delivered.events.filter((event) => event.kind === 'result')).toHaveLength(15)
     expect(delivered.events.find((event) => event.kind === 'result' && event.id === 'read-1')?.text).toBe(
       evidence(1),
@@ -389,5 +390,90 @@ test('Work 压缩老批次后在重启及续聊时使用摘要，保留近期原
   } finally {
     await runtime.close()
     await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('摘要超时可回退，主动取消会中止调用，即使模型忽略取消信号', async () => {
+  const caller = new AbortController()
+  const timer = new AbortController()
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timer.signal)
+  const generate = () =>
+    requestSummary({
+      model: { service: { decide: () => new Promise<never>(() => {}) } },
+      signal: caller.signal,
+      instructions: 'Summarize',
+      prompt: 'Long history',
+    })
+  try {
+    const timedOut = generate()
+    expect(timeout).toHaveBeenCalledWith(30_000)
+    timer.abort()
+    expect((await timedOut).text).toBeUndefined()
+    const cancelled = generate()
+    caller.abort(new Error('user cancelled'))
+    await expect(cancelled).rejects.toBe(caller.signal.reason)
+  } finally {
+    timeout.mockRestore()
+  }
+})
+
+test.each([false, true])('Work 摘要请求失败仍保存摘录并继续，触发用量上限 %s', async (pause) => {
+  const tool = { name: 'read_observation', description: 'Read a fixture observation', parameters: {} }
+  const model: ModelService = {
+    async decide(messages, tools, _signal, _instructions, reportUsage) {
+      if (!tools.length) {
+        reportUsage?.({ input: 900, output: 0, total: 900 })
+        throw new Error('summary unavailable')
+      }
+      reportUsage?.({ input: 9, output: 1, total: 10 })
+      const progress = messages.find(
+        (message) => message.role === 'assistant' && message.text.includes('observation-read-1'),
+      )
+      if (progress) return { kind: 'answer', text: progress.text }
+      const index = messages.filter((message) => message.role === 'tool').length + 1
+      if (index > 4) throw new Error('Expected compaction after four clipped results')
+      const call = { id: 'read-' + index, name: tool.name, args: JSON.stringify({ index }) }
+      return { kind: 'tools', text: '', calls: [call] }
+    },
+  }
+  const provider: ToolProvider = {
+    forScope: () => [
+      {
+        catalog: [tool],
+        async execute({ id }) {
+          return 'observation-' + id + 'x'.repeat(12_000)
+        },
+      },
+    ],
+  }
+  const runtime = await createRuntime({
+    directory: tmpdir(),
+    database: ':memory:',
+    profile: 'model',
+    workLimits: pause ? { maxTokens: 900 } : undefined,
+    plugins: {
+      model: { provide: ['model'], apply: (ctx) => ctx.provide('model', model) },
+      toolProvider: { provide: ['toolProvider'], apply: (ctx) => ctx.provide('toolProvider', provider) },
+    },
+  })
+  try {
+    const taskId = crypto.randomUUID()
+    const run = runtime.createWork({ taskId, prompt: '汇总四份记录' })
+    await run.done
+    if (pause) {
+      const snapshot = runtime.sessions.get(taskId)!
+      expect(snapshot.runs[0].events.at(-1)?.notice?.code).toBe('WORK_PAUSED_TOKEN_BUDGET')
+      await runtime.resumeWork(taskId, run.id, snapshot.cursor).done
+    }
+    const { events, status } = runtime.sessions.get(taskId)!.runs[0]
+    expect(status).toBe('answer')
+    expect(events.filter((event) => event.kind === 'result')).toHaveLength(4)
+    expect(events.filter((event) => event.kind === 'usage' && event.phase === 'summary')).toMatchObject([
+      { usage: { total: 900 } },
+    ])
+    expect(events.find((event) => event.kind === 'work-summary')?.summary).toContain('observation-read-1')
+    expect(events.at(-1)?.text).toContain('observation-read-1')
+  } finally {
+    await runtime.close()
   }
 })

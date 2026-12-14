@@ -284,8 +284,9 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
       : (boundWorkspace?.name ?? info?.workspace)
     : undefined
   const [registeringWorkspace, setRegisteringWorkspace] = useState(false)
-  const [compactNotice, setCompactNotice] = useState<{ status: 'empty' | 'busy'; command: boolean }>()
-  const [compacting, setCompacting] = useState(false)
+  const [compactNotice, setCompactNotice] = useState<'empty' | 'busy'>()
+  const [pendingCompactions, setPendingCompactions] = useState<string[]>([])
+  const compacting = !!id && pendingCompactions.includes(id)
   const [attaching, setAttaching] = useState(false)
   const [edit, setEdit] = useState<{ runId: string; text: string }>()
   const draftKey = id ?? 'home.' + mode
@@ -634,24 +635,25 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
     composerInput.current?.focus()
   }
   const followUpAttempt = useRef<{ key: string; messageId: string } | undefined>(undefined)
-  async function compact(command = false) {
-    if (inFlight.current || unavailable) return
-    const origin = active.current
-    inFlight.current = true
-    setCompacting(true)
+  async function compact() {
+    if (inFlight.current || compacting || unavailable) return
+    setCompactNotice(undefined)
     setError(undefined)
+    if (!id) {
+      setCompactNotice('empty')
+      clearSentDraft('/compact')
+      return
+    }
+    // A model summary may still be running after the user opens another session.
+    setPendingCompactions((pending) => [...pending, id])
     try {
-      const result: CompactResult = id
-        ? await api('sessions/' + id + '/compact', { model })
-        : { status: 'empty' }
-      if (active.current !== origin) return
-      setCompactNotice(result.status === 'compacted' ? undefined : { status: result.status, command })
-      if (command && result.status !== 'busy') clearSentDraft('/compact')
+      const result = await api<CompactResult>('sessions/' + id + '/compact', { model })
+      if (result.status !== 'busy') clearSentDraft('/compact')
+      if (active.current.id === id && result.status !== 'compacted') setCompactNotice(result.status)
     } catch (e) {
-      if (active.current === origin) setError(e)
+      if (active.current.id === id) setError(e)
     } finally {
-      inFlight.current = false
-      setCompacting(false)
+      setPendingCompactions((pending) => pending.filter((key) => key !== id))
     }
   }
   useEffect(() => {
@@ -678,7 +680,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   async function enqueue(text: string) {
     if (inFlight.current || !session || !last || unavailable) return
     if (text === '/side' && mode === 'chat') return forkChat(last, 'side', true)
-    if (text === '/compact') return compact(true)
+    if (text === '/compact') return compact()
     const inherited = inWorkTask ? last.events.find((e) => e.kind === 'work-start') : undefined
     const selected = inWorkTask ? (model ?? inherited?.model) : model
     const origin = active.current
@@ -701,7 +703,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
   }
   async function sendFollowUp(text: string) {
     if (text === '/side' && mode === 'chat') return forkChat(last, 'side', true)
-    if (text === '/compact') return compact(true)
+    if (text === '/compact') return compact()
     if (!running || inFlight.current) return
     const origin = active.current
     const key = JSON.stringify([running.id, text])
@@ -1089,9 +1091,10 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
         )}
         {missingWorkspace && draft && <Alert>{t('selectDraftWorkspace')}</Alert>}
         {unavailable && sessionReady && <Alert>{t('modelUnavailable', { model: unavailable })}</Alert>}
-        {compactNotice?.command && (
+        {compacting && <output className="ha-compact-feedback">{t('compacting')}</output>}
+        {compactNotice && (
           <output className="ha-compact-feedback">
-            {t(compactNotice.status === 'busy' ? 'compactBusy' : 'compactEmpty')}
+            {t(compactNotice === 'busy' ? 'compactBusy' : 'compactEmpty')}
           </output>
         )}
         {id && (currentItem?.archived ?? session?.archived) && (
@@ -1247,6 +1250,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               permissionsControl={permissionsControl(false)}
               contextControl={
                 <ContextPreview
+                  key={draftKey}
                   state={unavailable ? { status: 'unavailable' } : context.state}
                   windowSettings={
                     model && info?.modelSettings
@@ -1254,9 +1258,6 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                       : undefined
                   }
                   onRetry={context.retry}
-                  onCompact={edit || unavailable ? undefined : () => void compact()}
-                  compacting={compacting}
-                  feedback={compactNotice?.command ? undefined : compactNotice?.status}
                   record={compactRecord}
                 />
               }
@@ -1264,7 +1265,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                 <ModelPicker
                   key={id ?? 'home'}
                   value={model}
-                  disabled={!sessionReady || !info}
+                  disabled={!sessionReady || !info || compacting}
                   unavailable={!!unavailable}
                   isDefault={selection.isDefault}
                   onMakeDefault={id ? selection.makeDefault : undefined}
@@ -1287,7 +1288,7 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
               running={!!running}
               onSend={(text) =>
                 void (!edit && text === '/compact'
-                  ? compact(true)
+                  ? compact()
                   : mode === 'work' && !id
                     ? sendWork({ prompt: text })
                     : send(text))

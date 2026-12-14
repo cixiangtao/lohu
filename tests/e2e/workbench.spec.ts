@@ -1185,6 +1185,8 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   await expect(dialog.getByTitle('96,000 Token').getByText('96K Token', { exact: true })).toBeVisible()
   await expect(dialog.getByTitle('1,050,000 Token').getByText('1.05M Token', { exact: true })).toBeVisible()
   await expect(dialog.getByText('省略 3 轮')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /压缩历史/ })).toHaveCount(0)
+  await expect(dialog.getByText(/自动压缩可能额外消耗 Token/)).toBeVisible()
   await expect(dialog.getByText('模型可按需查回本会话的文字原文。')).toBeVisible()
   await dialog.getByRole('button', { name: '查看保留的对话摘录' }).click()
   await expect(dialog.getByText('保留的任务约束')).toBeVisible()
@@ -1966,9 +1968,9 @@ async function openModelFixture(...extra: ModelAdapter[]) {
   const requests: string[] = []
   const adapter = openAIProvider({
     async fetch(_url, init) {
-      const { model } = await new Response(init?.body).json()
+      const { model, stream } = await new Response(init?.body).json()
       requests.push(model)
-      return responsesResult({
+      const response = {
         status: 'completed',
         output: [
           {
@@ -1979,7 +1981,10 @@ async function openModelFixture(...extra: ModelAdapter[]) {
             content: [{ type: 'output_text', text: '来自 ' + model, annotations: [] }],
           },
         ],
-      })
+      }
+      return stream
+        ? responsesResult(response)
+        : Response.json({ ...response, usage: { input_tokens: 510, output_tokens: 20, total_tokens: 530 } })
     },
   })
   const settings = await openModelSettings(join(directory, 'settings.json'), [adapter, ...extra])
@@ -2007,6 +2012,65 @@ async function openModelFixture(...extra: ModelAdapter[]) {
     },
   }
 }
+
+test('手动压缩仅通过 /compact 触发一次模型请求，等待期间可切换会话并保留草稿', async ({
+  page,
+  onTestFinished,
+}) => {
+  const fixture = await openModelFixture()
+  const { runtime, requests, origin } = fixture
+  const gate = new EventEmitter()
+  const ready = once(gate, 'ready')
+  onTestFinished(async () => {
+    gate.emit('ready')
+    await fixture.close()
+  })
+  const id = runtime.createSession()
+  for (const prompt of ['确定设计。'.repeat(700), '继续完善']) {
+    const run = runtime.sessions.begin(id, 'model', prompt)
+    runtime.sessions.append(run, { kind: 'answer', text: '保留浅色导航' })
+  }
+  await page.addInitScript(() => localStorage.setItem('hala.model', 'gpt-6.2-sol'))
+  await page.route('**/api/sessions/*/compact', async (route) => {
+    await ready
+    await route.continue()
+  })
+  await page.goto(origin + '/?session=' + id)
+  const input = page.getByRole('textbox', { name: '任务内容' })
+  const send = page.getByRole('button', { name: '发送任务' })
+  const context = page.getByRole('button', { name: '上下文分析' })
+  const panel = page.getByRole('dialog', { name: '上下文分析' })
+  await input.fill('/compact')
+  await context.click()
+  await expect(panel.getByRole('meter')).toBeVisible()
+  await expect(panel.getByRole('button', { name: /压缩历史/ })).toHaveCount(0)
+  expect(requests).toEqual([])
+  await page.keyboard.press('Escape')
+  await input.press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: '正在压缩历史' })).toBeVisible()
+  await input.fill('压缩期间的新草稿')
+  await expect(send).toBeDisabled()
+  await page.getByRole('button', { name: '新建会话', exact: true }).click()
+  await input.fill('另一份草稿')
+  await expect(send).toBeEnabled()
+  await page.goBack()
+  await expect(input).toHaveValue('压缩期间的新草稿')
+  await expect(send).toBeDisabled()
+  await context.click()
+  await expect(panel).toBeVisible()
+  await expect(panel.getByRole('button', { name: /压缩历史/ })).toHaveCount(0)
+  gate.emit('ready')
+  await expect(panel.getByText(/手动压缩/)).toBeVisible()
+  await expect(panel.getByText('530 Token')).toBeVisible()
+  await panel.getByRole('button', { name: '查看模型摘要' }).click()
+  await expect(panel.getByText('来自 gpt-6.2-sol')).toBeVisible()
+  await expect(input).toHaveValue('压缩期间的新草稿')
+  await page.keyboard.press('Escape')
+  await input.fill('/compact')
+  await input.press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: '当前没有可进一步压缩的历史。' })).toBeVisible()
+  expect(requests).toEqual(['gpt-6.2-sol'])
+})
 
 test('移除模型连接后跨页阻止误发，历史记录和草稿保留到重新选择', async ({ page, onTestFinished }) => {
   const fixture = await openModelFixture()

@@ -128,8 +128,12 @@ export function RunTimeline({ run }: { run?: Run }) {
     )
   const { batches } = toolActivity(run)
   const steps = run.events.filter((event) => event.kind === 'step').length
-  const total = run.events.reduce((sum, event) => (event.kind === 'usage' ? sum + event.usage.total : sum), 0)
-  const hasUsage = run.events.some((event) => event.kind === 'usage')
+  let total: number | undefined
+  for (const event of run.events) {
+    const usage =
+      event.kind === 'usage' ? event.usage : event.kind === 'manual-compact' ? event.record.usage : undefined
+    if (usage) total = (total ?? 0) + usage.total
+  }
   return (
     <div className="ha-timeline">
       <div className="ha-trace-status" data-status={run.status}>
@@ -137,7 +141,7 @@ export function RunTimeline({ run }: { run?: Run }) {
         {t(run.status)}
         <span>{steps === 1 ? t('traceOneStep') : t('traceSteps', { count: steps })}</span>
       </div>
-      {hasUsage && (
+      {total !== undefined && (
         <div className="ha-usage-total" aria-label={t('tokenUsage')}>
           <span>{t('tokenUsageTotal')}</span>
           <strong>
@@ -161,6 +165,7 @@ export function RunTimeline({ run }: { run?: Run }) {
             return (
               <li key={i}>
                 <CompactSummary record={e.record} />
+                {e.record.usage && <TokenUsage usage={e.record.usage} />}
               </li>
             )
           if (e.kind === 'workspace-changes')

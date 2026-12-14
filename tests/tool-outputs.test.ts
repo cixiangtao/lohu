@@ -131,7 +131,7 @@ test('长命令日志和原图在压缩重启后可按引用回读，运行记�
   expect(replay.messages[0].text).toContain(imageRef)
   expect(JSON.stringify(original)).not.toContain(marker)
   expect(JSON.stringify(original)).not.toContain(picture.data)
-  expect(runtime.compact(id).status).toBe('compacted')
+  expect((await runtime.compact(id)).status).toBe('compacted')
   await runtime.close()
   restored = true
   runtime = await open()

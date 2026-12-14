@@ -121,6 +121,7 @@ export function CompactSummary({ record }: { record: CompactRecord }) {
   return (
     <div className="ha-compact-report">
       <strong>
+        {t(record.trigger === 'auto' ? 'compactAutomatic' : 'compactManual')} ·{' '}
         {record.fromRound === record.throughRound
           ? t('compactOneRound', { round: record.fromRound })
           : t('compactScope', { from: record.fromRound, through: record.throughRound, count: record.turns })}
@@ -133,10 +134,28 @@ export function CompactSummary({ record }: { record: CompactRecord }) {
         })}
       </p>
       <p>
-        {record.retainedTurns
-          ? t('compactRetained', { count: record.retainedTurns })
-          : t('compactExcerptOnly')}
+        {record.retainedTurns ? t('compactRetained', { count: record.retainedTurns }) : t('compactOriginals')}
       </p>
+      {(record.model || record.usage) && (
+        <p className="ha-compact-model">
+          {record.model}
+          {record.model && record.usage && ' · '}
+          {record.usage && (
+            <>
+              {t('compactCost')} <TokenCount value={record.usage.total} />
+            </>
+          )}
+        </p>
+      )}
+      <Collapsible>
+        <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
+          <ChevronDown data-icon="inline-start" aria-hidden="true" />
+          {t(record.method === 'model' ? 'compactViewSummary' : 'compactViewExcerpt')}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <pre className="ha-compact-text">{record.summary}</pre>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   )
 }
@@ -146,17 +165,11 @@ export function ContextPreview({
   windowSettings,
   state,
   onRetry,
-  onCompact,
-  compacting,
-  feedback,
   record,
 }: {
   windowSettings?: ContextWindowSettings
   state: ContextPreviewState
   onRetry?: () => void
-  onCompact?: () => void
-  feedback?: 'busy' | 'empty'
-  compacting?: boolean
   record?: CompactRecord
 }) {
   const { locale, t } = useLocale()
@@ -265,6 +278,9 @@ export function ContextPreview({
                 ))}
               </dl>
               {budget && <ContextBudgetDetails budget={budget} />}
+              {budget && (budget.summarizedTurns > 0 || budget.omittedTurns > 0) && (
+                <p className="ha-context-note">{t('contextAutoCompactHint')}</p>
+              )}
             </section>
             <ContextWindow analysis={state.analysis} settings={windowSettings} />
           </>
@@ -279,16 +295,6 @@ export function ContextPreview({
           </>
         )}
         {record && <CompactSummary record={record} />}
-        {feedback && (
-          <output className="ha-context-note">
-            {t(feedback === 'busy' ? 'compactBusy' : 'compactEmpty')}
-          </output>
-        )}
-        {onCompact && (
-          <Button type="button" size="sm" variant="outline" disabled={compacting} onClick={onCompact}>
-            {t('compactAction')}
-          </Button>
-        )}
       </div>
     </Popover>
   )

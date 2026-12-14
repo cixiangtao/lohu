@@ -422,6 +422,7 @@ export async function createRuntime(config: RuntimeConfig) {
           yield runNotice('step', { code: 'SKILL_SELECTED', params: { name: selectedSkill } })
         yield* create(tools).run({
           ...input,
+          historyRuns: current?.events.some((event) => event.kind === 'resumed') ? undefined : previous,
           refreshInstructions: instructions,
           planPending:
             scope.mode === 'work' && workflow ? () => workflow.board(scope.sessionId).planning : undefined,
@@ -454,6 +455,7 @@ export async function createRuntime(config: RuntimeConfig) {
   }
   const finishing = new Set<string>()
   const jobs = new Map<string, { controller: AbortController; done: Promise<void>; followUps: string[] }>()
+  const compacting = new Map<string, AbortController>()
   let closing = false
   const queueStore = sessions.queue
   const goals = createWorkGoals(sessions, {
@@ -749,7 +751,8 @@ export async function createRuntime(config: RuntimeConfig) {
     )
     if (!sessions.transitionWork?.(session, runId, cursor, 'resumed', automatic))
       throw new SessionBusy({ code: 'WORK_NOT_PAUSED' })
-    return launch(session, runId, loop, run.prompt, context?.history ?? [], 'work')
+    // A paused run can already contain a durable summary of its preceding turns.
+    return launch(session, runId, loop, run.prompt, transcript(snapshot.runs), 'work')
   }
   function followUp(session: string, id: string, messageId: string, text: string, queued?: QueueClaim) {
     const run = sessions.get(session)?.runs.at(-1)
@@ -913,18 +916,35 @@ export async function createRuntime(config: RuntimeConfig) {
       )
       return describe(tools)
     },
-    compact(id: string, model?: string | null): CompactResult {
+    async compact(id: string, model?: string | null, signal?: AbortSignal): Promise<CompactResult> {
       const session = sessions.get(id)
       if (!session) throw new SessionBusy({ code: 'SESSION_NOT_FOUND' })
-      if (session.runs.some((r) => r.status === 'running' || r.status === 'paused')) return { status: 'busy' }
+      if (
+        closing ||
+        compacting.has(id) ||
+        session.runs.some((r) => r.status === 'running' || r.status === 'paused')
+      )
+        return { status: 'busy' }
       if (!sessions.annotate) throw new SessionBusy({ code: 'COMPACT_UNAVAILABLE' })
-      const provider = model === null ? undefined : selectModel(model)?.service
-      const record = compactHistory(session.runs, provider?.analyzeContext?.bind(provider))
-      if (!record) return { status: 'empty' }
-      const last = session.runs.at(-1)!
-      if (!sessions.annotate(id, last.id, session.cursor, { kind: 'manual-compact', record, text: '' }))
-        throw new SessionBusy({ code: 'COMPACT_STALE' })
-      return { status: 'compacted', record }
+      const controller = new AbortController()
+      const cancellation = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
+      compacting.set(id, controller)
+      try {
+        cancellation.throwIfAborted()
+        const record = await compactHistory({
+          runs: session.runs,
+          model: model === null ? undefined : selectModel(model),
+          signal: cancellation,
+        })
+        cancellation.throwIfAborted()
+        if (!record) return { status: 'empty' }
+        const last = session.runs.at(-1)!
+        if (!sessions.annotate(id, last.id, session.cursor, { kind: 'manual-compact', record, text: '' }))
+          throw new SessionBusy({ code: 'COMPACT_STALE' })
+        return { status: 'compacted', record }
+      } finally {
+        compacting.delete(id)
+      }
     },
     async analyzeContext({ model, prompt, beforeRunId, ...scope }: ContextPreviewRequest) {
       const selected = selectModel(model)
@@ -1090,6 +1110,7 @@ export async function createRuntime(config: RuntimeConfig) {
     },
     async close() {
       closing = true
+      for (const controller of compacting.values()) controller.abort(serviceShutdown)
       const active = [...jobs.values()]
       for (const job of active) job.controller.abort(serviceShutdown)
       await Promise.allSettled(active.map((job) => job.done))

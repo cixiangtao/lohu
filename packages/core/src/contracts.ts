@@ -196,6 +196,8 @@ export interface ModelProvider {
 }
 
 export interface LoopInput {
+  /** Completed history available for incremental compaction on a new turn. */
+  historyRuns?: Run[]
   prepareResult?: (result: ToolResult, images?: ToolImage[]) => ToolResult
   storedOutputs?: StoredOutputs
   planPending?: () => boolean
@@ -381,8 +383,7 @@ export function compactMessages(summary: string): Message[] {
 }
 
 /** Only completed turns are replayed, so interrupted tool batches never reach the model. */
-export function transcript(runs: Run[]): Message[] {
-  const compact = latestManualCompact(runs)
+export function transcript(runs: Run[], compact = latestManualCompact(runs)): Message[] {
   const through = compact ? runs.findIndex((r) => r.id === compact.throughRunId) : -1
   const messages: Message[] = compact && through >= 0 ? compactMessages(compact.summary) : []
   for (const run of runs.slice(through + 1).filter((run) => run.status === 'answer')) {

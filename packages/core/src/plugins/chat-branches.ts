@@ -95,9 +95,8 @@ export function openChatBranches(
               const record = event.record
               const throughRunId = ids.get(record.throughRunId)
               if (!throughRunId) continue
-              const summary = record.summary.replace(/"run":"([a-f0-9-]{36})"/g, (match, run: string) =>
-                ids.has(run) ? '"run":"' + ids.get(run) + '"' : match,
-              )
+              // A model can cite a run outside the local excerpt's JSON syntax.
+              const summary = record.summary.replace(/[a-f0-9-]{36}/g, (run) => ids.get(run) ?? run)
               event = { ...event, record: { ...record, throughRunId, summary } }
             }
             addEvent.run(id, JSON.stringify(event))

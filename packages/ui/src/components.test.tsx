@@ -141,6 +141,56 @@ it('formats compact Token usage with the exact count and localized units', () =>
   expect(screen.getByText('0 tokens')).toBeTruthy()
 })
 
+it('shows model and legacy history compactions and counts each reported request once', () => {
+  const record = {
+    throughRunId: 'earlier',
+    fromRound: 1,
+    throughRound: 2,
+    turns: 2,
+    retainedTurns: 1,
+    beforeTokens: 4000,
+    afterTokens: 1500,
+    summary: '保留配色约定',
+  }
+  const run: Run = {
+    id: 'latest',
+    profile: 'model',
+    prompt: '继续',
+    status: 'answer',
+    events: [
+      {
+        kind: 'manual-compact',
+        text: '',
+        record: {
+          ...record,
+          trigger: 'auto',
+          method: 'model',
+          model: 'fixture-model',
+          usage: { input: 90, output: 11, total: 101 },
+        },
+      },
+      { kind: 'usage', text: '', phase: 'run', request: 1, usage: { input: 19, output: 5, total: 24 } },
+      { kind: 'answer', text: '完成' },
+    ],
+  }
+  const view = render(<RunTimeline run={run} />)
+  expect(screen.getByText(/自动压缩/)).toBeTruthy()
+  expect(screen.getByText(/fixture-model/).textContent).toContain('101 Token')
+  expect(within(screen.getByLabelText('Token 用量')).getByText('125 Token')).toBeTruthy()
+  expect(screen.queryByText(record.summary)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '查看模型摘要' }))
+  expect(screen.getByText(record.summary)).toBeTruthy()
+
+  view.rerender(
+    <LocaleScope locale="en">
+      <RunTimeline run={{ ...run, events: [{ kind: 'manual-compact', text: '', record }] }} />
+    </LocaleScope>,
+  )
+  expect(screen.getByText(/Manual compaction/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'View local excerpt' })).toBeTruthy()
+  expect(screen.queryByLabelText('Token usage')).toBeNull()
+})
+
 it('keeps source attachments visible when a prepared Work brief omits their handles', () => {
   const name = 'review-notes.txt'
   const prompt = attachmentPrompt('整理记录', [{ id: crypto.randomUUID(), name }])
