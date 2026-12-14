@@ -2,8 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, Download, FileText, Folder, RefreshCw } from 'lucide-react'
 import type { WorkspaceEntry } from '@lohu/protocol'
 import { useLocale } from './locale.js'
-import { Button } from './primitives.js'
-import { Alert } from './layout.js'
+import { Alert, Button } from './primitives.js'
 import { WorkspaceFilePreview, type ReadFilePreview } from './file-preview.js'
 
 export type FileHref = (path: string, download?: boolean) => string

@@ -13,7 +13,6 @@ import {
   type Ref,
 } from 'react'
 import {
-  AlertCircle,
   Archive,
   ArrowLeft,
   BriefcaseBusiness,
@@ -43,9 +42,7 @@ import {
 } from './session-actions.js'
 import { useListDrag } from './hooks/use-list-drag.js'
 import { useMediaQuery } from './hooks/use-media-query.js'
-import { Alert as AlertRoot, AlertDescription } from './components/alert.js'
-import { ToggleGroup, ToggleGroupItem } from './components/toggle-group.js'
-import { BrandMark, Button, Dialog, IconButton, Tooltip } from './primitives.js'
+import { Alert, BrandMark, Button, Dialog, IconButton, SegmentedControl, Tooltip } from './primitives.js'
 
 interface HistoryControls {
   pinned: boolean
@@ -457,24 +454,33 @@ export function ModeSwitch({
   const { t } = useLocale()
   return (
     <nav className="ha-mode-switch" aria-label={t('workMode')}>
-      <ToggleGroup
+      <SegmentedControl<Mode>
+        aria-label={t('workMode')}
         variant="outline"
         size="sm"
         spacing={0}
-        value={[mode]}
-        onValueChange={([next]) => {
-          if (next === 'chat' || next === 'work') onChange(next)
-        }}
-      >
-        <ToggleGroupItem value="chat">
-          <MessageSquare aria-hidden="true" />
-          Chat
-        </ToggleGroupItem>
-        <ToggleGroupItem value="work" disabled={!workEnabled}>
-          <BriefcaseBusiness aria-hidden="true" />
-          Work
-        </ToggleGroupItem>
-      </ToggleGroup>
+        value={mode}
+        onValueChange={onChange}
+        items={[
+          {
+            value: 'chat',
+            label: (
+              <>
+                <MessageSquare aria-hidden="true" /> Chat
+              </>
+            ),
+          },
+          {
+            value: 'work',
+            disabled: !workEnabled,
+            label: (
+              <>
+                <BriefcaseBusiness aria-hidden="true" /> Work
+              </>
+            ),
+          },
+        ]}
+      />
     </nav>
   )
 }
@@ -738,14 +744,5 @@ export function SplitLayout({
         </aside>
       )}
     </div>
-  )
-}
-
-export function Alert({ children }: { children: ReactNode }) {
-  return (
-    <AlertRoot variant="destructive" className="ha-alert">
-      <AlertCircle aria-hidden="true" />
-      <AlertDescription>{children}</AlertDescription>
-    </AlertRoot>
   )
 }

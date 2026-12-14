@@ -1,10 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import type { WorkspacePreview } from '@lohu/protocol'
 import { ArrowLeft, Download, RefreshCw } from 'lucide-react'
-import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
 import { Markdown } from './markdown.js'
-import { Button } from './primitives.js'
+import { Alert, Button } from './primitives.js'
 import type { FileHref } from './workspace-files.js'
 const PdfPreview = lazy(() => import('./pdf-preview.js'))
 

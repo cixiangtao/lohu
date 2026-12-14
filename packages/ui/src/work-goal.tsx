@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { currentGoal, type GoalAction, type Run, type WorkGoal } from '@lohu/protocol'
-import { Button, Textarea } from './primitives.js'
-import { Alert } from './layout.js'
+import { Alert, Button, CheckboxField, Textarea } from './primitives.js'
 import { useLocale } from './locale.js'
 
 type Update = (expected: string | null, change: GoalAction) => Promise<void>
@@ -47,10 +46,11 @@ function GoalForm({
           onChange={(e) => setLimit(e.target.valueAsNumber)}
         />
       </label>
-      <label>
-        <input type="checkbox" checked={recover} onChange={(e) => setRecover(e.target.checked)} />{' '}
-        {t('goalAutoResume')}
-      </label>
+      <CheckboxField
+        label={t('goalAutoResume')}
+        checked={recover}
+        onChange={(e) => setRecover(e.target.checked)}
+      />
       <Button size="sm" type="submit" disabled={busy || !objective.trim()}>
         {t(goal ? 'goalEdit' : 'goalStart')}
       </Button>

@@ -21,7 +21,6 @@ import {
   type ReasoningEffort,
 } from '@lohu/protocol'
 import { Field, FieldGroup, FieldLabel } from './components/field.js'
-import { InputGroup, InputGroupAddon, InputGroupInput } from './components/input-group.js'
 import {
   Select,
   SelectContent,
@@ -32,7 +31,7 @@ import {
   SelectValue,
 } from './components/select.js'
 import { OptionSelect } from './option-select.js'
-import { Button, IconButton, Input, Popover } from './primitives.js'
+import { Button, IconButton, Input, Popover, SearchInput } from './primitives.js'
 
 /** A model alias and the capabilities available to the composer. The host supplies the catalog. */
 export type ModelOption = ModelPreset
@@ -298,20 +297,15 @@ function ModelOptions({
   return (
     <div className="ha-model-menu">
       {searching ? (
-        <InputGroup className="ha-model-search">
-          <InputGroupAddon>
-            <Search aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            ref={input}
-            type="search"
-            aria-label={t('searchModels')}
-            placeholder={t('searchModelPlaceholder')}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            onKeyDown={onSearchKey}
-          />
-        </InputGroup>
+        <SearchInput
+          groupClassName="ha-model-search"
+          ref={input}
+          aria-label={t('searchModels')}
+          placeholder={t('searchModelPlaceholder')}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          onKeyDown={onSearchKey}
+        />
       ) : (
         <div className="ha-model-menu-head">
           <span>

@@ -78,6 +78,7 @@ import {
   type InspectorView,
   Alert,
   Button,
+  CheckboxField,
   WorkAction,
   WorkTask,
   WorkPermissionsControl,
@@ -1213,14 +1214,11 @@ function Workbench({ onLocaleChange }: { onLocaleChange: (locale: Locale) => voi
                           {t('workGoal')}
                         </Button>
                         {goalEnabled && (
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={recoverGoal}
-                              onChange={(e) => setRecoverGoal(e.target.checked)}
-                            />{' '}
-                            {t('goalAutoResume')}
-                          </label>
+                          <CheckboxField
+                            label={t('goalAutoResume')}
+                            checked={recoverGoal}
+                            onChange={(e) => setRecoverGoal(e.target.checked)}
+                          />
                         )}
                       </>
                     )}

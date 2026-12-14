@@ -2,9 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 're
 import { Forward, Quote } from 'lucide-react'
 import type { SessionSummary } from '@lohu/protocol'
 import { useLocale } from './locale.js'
-import { Alert } from './layout.js'
 import { OptionSelect } from './option-select.js'
-import { Button, Dialog } from './primitives.js'
+import { Alert, Button, Dialog, DialogBody } from './primitives.js'
 
 export interface MessageQuoteActions {
   targets: SessionSummary[]
@@ -103,7 +102,7 @@ export function MessageQuoteAction({
           }
         }}
       >
-        <div className="ha-dialog-body ha-quote-destination">
+        <DialogBody className="ha-quote-destination">
           <blockquote>{choosing}</blockquote>
           <OptionSelect
             aria-label={t('quoteTarget')}
@@ -122,7 +121,7 @@ export function MessageQuoteAction({
           <Button type="button" disabled={!target} onClick={() => target && finish(choosing, target)}>
             {t('quoteDraft')}
           </Button>
-        </div>
+        </DialogBody>
       </Dialog>
     )
   }

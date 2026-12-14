@@ -8,10 +8,9 @@ import {
   type Mode,
 } from '@lohu/protocol'
 import { Field, FieldDescription, FieldLabel } from './components/field.js'
-import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
 import { OptionSelect } from './option-select.js'
-import { Button, Input, Textarea } from './primitives.js'
+import { Alert, Button, Input, Textarea } from './primitives.js'
 import { useSettingsItems } from './settings-items.js'
 
 export interface McpSettingsPanelProps {

@@ -1,43 +1,34 @@
-import { lazy, Suspense, useEffect, useId, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { BookOpen, Network, Package, Palette, Plug, Settings, SlidersHorizontal } from 'lucide-react'
 import type { ComputerAccess, Locale, WorkAccess } from '@lohu/protocol'
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from './components/field.js'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from './components/select.js'
-import { ToggleGroup, ToggleGroupItem } from './components/toggle-group.js'
+import { FieldGroup } from './components/field.js'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs.js'
 import { useMediaQuery } from './hooks/use-media-query.js'
-import { Alert } from './layout.js'
-import { useLocale, workAccessLabels } from './locale.js'
+import { useLocale, workAccessOptions } from './locale.js'
 import { ModelConnections, type ModelConnection } from './model-settings.js'
-import { Button, Dialog } from './primitives.js'
+import {
+  Alert,
+  Button,
+  ColorPicker,
+  Dialog,
+  PreferenceSelect,
+  SegmentedControl,
+  type PreferenceOption,
+} from './primitives.js'
 import type { WebSearchPreference } from './web-search-field.js'
 import {
-  parseHexColor,
   themeAccents,
   readingLayouts,
   type ReadingLayout,
   type HexColor,
-  type ThemeAccent,
   type ThemeAccentChoice,
 } from './theme.js'
 
 type Appearance = 'light' | 'dark'
-const ColorPicker = lazy(() => import('./components/color-picker.js'))
 
 interface AccessPreference<T> {
   load: (signal: AbortSignal) => Promise<T>
   save: (access: T) => Promise<T>
-}
-
-export function workAccessOptions(t: ReturnType<typeof useLocale>['t']) {
-  return (['ask', 'desktop', 'full'] as const).map((value) => ({ value, label: t(workAccessLabels[value]) }))
 }
 
 interface SettingsSectionsProps {
@@ -210,25 +201,25 @@ function SettingsSections({
             <h3>{t('themeSettings')}</h3>
           </header>
           <FieldGroup className="ha-settings-preferences">
-            <ToggleGroup
+            <SegmentedControl
               className="ha-appearance"
               aria-label={t('appearance')}
-              value={[appearance.value]}
-              onValueChange={([value]) => {
-                if (value === 'light' || value === 'dark') appearance.onChange(value)
-              }}
-            >
-              {(['light', 'dark'] as const).map((theme) => (
-                <ToggleGroupItem key={theme} value={theme}>
-                  <span aria-hidden="true" className="ha-theme-preview" data-preview={theme}>
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  {t(theme === 'light' ? 'lightTheme' : 'darkTheme')}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
+              value={appearance.value}
+              onValueChange={appearance.onChange}
+              items={(['light', 'dark'] as const).map((theme) => ({
+                value: theme,
+                label: (
+                  <>
+                    <span aria-hidden="true" className="ha-theme-preview" data-preview={theme}>
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    {t(theme === 'light' ? 'lightTheme' : 'darkTheme')}
+                  </>
+                ),
+              }))}
+            />
             {appearance.accent && (
               <>
                 <PreferenceSelect<ThemeAccentChoice>
@@ -250,12 +241,10 @@ function SettingsSections({
                 />
                 {appearance.accent.value === 'custom' && (
                   <div className="ha-custom-accent">
-                    <Suspense fallback={<output>{t('loadingColorPicker')}</output>}>
-                      <ColorPicker
-                        value={appearance.accent.customColor}
-                        onChange={appearance.accent.onCustomColorChange}
-                      />
-                    </Suspense>
+                    <ColorPicker
+                      value={appearance.accent.customColor}
+                      onChange={appearance.accent.onCustomColorChange}
+                    />
                   </div>
                 )}
               </>
@@ -264,22 +253,14 @@ function SettingsSections({
               <>
                 <div className="ha-reading-control">
                   <span>{t('readingLayout')}</span>
-                  <ToggleGroup
+                  <SegmentedControl
                     size="sm"
                     spacing={0}
-                    value={[appearance.reading.value]}
                     aria-label={t('readingLayout')}
-                    onValueChange={([key]) => {
-                      const layout = readingLayouts.find((item) => item === key)
-                      if (layout) appearance.reading?.onChange(layout)
-                    }}
-                  >
-                    {readingLayouts.map((key) => (
-                      <ToggleGroupItem key={key} value={key}>
-                        {t(`reading.${key}`)}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
+                    value={appearance.reading.value}
+                    onValueChange={appearance.reading.onChange}
+                    items={readingLayouts.map((value) => ({ value, label: t(`reading.${value}`) }))}
+                  />
                 </div>
                 <p className="ha-reading-sample">{t('readingSample')}</p>
               </>
@@ -369,106 +350,7 @@ function AccessField<T extends string>({
   )
 }
 
-interface PreferenceOption<Value extends string> {
-  value: Value
-  label: string
-  lang?: Locale
-  swatch?: ThemeAccent
-}
-
 const languageOptions: readonly PreferenceOption<Locale>[] = [
   { value: 'zh-CN', label: '简体中文', lang: 'zh-CN' },
   { value: 'en', label: 'English', lang: 'en' },
 ]
-
-function AccentSwatch({ accent }: { accent: ThemeAccent }) {
-  const custom = parseHexColor(accent)
-  return (
-    <span
-      className="ha-accent-swatch"
-      data-lohu-accent={custom ? undefined : accent}
-      style={custom ? { backgroundColor: custom } : undefined}
-      aria-hidden="true"
-    />
-  )
-}
-
-/** Keeps the menu within its enclosing dialog's focus boundary. */
-export function PreferenceSelect<Value extends string>({
-  label,
-  description,
-  orientation = 'horizontal',
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  label: string
-  description?: string
-  orientation?: 'horizontal' | 'vertical'
-  value: Value
-  options: readonly PreferenceOption<Value>[]
-  onChange: (value: Value) => void
-  disabled?: boolean
-}) {
-  const id = useId()
-  const labelId = id + '-label'
-  const descriptionId = description ? id + '-description' : undefined
-  const selected = options.find((option) => option.value === value)
-  const heading = (
-    <FieldLabel id={labelId} htmlFor={id}>
-      {label}
-    </FieldLabel>
-  )
-  return (
-    <Field
-      className={orientation === 'horizontal' ? 'ha-settings-preference' : 'gap-2'}
-      orientation={orientation}
-      data-disabled={disabled || undefined}
-    >
-      {description ? (
-        <FieldContent>
-          {heading}
-          <FieldDescription id={descriptionId}>{description}</FieldDescription>
-        </FieldContent>
-      ) : (
-        heading
-      )}
-      <Select
-        items={options}
-        modal={false}
-        value={value}
-        disabled={disabled}
-        onValueChange={(next) => {
-          if (next !== null) onChange(next)
-        }}
-      >
-        <SelectTrigger
-          id={id}
-          aria-labelledby={labelId}
-          aria-describedby={descriptionId}
-          className={orientation === 'horizontal' ? 'ha-settings-select' : 'ha-stacked-select'}
-        >
-          {selected?.swatch && <AccentSwatch accent={selected.swatch} />}
-          <SelectValue lang={selected?.lang} />
-        </SelectTrigger>
-        <SelectContent className={orientation === 'vertical' ? 'ha-stacked-options' : undefined}>
-          <SelectGroup>
-            {options.map(({ value, label, lang, swatch }) => (
-              <SelectItem key={value} value={value} lang={lang}>
-                {swatch ? (
-                  <span className="ha-accent-option">
-                    <AccentSwatch accent={swatch} />
-                    {label}
-                  </span>
-                ) : (
-                  label
-                )}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-    </Field>
-  )
-}

@@ -15,9 +15,8 @@ import {
   type CustomModelDraft,
 } from './custom-model-fields.js'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from './components/field.js'
-import { Alert } from './layout.js'
 import { ModelOrder } from './model-order.js'
-import { Button, Input } from './primitives.js'
+import { Alert, Button, Input } from './primitives.js'
 import { WebSearchField, type WebSearchPreference } from './web-search-field.js'
 
 /** A service listed in Settings. The host owns transport and credential storage. */

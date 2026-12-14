@@ -207,6 +207,8 @@ Work 任务页顶部保留原任务说明和历次交付路径，底部使用同
 
 ### 基础组件与主题
 
+开发界面时优先复用 [基础组件](packages/ui/src/primitives.tsx)。多个场景需要相同的交互、键盘行为或无障碍语义时，先在 UI 包中提取可独立使用的控件，再由工作台组合。数据请求、权限判断和任务状态留给调用方。新增基础控件要从 `@lohu/ui` 公开导出，配套独立演示和行为测试。表单和工作台的组合示例单独展示。
+
 组件配置为 `base-maia`，共享样式由 `shadcn/tailwind.css` 提供。shadcn 的全局变量入口是 [styles.css](packages/ui/src/styles.css)，主题的配色、字体和基础圆角在此集中配置。工作台布局由 [workbench.css](packages/ui/src/workbench.css) 提供，对话框、抽屉和锚定浮层继承所属的主题作用域。
 
 ## Do's and Don'ts

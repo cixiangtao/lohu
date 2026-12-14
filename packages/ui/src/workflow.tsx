@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { workBoard, type Run, type WorkDecision, type WorkPlan, type WorkQuestion } from '@lohu/protocol'
-import { Button, Textarea } from './primitives.js'
+import { Alert, Button, Textarea } from './primitives.js'
 import { useLocale } from './locale.js'
-import { Alert } from './layout.js'
 
 type Reply = (id: string, decision: WorkDecision) => Promise<void>
 

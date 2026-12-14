@@ -9,7 +9,7 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from './components/field.js'
 import { useLocale } from './locale.js'
 import { OptionSelect } from './option-select.js'
-import { Input, Textarea } from './primitives.js'
+import { CheckboxField, Input, Textarea } from './primitives.js'
 
 type ConnectionInfo = Pick<ModelProviderDefinition, 'name' | 'baseURL' | 'custom'> &
   Partial<Pick<ModelProviderDefinition, 'models'>>
@@ -226,15 +226,13 @@ export function CustomModelFields({
               />
             </Field>
           )}
-          <label className="ha-provider-stream">
-            <input
-              type="checkbox"
-              checked={draft.stream}
-              disabled={disabled}
-              onChange={(e) => change({ stream: e.target.checked })}
-            />{' '}
-            {t('providerStreaming')}
-          </label>
+          <CheckboxField
+            labelClassName="ha-provider-stream"
+            label={t('providerStreaming')}
+            checked={draft.stream}
+            disabled={disabled}
+            onChange={(e) => change({ stream: e.target.checked })}
+          />
         </FieldGroup>
       </details>
     </>

@@ -8,9 +8,8 @@ import {
   type QueueAction,
 } from '@lohu/protocol'
 import { AttachmentList } from './attachment-preview.js'
-import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
-import { Button, Textarea } from './primitives.js'
+import { Alert, Button, Textarea } from './primitives.js'
 
 type Change = (id: string, revision: number, action: QueueAction) => Promise<void>
 

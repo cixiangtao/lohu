@@ -1,5 +1,7 @@
 import { useLocale } from './locale.js'
 import {
+  lazy,
+  Suspense,
   useContext,
   useMemo,
   useRef,
@@ -10,10 +12,11 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
-import { X } from 'lucide-react'
+import { AlertCircle, X } from 'lucide-react'
 import { cn } from '#lib/utils'
 import { PortalTarget } from './lib/portal-target.js'
 import { customAccentPalette, parseHexColor, type ThemeAccent } from './theme.js'
+import { Alert as AlertRoot, AlertDescription } from './components/alert.js'
 import { Button } from './components/button.js'
 import {
   Dialog as Modal,
@@ -44,6 +47,55 @@ export {
 } from './components/card.js'
 export { Input } from './components/input.js'
 export { Textarea } from './components/textarea.js'
+
+export { CheckboxField } from './components/checkbox-field.js'
+export * from './components/collapsible.js'
+export * from './components/field.js'
+export * from './components/input-group.js'
+export { Label } from './components/label.js'
+export { SearchInput } from './components/search-input.js'
+export { SegmentedControl } from './components/segmented-control.js'
+export { Separator } from './components/separator.js'
+export { Tabs, TabsList, TabsTrigger, TabsContent } from './components/tabs.js'
+export { Toggle } from './components/toggle.js'
+export { ToggleGroup, ToggleGroupItem } from './components/toggle-group.js'
+export { PreferenceSelect, type PreferenceOption } from './preference-select.js'
+export { OptionSelect } from './option-select.js'
+export {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from './components/select.js'
+export { Slider } from './components/slider.js'
+
+const LazyColorPicker = lazy(() => import('./components/color-picker.js'))
+
+export function ColorPicker(props: ComponentProps<typeof LazyColorPicker>) {
+  const { t } = useLocale()
+  return (
+    <Suspense fallback={<output>{t('loadingColorPicker')}</output>}>
+      <LazyColorPicker {...props} />
+    </Suspense>
+  )
+}
+
+export function Alert({ children }: { children: ReactNode }) {
+  return (
+    <AlertRoot variant="destructive" className="ha-alert">
+      <AlertCircle aria-hidden="true" />
+      <AlertDescription>{children}</AlertDescription>
+    </AlertRoot>
+  )
+}
+
+export function DialogBody({ className, ...props }: ComponentProps<'div'>) {
+  return <div {...props} className={cn('ha-dialog-body', className)} />
+}
 
 export type Theme = 'light' | 'dark' | (string & {})
 

@@ -6,11 +6,10 @@ import {
   type WebSearchSettings,
 } from '@lohu/protocol'
 import { Field, FieldDescription, FieldLabel } from './components/field.js'
-import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
 import type { ModelConnection } from './model-settings.js'
 import { OptionSelect } from './option-select.js'
-import { Button, Input } from './primitives.js'
+import { Alert, Button, Input } from './primitives.js'
 
 export interface WebSearchPreference {
   settings?: WebSearchSettings

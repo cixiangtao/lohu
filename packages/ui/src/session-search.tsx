@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react'
-import { ArrowLeft, ArrowUpRight, BriefcaseBusiness, MessageSquare, Search } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, BriefcaseBusiness, MessageSquare } from 'lucide-react'
 import type {
   HistoryTextPage,
   SessionSummary,
@@ -16,11 +16,9 @@ import type {
   WorkspaceHistoryHit,
   WorkspaceHistoryResults,
 } from '@lohu/protocol'
-import { InputGroup, InputGroupAddon, InputGroupInput } from './components/input-group.js'
-import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
 import { OptionSelect } from './option-select.js'
-import { Button, Dialog } from './primitives.js'
+import { Alert, Button, Dialog, SearchInput } from './primitives.js'
 
 export interface SessionSearchService {
   find(
@@ -158,21 +156,15 @@ function SearchBody({
   return (
     <div className="ha-search-body">
       <div className="ha-search-controls" hidden={!!preview}>
-        <InputGroup>
-          <InputGroupAddon>
-            <Search aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            ref={input}
-            maxLength={8000}
-            aria-label={placeholder}
-            placeholder={placeholder}
-            value={value}
-            onKeyDown={keyDown}
-            onChange={(e) => setValue(e.target.value)}
-          />
-        </InputGroup>
+        <SearchInput
+          ref={input}
+          maxLength={8000}
+          aria-label={placeholder}
+          placeholder={placeholder}
+          value={value}
+          onKeyDown={keyDown}
+          onChange={(e) => setValue(e.target.value)}
+        />
         {options.length > 1 && (
           <OptionSelect
             aria-label={t('searchWorkspace')}

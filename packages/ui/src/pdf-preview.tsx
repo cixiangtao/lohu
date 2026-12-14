@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { Button } from './primitives.js'
-import { Alert } from './layout.js'
+import { Alert, Button } from './primitives.js'
 import { useLocale } from './locale.js'
 
 GlobalWorkerOptions.workerSrc = worker

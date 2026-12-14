@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { FolderPlus, Package } from 'lucide-react'
 import { messageText, type AgentPluginSummary } from '@lohu/protocol'
-import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
-import { Button } from './primitives.js'
+import { Alert, Button } from './primitives.js'
 import { useSettingsItems } from './settings-items.js'
 
 export interface PluginSettingsPanelProps {

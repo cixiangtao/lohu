@@ -14,6 +14,10 @@ export const workAccessLabels = {
   full: 'computerAccessFull',
 } as const
 
+export function workAccessOptions(t: UiCopy) {
+  return (['ask', 'desktop', 'full'] as const).map((value) => ({ value, label: t(workAccessLabels[value]) }))
+}
+
 const copy = {
   requireRead: [
     '内置编辑工具修改已有文件前须读取最新版本',

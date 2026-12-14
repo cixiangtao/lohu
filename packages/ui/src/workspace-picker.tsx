@@ -2,8 +2,7 @@ import { useLocale } from './locale.js'
 import { useEffect, useRef, useState } from 'react'
 import { Check, ChevronDown, Folder, FolderOpen } from 'lucide-react'
 import type { Workspace } from '@lohu/protocol'
-import { Alert } from './layout.js'
-import { Button, Popover } from './primitives.js'
+import { Alert, Button, Popover } from './primitives.js'
 import { WorkspaceActions, type WorkspaceChangeHandler } from './session-actions.js'
 
 /** Chooses the directory for a new conversation or Work task and registers local directories. */

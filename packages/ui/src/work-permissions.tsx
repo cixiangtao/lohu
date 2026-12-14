@@ -2,10 +2,8 @@ import { useId, useState, type ReactNode } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import type { WorkPermissions } from '@lohu/protocol'
 import { Field, FieldDescription, FieldLabel } from './components/field.js'
-import { Alert } from './layout.js'
-import { useLocale, workAccessLabels } from './locale.js'
-import { Button, Dialog, Textarea } from './primitives.js'
-import { PreferenceSelect, workAccessOptions } from './settings.js'
+import { useLocale, workAccessLabels, workAccessOptions } from './locale.js'
+import { Alert, Button, CheckboxField, Dialog, DialogBody, PreferenceSelect, Textarea } from './primitives.js'
 
 interface PermissionProps<T> {
   value: T
@@ -71,7 +69,7 @@ function PermissionEditor<T>({
         </Button>
       }
     >
-      <div className="ha-dialog-body ha-permission-fields">
+      <DialogBody className="ha-permission-fields">
         {edit && children(edit.draft, (draft) => setEdit({ ...edit, draft }), busy)}
         {error !== undefined && <Alert>{errorText(error)}</Alert>}
         <div className="ha-extension-actions">
@@ -82,7 +80,7 @@ function PermissionEditor<T>({
             {t('cancelExtensionEdit')}
           </Button>
         </div>
-      </div>
+      </DialogBody>
     </Dialog>
   )
 }
@@ -110,15 +108,12 @@ export function WorkPermissionsControl({ onSave, ...props }: PermissionProps<Wor
     >
       {(draft, update, busy) => (
         <>
-          <label>
-            <input
-              type="checkbox"
-              checked={!!draft.requireRead}
-              disabled={busy}
-              onChange={(e) => update({ ...draft, requireRead: e.target.checked })}
-            />{' '}
-            {t('requireRead')}
-          </label>
+          <CheckboxField
+            label={t('requireRead')}
+            checked={!!draft.requireRead}
+            disabled={busy}
+            onChange={(e) => update({ ...draft, requireRead: e.target.checked })}
+          />
           <PreferenceSelect
             orientation="vertical"
             label={t('taskToolAccess')}

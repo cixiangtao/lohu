@@ -4,6 +4,7 @@ import {
   Alert,
   Button,
   Dialog,
+  DialogBody,
   Field,
   FieldGroup,
   FieldLabel,
@@ -97,7 +98,7 @@ export function Schedules({
   }
   return (
     <Dialog title={t('schedules')} open={open} onOpenChange={changeOpen} finalFocus={finalFocus}>
-      <div className="ha-dialog-body ha-schedules">
+      <DialogBody className="ha-schedules">
         {error !== undefined && <Alert>{errorText(error)}</Alert>}
         <form
           onReset={() => setWeekday(defaultWeekday)}
@@ -220,7 +221,7 @@ export function Schedules({
             )}
           </section>
         ))}
-      </div>
+      </DialogBody>
     </Dialog>
   )
 }

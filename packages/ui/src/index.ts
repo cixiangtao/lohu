@@ -28,16 +28,3 @@ export * from './work-permissions.js'
 export * from './workspace-files.js'
 export * from './workspace-picker.js'
 export * from './context-preview.js'
-export { Field, FieldGroup, FieldLabel } from './components/field.js'
-export { OptionSelect } from './option-select.js'
-export {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from './components/select.js'
-export { Slider } from './components/slider.js'

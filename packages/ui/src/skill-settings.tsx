@@ -1,8 +1,7 @@
 import { BookOpen } from 'lucide-react'
 import type { SkillSummary } from '@lohu/protocol'
-import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
-import { Button } from './primitives.js'
+import { Alert, Button } from './primitives.js'
 import { useSettingsItems } from './settings-items.js'
 
 const skillGroups = [
