@@ -519,7 +519,7 @@ const copy = {
   inputUsageLabel: ['输入', 'Input'],
   contextBudgetUsage: ['占输入上限 {percent}', '{percent} of input limit'],
   contextBudgetMeter: ['本次输入预算占用', 'Usage of this request’s input budget'],
-  contextShortened: ['已裁剪', 'Shortened'],
+  contextShortened: ['将精简历史', 'Shorter history'],
   contextLookupSession: [
     '模型可按需查回本会话的文字原文。',
     'The model can look up original text in this conversation.',
@@ -533,6 +533,7 @@ const copy = {
     'The model can look up original text in this task and its Chat as it stood at handoff.',
   ],
   contextBudgetExceeded: ['超出输入预算', 'Above input budget'],
+  contextRequestToolExcerpts: ['请求 {request} · 工具结果摘录', 'Request {request} · Tool excerpts'],
   contextRequestChange: ['请求 {request} · 上下文调整', 'Request {request} · Context adjusted'],
   contextHandoffChange: ['生成交接说明 · 上下文调整', 'Work handoff · Context adjusted'],
   contextRequestBudget: ['预计输入', 'Estimated input'],

@@ -1142,7 +1142,7 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
                 retainedTurns: 2,
                 summarizedTurns: prompt ? 1 : 0,
                 omittedTurns: prompt ? 3 : 0,
-                clippedToolResults: 0,
+                clippedToolResults: 1,
                 summary: prompt ? [{ user: '保留的任务约束', answer: '已记录' }] : undefined,
               },
       },
@@ -1153,6 +1153,10 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   const dialog = page.getByRole('dialog', { name: '上下文分析' })
   await trigger.click()
   await expect(dialog.getByRole('meter')).toHaveAttribute('value', '38470')
+  await expect(trigger).toHaveText('输入 40.1%')
+  await expect(trigger).toHaveAttribute('aria-description', '占输入上限 40.1%')
+  await expect(dialog.getByText('截短 1 条工具结果')).toBeVisible()
+  await expect(dialog.getByText('保留 2 轮对话')).toBeVisible()
   await expect(dialog.getByRole('meter')).toHaveAttribute('max', '96000')
   await expect(dialog.getByRole('meter')).toHaveAttribute('aria-valuetext', '占输入上限 40.1%')
   const metric = (label: string) =>
@@ -1176,7 +1180,7 @@ test.concurrent('在手机上查看上下文预览，随草稿更新并在请求
   fail = false
   await dialog.getByRole('button', { name: '重新分析' }).click()
   await expect(dialog.getByRole('meter')).toHaveAttribute('value', '38477')
-  await expect(trigger.getByText('已裁剪')).toBeVisible()
+  await expect(trigger.getByText('将精简历史')).toBeVisible()
   await expect(dialog.locator('dl > div').filter({ hasText: '当前草稿' }).locator('dd')).toHaveText('7 Token')
   await expect(dialog.getByTitle('96,000 Token').getByText('96K Token', { exact: true })).toBeVisible()
   await expect(dialog.getByTitle('1,050,000 Token').getByText('1.05M Token', { exact: true })).toBeVisible()

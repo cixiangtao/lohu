@@ -32,8 +32,8 @@ const lookupLabels = {
   'session-and-source': 'contextLookupWithSource',
 } as const satisfies Record<NonNullable<ContextBudget['historyLookup']>, string>
 
-function shortened(budget?: ContextBudget) {
-  return Boolean(budget && (budget.summarizedTurns || budget.omittedTurns || budget.clippedToolResults))
+function historyShortened(budget?: ContextBudget) {
+  return Boolean(budget && (budget.summarizedTurns || budget.omittedTurns))
 }
 
 /** Describes what the input planner retained or shortened for one request. */
@@ -47,7 +47,9 @@ export function ContextBudgetDetails({
   handoff?: boolean
 }) {
   const { t } = useLocale()
-  const adjusted = shortened(budget)
+  const shorterHistory = historyShortened(budget)
+  const adjusted = shorterHistory || budget.clippedToolResults > 0
+  const toolsOnly = adjusted && !shorterHistory && budget.estimatedInput <= budget.inputLimit
   const lookup =
     budget.historyLookup &&
     (adjusted || budget.historyLookup !== 'session') &&
@@ -58,7 +60,11 @@ export function ContextBudgetDetails({
     <div className="ha-context-budget">
       {request !== undefined && (
         <>
-          <strong>{handoff ? t('contextHandoffChange') : t('contextRequestChange', { request })}</strong>
+          <strong>
+            {handoff
+              ? t('contextHandoffChange')
+              : t(toolsOnly ? 'contextRequestToolExcerpts' : 'contextRequestChange', { request })}
+          </strong>
           <p>
             {t('contextRequestBudget')} <TokenCount value={budget.estimatedInput} /> /{' '}
             <TokenCount value={budget.inputLimit} />
@@ -70,7 +76,9 @@ export function ContextBudgetDetails({
       )}
       {adjusted || budget.retainedTurns > 0 ? (
         <ul>
-          <li>{t('contextTurnsKept', { count: budget.retainedTurns })}</li>
+          {(shorterHistory || budget.retainedTurns > 0) && (
+            <li>{t('contextTurnsKept', { count: budget.retainedTurns })}</li>
+          )}
           {budget.summarizedTurns > 0 && (
             <li>{t('contextTurnsSummarized', { count: budget.summarizedTurns })}</li>
           )}
@@ -160,7 +168,7 @@ export function ContextPreview({
   const ratio = limit ? total / limit : 0
   const percent = ratio > 0 && ratio < 0.001 ? '<' + formatPercent.format(0.001) : formatPercent.format(ratio)
   const usage = t('contextBudgetUsage', { percent })
-  const adjusted = shortened(budget)
+  const adjusted = historyShortened(budget)
   const description = [refreshing && t('contextLoading'), limit && usage, adjusted && t('contextShortened')]
     .filter(Boolean)
     .join(' · ')
