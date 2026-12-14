@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from './components/select.js'
+import { OptionSelect } from './option-select.js'
 import { Button, IconButton, Input, Popover } from './primitives.js'
 
 /** A model alias and the capabilities available to the composer. The host supplies the catalog. */
@@ -463,23 +464,12 @@ function CustomModel({
       {providers.length > 1 && (
         <Field>
           <FieldLabel htmlFor={id + '-provider'}>{t('modelProvider')}</FieldLabel>
-          <Select
+          <OptionSelect
+            id={id + '-provider'}
             items={providers.map(({ id, name }) => ({ value: id, label: name }))}
             value={providerId}
-            onValueChange={(value) => value && setProviderId(value)}
-            modal={false}
-          >
-            <SelectTrigger id={id + '-provider'}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {providers.map(({ id, name }) => (
-                <SelectItem key={id} value={id}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            onValueChange={setProviderId}
+          />
         </Field>
       )}
       <Field>

@@ -2709,25 +2709,12 @@
       [data-slot='input'],
       [data-slot='textarea'],
       [data-slot='select-trigger'],
-      [data-slot='input-group'],
-      select
+      [data-slot='input-group']
     ) {
     border-radius: var(--radius-sm);
   }
-  .ha-dialog-body select {
-    min-width: 0;
-    width: 100%;
-    height: 36px;
-    padding-inline: 10px;
-    border: 1px solid var(--input);
-    color: inherit;
-    background: var(--input-fill);
-    font: inherit;
-    text-overflow: ellipsis;
-  }
-  .ha-dialog-body select:focus-visible {
-    outline: 2px solid var(--lohu-ring);
-    outline-offset: 1px;
+  .ha-option-value {
+    @apply block truncate;
   }
   .ha-dialog-body textarea {
     max-height: min(28dvh, 15rem);
@@ -2735,7 +2722,7 @@
   }
   .ha-schedules form,
   .ha-schedules section,
-  .ha-schedules label {
+  .ha-schedules [data-slot='field'] {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
@@ -2759,15 +2746,15 @@
     gap: 12px;
     align-items: end;
   }
-  .ha-schedule-timing label:nth-child(2):last-child {
+  .ha-schedule-timing > :nth-child(2):last-child {
     grid-column: span 2;
   }
   @media (max-width: 479px) {
     .ha-schedule-timing {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .ha-schedule-timing label:first-child:nth-last-child(2),
-    .ha-schedule-timing label:last-child {
+    .ha-schedule-timing > :first-child:nth-last-child(2),
+    .ha-schedule-timing > :last-child {
       grid-column: 1/-1;
     }
   }
@@ -2798,11 +2785,6 @@
     font-size: 13px;
     border-color: var(--border);
     flex: none;
-  }
-  .ha-search-controls [data-slot='select-value'] {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .ha-search-scopes {
     min-width: min(230px, var(--available-width));
@@ -3856,10 +3838,10 @@
       --ha-dialog-edge: 8px;
       --ha-dialog-inset: 16px;
     }
-    .ha-dialog-body :is(select, [data-slot='input'], [data-slot='select-trigger'], [data-slot='button']) {
+    .ha-dialog-body :is([data-slot='input'], [data-slot='select-trigger'], [data-slot='button']) {
       min-height: 44px;
     }
-    .ha-dialog-body :is(input, select, textarea),
+    .ha-dialog-body :is(input, textarea),
     .ha-search-controls input {
       font-size: 16px;
     }

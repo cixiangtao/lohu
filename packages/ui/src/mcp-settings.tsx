@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Network, Plus } from 'lucide-react'
 import {
   LocalizedError,
@@ -8,9 +8,9 @@ import {
   type Mode,
 } from '@lohu/protocol'
 import { Field, FieldLabel } from './components/field.js'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/select.js'
 import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
+import { OptionSelect } from './option-select.js'
 import { Button, Input, Textarea } from './primitives.js'
 import { useSettingsItems } from './settings-items.js'
 
@@ -240,6 +240,7 @@ function McpConnectionForm({
   onCancel: () => void
 }) {
   const { t, errorText } = useLocale()
+  const transportId = useId()
   const [type, setType] = useState<McpConnectionInput['type']>(initial?.type ?? 'streamable-http')
   const [modes, setModes] = useState<Mode[]>(initial?.modes ?? ['chat', 'work'])
   const [error, setError] = useState<unknown>()
@@ -295,21 +296,16 @@ function McpConnectionForm({
         </FieldLabel>
       </Field>
       <Field>
-        <FieldLabel>{t('mcpTransport')}</FieldLabel>
-        <Select
+        <FieldLabel htmlFor={transportId}>{t('mcpTransport')}</FieldLabel>
+        <OptionSelect<McpConnectionInput['type']>
+          id={transportId}
+          items={[
+            { value: 'streamable-http', label: 'Streamable HTTP' },
+            { value: 'stdio', label: 'stdio' },
+          ]}
           value={type}
-          onValueChange={(value) => {
-            if (value === 'stdio' || value === 'streamable-http') setType(value)
-          }}
-        >
-          <SelectTrigger aria-label={t('mcpTransport')}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="streamable-http">Streamable HTTP</SelectItem>
-            <SelectItem value="stdio">stdio</SelectItem>
-          </SelectContent>
-        </Select>
+          onValueChange={setType}
+        />
       </Field>
       {type === 'stdio' ? (
         <>

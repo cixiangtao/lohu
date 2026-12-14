@@ -7,8 +7,8 @@ import {
   type ModelProviderDefinition,
 } from '@lohu/protocol'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from './components/field.js'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/select.js'
 import { useLocale } from './locale.js'
+import { OptionSelect } from './option-select.js'
 import { Input, Textarea } from './primitives.js'
 
 type ConnectionInfo = Pick<ModelProviderDefinition, 'name' | 'baseURL' | 'custom'> &
@@ -87,26 +87,7 @@ function Choice<Value extends string>({
   return (
     <Field className="ha-settings-field">
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select
-        items={options}
-        value={value}
-        onValueChange={(next) => {
-          if (next !== null) change(next)
-        }}
-        disabled={disabled}
-        modal={false}
-      >
-        <SelectTrigger id={id}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <OptionSelect id={id} items={options} value={value} onValueChange={change} disabled={disabled} />
     </Field>
   )
 }

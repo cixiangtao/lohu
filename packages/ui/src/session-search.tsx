@@ -17,9 +17,9 @@ import type {
   WorkspaceHistoryResults,
 } from '@lohu/protocol'
 import { InputGroup, InputGroupAddon, InputGroupInput } from './components/input-group.js'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './components/select.js'
 import { Alert } from './layout.js'
 import { useLocale } from './locale.js'
+import { OptionSelect } from './option-select.js'
 import { Button, Dialog } from './primitives.js'
 
 export interface SessionSearchService {
@@ -174,25 +174,13 @@ function SearchBody({
           />
         </InputGroup>
         {options.length > 1 && (
-          <Select
+          <OptionSelect
+            aria-label={t('searchWorkspace')}
+            contentClassName="ha-search-scopes"
             items={options}
-            modal={false}
             value={workspaceId ?? ''}
-            onValueChange={(next) => {
-              if (next !== null) setScope(next)
-            }}
-          >
-            <SelectTrigger aria-label={t('searchWorkspace')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="ha-search-scopes">
-              {options.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            onValueChange={setScope}
+          />
         )}
       </div>
       <div

@@ -3,6 +3,7 @@ import { Forward, Quote } from 'lucide-react'
 import type { SessionSummary } from '@lohu/protocol'
 import { useLocale } from './locale.js'
 import { Alert } from './layout.js'
+import { OptionSelect } from './option-select.js'
 import { Button, Dialog } from './primitives.js'
 
 export interface MessageQuoteActions {
@@ -39,7 +40,7 @@ export function MessageQuoteAction({
   const toolbar = useRef<HTMLDivElement>(null)
   const [selection, setSelection] = useState<ReturnType<typeof selectedAnswer>>()
   const [choosing, setChoosing] = useState<string>()
-  const [destination, setDestination] = useState('')
+  const [destination, setDestination] = useState<string | null>(null)
   const [error, setError] = useState<unknown>()
   useLayoutEffect(() => {
     const popup = toolbar.current
@@ -104,23 +105,19 @@ export function MessageQuoteAction({
       >
         <div className="ha-dialog-body ha-quote-destination">
           <blockquote>{choosing}</blockquote>
-          <select
+          <OptionSelect
             aria-label={t('quoteTarget')}
-            value={target?.id ?? ''}
-            onChange={(e) => {
-              setDestination(e.target.value)
+            placeholder={t('quoteTarget')}
+            items={targets.map((item) => ({
+              value: item.id,
+              label: `${item.mode === 'work' || item.work ? 'Work' : 'Chat'} · ${item.title}`,
+            }))}
+            value={target?.id ?? null}
+            onValueChange={(id) => {
+              setDestination(id)
               setError(undefined)
             }}
-          >
-            <option value="" disabled>
-              {t('quoteTarget')}
-            </option>
-            {targets.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.mode === 'work' || item.work ? 'Work' : 'Chat'} · {item.title}
-              </option>
-            ))}
-          </select>
+          />
           {error !== undefined && <Alert>{errorText(error)}</Alert>}
           <Button type="button" disabled={!target} onClick={() => target && finish(choosing, target)}>
             {t('quoteDraft')}
@@ -152,7 +149,7 @@ export function MessageQuoteAction({
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             setChoosing(selection.text)
-            setDestination('')
+            setDestination(null)
             setSelection(undefined)
             setError(undefined)
           }}
