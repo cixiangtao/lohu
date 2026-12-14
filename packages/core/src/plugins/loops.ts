@@ -22,7 +22,7 @@ import type {
   ToolRequest,
   ToolService,
 } from '../contracts.ts'
-import { contextOverflow, prepareContext } from './context.ts'
+import { contextOverflow, maxLiveToolChars, prepareContext } from './context.ts'
 import { matchesToolCall, type PendingTool, type workCheckpoint } from './work-checkpoint.ts'
 import type { WorkBudget } from './work-budget.ts'
 import { summarizeWork, workSummaryContext, workSummaryPrefix } from './work-summary.ts'
@@ -222,7 +222,11 @@ export function createModelLoop(
           active.push({
             role: 'tool',
             id: call.id,
-            text: event.text,
+            // The journal keeps a small excerpt. Let the provider measure bounded live text first.
+            text:
+              model.analyzeContext && !event.failed && execution.event.text.length <= maxLiveToolChars
+                ? execution.event.text
+                : event.text,
             failed: event.failed,
             ...(event.output && { output: event.output }),
             ...(images?.length && { images }),

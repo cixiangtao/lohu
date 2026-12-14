@@ -10,7 +10,9 @@ const maxInputTokens = 96_000
 const maxHistoryTokens = 32_000
 const maxSummaryTokens = 1_500
 const maxSummaryTurns = 6
-const maxToolResultLength = 12_000
+// Bound temporary live results independently of the smaller durable journal excerpts.
+export const maxLiveToolChars = 48_000
+const minToolChars = 128
 const estimatedToolImageTokens = 4096
 
 /** Provides a localized reason if fixed request inputs cannot fit after budgeting. */
@@ -84,29 +86,82 @@ function withImageReference(message: Message): Message {
   return { ...message, text: message.text + outputHint(message.output) }
 }
 
-function limitToolResults(messages: readonly Message[], limit: number, canLookUp: boolean) {
+function limitToolResults(
+  messages: readonly Message[],
+  limit: number,
+  canLookUp: boolean,
+  keep: ReadonlySet<number>,
+) {
   let clipped = 0
   const separator = canLookUp
     ? '\n\n[Tool output clipped by Lohu. Search this call ID with search_history to read the missing text.]\n\n'
     : '\n\n[Tool output clipped by Lohu]\n\n'
-  const bounded = messages.map((stored) => {
-    const message = withImageReference(stored)
+  const bounded = messages.map((message, index) => {
     if (message.role !== 'tool') return message
-    if (message.text.length <= limit) {
-      if (message.output && message.output.length > message.text.length) clipped++
-      return message
-    }
-    clipped++
-    return {
-      ...message,
-      text: excerpt(
-        message.text,
-        Math.max(limit, message.output ? outputHint(message.output).length + 80 : 0),
-        message.output ? '\n[Tool output clipped by Lohu]' + outputHint(message.output) : separator,
-      ),
-    }
+    const cap = keep.has(index) ? maxLiveToolChars : limit
+    const hint = message.output && message.text.length > cap ? outputHint(message.output) : ''
+    const text = excerpt(
+      message.text,
+      hint ? Math.max(cap, hint.length + 80) : cap,
+      hint ? '\n[Tool output clipped by Lohu]' + hint : separator,
+    )
+    if (text.length < (message.output?.length ?? message.text.length)) clipped++
+    return text === message.text ? withImageReference(message) : { ...message, text }
   })
   return { messages: bounded, clipped }
+}
+
+/** A shorter excerpt can cost more tokens than the original once it includes a lookup reference. */
+function toolResultOptions(
+  messages: readonly Message[],
+  analyze: (messages: Message[]) => ContextAnalysis,
+  canLookUp: boolean,
+  space: number,
+  measureHistory: (messages: Message[]) => number,
+) {
+  const keep = new Set<number>()
+  const measure = (limit: number) => {
+    const bounded = limitToolResults(messages, limit, canLookUp, keep)
+    const analysis = analyze(bounded.messages)
+    const tokens = analysis.tokens.history + analysis.tokens.toolHistory
+    return { ...bounded, tokens, analysis }
+  }
+  let longest = minToolChars
+  for (const message of messages)
+    if (message.role === 'tool') longest = Math.max(longest, message.text.length)
+  const ceiling = Math.min(longest, maxLiveToolChars)
+  const full = measure(ceiling)
+  let short = ceiling > minToolChars ? measure(minToolChars) : full
+  // In mixed batches, shortening a long page can hide the cost of adding locators to short pages.
+  if (full.tokens > space && short.clipped > 1) {
+    for (const [index, excerpt] of short.messages.entries()) {
+      const original = full.messages[index]!
+      if (excerpt.text !== original.text && measureHistory([original]) <= measureHistory([excerpt]))
+        keep.add(index)
+    }
+    if (keep.size) short = measure(minToolChars)
+  }
+  const minimum = full.tokens <= short.tokens ? full : short
+  function fit(available: number) {
+    if (full.tokens <= available) return full
+    // Once only a few tokens remain, avoid re-tokenizing every older turn for negligible gains.
+    if (available - minimum.tokens < 16) return minimum
+    // Probe a shared length cap. Only the longer results change, and every candidate is measured.
+    let best = minimum
+    let low = minToolChars
+    let high = ceiling
+    for (let step = 0; step < 7 && high - low > 1; step++) {
+      const mid = Math.floor((low + high) / 2)
+      const candidate = measure(mid)
+      if (candidate.tokens > available) high = mid
+      else {
+        low = mid
+        best = candidate
+      }
+    }
+    return best
+  }
+  return { minimum, fit }
 }
 
 function splitTurns(history: readonly Message[]) {
@@ -150,8 +205,10 @@ export function prepareContext(
 ) {
   const analyze = (messages: Message[]) =>
     estimate(model, { history: messages, prompt, tools, taskInstructions })
+  const analyzeHistory = (messages: Message[]) =>
+    estimate(model, { history: messages, prompt: '', tools: [] })
   const measureHistory = (messages: Message[]) => {
-    const { tokens } = estimate(model, { history: messages, prompt: '', tools: [] })
+    const { tokens } = analyzeHistory(messages)
     return tokens.history + tokens.toolHistory
   }
   const initial = analyze([])
@@ -159,32 +216,38 @@ export function prepareContext(
     initial.contextWindow === null
       ? maxInputTokens
       : Math.min(maxInputTokens, Math.max(1, Math.floor(initial.contextWindow * 0.8)))
-  const activeOutputs = active.filter(({ role }) => role === 'tool').length
-  const activeLimit = activeOutputs ? Math.floor(inputLimit / 2 / activeOutputs) : maxToolResultLength
-  const toolLimit = Math.max(128, Math.min(maxToolResultLength, activeLimit))
-  const full = preserveActiveResults && active.length ? active.map(withImageReference) : undefined
-  const fullAnalysis = full && analyze(full)
-  const keepFull = full && fullAnalysis && total(fullAnalysis.tokens) <= inputLimit
-  const pending = keepFull
-    ? { messages: full, clipped: 0 }
-    : limitToolResults(active, toolLimit, Boolean(historyLookup))
-  const pendingAnalysis = keepFull
-    ? fullAnalysis
-    : pending.messages.length
-      ? analyze(pending.messages)
-      : initial
-  const remaining = inputLimit - total(pendingAnalysis.tokens)
-  const historyLimit = Math.max(0, Math.min(remaining, maxHistoryTokens))
   const turns = splitTurns(history)
-  const kept: { messages: Message[]; clipped: number; tokens: number }[] = []
+  const available = Math.max(0, inputLimit - total(initial.tokens))
+  const canLookUp = Boolean(historyLookup)
+  const uncontested =
+    turns.length && !preserveActiveResults ? Math.max(0, available - maxHistoryTokens) : available
+  const live = active.length
+    ? toolResultOptions(active, analyze, canLookUp, uncontested, measureHistory)
+    : undefined
+  // Reserve complete questions, answers and tool pairs before spending space on their tool bodies.
+  const recent: ReturnType<typeof toolResultOptions>[] = []
+  const historySpace = Math.min(maxHistoryTokens, available - (live?.minimum.tokens ?? 0))
   let used = 0
   for (const turn of turns.toReversed()) {
-    const capped = limitToolResults(turn, toolLimit, Boolean(historyLookup))
-    const tokens = measureHistory(capped.messages)
-    if (used + tokens > historyLimit) break
-    kept.push({ ...capped, tokens })
-    used += tokens
+    const options = toolResultOptions(turn, analyzeHistory, canLookUp, historySpace - used, measureHistory)
+    if (used + options.minimum.tokens > historySpace) break
+    recent.push(options)
+    used += options.minimum.tokens
   }
+
+  // Protect at least the latest turn when it fits. After a Work summary, prioritize its recent batches.
+  const reserve = preserveActiveResults
+    ? 0
+    : Math.min(used, Math.max(recent[0]?.minimum.tokens ?? 0, available - Math.ceil(inputLimit / 2)))
+  const pending = live?.fit(available - reserve) ?? { messages: [], clipped: 0, analysis: initial }
+  const remaining = inputLimit - total(pending.analysis.tokens)
+  const historyLimit = Math.max(0, Math.min(remaining, maxHistoryTokens))
+  while (used > historyLimit) used -= recent.pop()!.minimum.tokens
+  const kept = recent.map(({ minimum, fit }) => {
+    const fitted = fit(historyLimit - used + minimum.tokens)
+    used += fitted.tokens - minimum.tokens
+    return fitted
+  })
 
   let compacted: ReturnType<typeof summarize> | undefined
   if (kept.length < turns.length) {
@@ -214,7 +277,7 @@ export function prepareContext(
     if (measureHistory([hint]) <= historyLimit - kept.reduce((sum, turn) => sum + turn.tokens, 0))
       retained.unshift(hint)
   }
-  const analysis = retained.length ? analyze([...retained, ...pending.messages]) : pendingAnalysis
+  const analysis = retained.length ? analyze([...retained, ...pending.messages]) : pending.analysis
   const summarizedTurns = compacted?.excerpts.length ?? 0
   const budget: ContextBudget = {
     inputLimit,
