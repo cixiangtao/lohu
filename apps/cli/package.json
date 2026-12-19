@@ -1,6 +1,6 @@
 {
   "name": "@lohu/cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Launch the Lohu local agent workbench from your terminal",
   "homepage": "https://cixiangtao.github.io/lohu/",
   "bugs": {
